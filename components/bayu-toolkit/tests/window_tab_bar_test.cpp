@@ -174,6 +174,41 @@ TEST(WindowTabBarTest, RenamesInPlace)
     EXPECT_EQ(renamed, "logs");
 }
 
+// Return ends the rename for good: the field it was typed in goes away, so a
+// click on the renamed tab selects it instead of editing it again.
+TEST(WindowTabBarTest, ReturnLeavesTheRenamedTabClickable)
+{
+    Hosted hosted(660, 2);
+    hosted.bar->onRenameRequested = [](int, const std::string&) {};
+    int current = -1;
+    hosted.bar->onCurrentChanged = [&](int index) { current = index; };
+    TestInput::setKeyboardFocus(hosted.window, true);
+    hosted.bar->startRename(1);
+    hosted.frames(1);
+    TestInput::typeText(hosted.window, "logs");
+    TestInput::typeKey(hosted.window, key::Return);
+    EXPECT_EQ(hosted.bar->currentIndex(), 0);
+    // The middle of tab 1, where the field stood.
+    TestInput::click(hosted.window, {330, 15});
+    EXPECT_EQ(current, 1);
+    EXPECT_EQ(hosted.bar->currentIndex(), 1);
+}
+
+// Escape gives the tab up the same way.
+TEST(WindowTabBarTest, EscapeLeavesTheTabClickable)
+{
+    Hosted hosted(660, 2);
+    hosted.bar->onRenameRequested = [](int, const std::string&) {};
+    int current = -1;
+    hosted.bar->onCurrentChanged = [&](int index) { current = index; };
+    TestInput::setKeyboardFocus(hosted.window, true);
+    hosted.bar->startRename(1);
+    hosted.frames(1);
+    TestInput::typeKey(hosted.window, key::Escape);
+    TestInput::click(hosted.window, {330, 15});
+    EXPECT_EQ(current, 1);
+}
+
 // A tab closing before the one being renamed or dragged, as a terminal tab
 // whose shell exits, leaves the rename and the drag with their own tab.
 TEST(WindowTabBarTest, RenameAndDragFollowTheirTabWhenOthersGo)
