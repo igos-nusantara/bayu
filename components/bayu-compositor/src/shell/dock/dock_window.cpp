@@ -22,6 +22,7 @@
 #include "shell/dock/dock_icon.h"
 #include "shell/dock/dock_presentation.h"
 #include "shell/dock/dock_tooltip.h"
+#include "shell/dock/dock_window_list.h"
 #include "shell/shell_data.h"
 #include "shell/shell_window.h"
 #include "ui/application.h"
@@ -195,6 +196,8 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> dock)
     , m_raiseTimer(core::mainLoop())
     , m_reorderTimer(core::mainLoop())
     , m_tooltipHide(core::mainLoop())
+    , m_windowListShow(core::mainLoop())
+    , m_windowListHide(core::mainLoop())
     , m_strutSettle(core::mainLoop())
 {
     m_window = std::make_unique<ShellWindow>(shell, wm::WindowRole::Dock);
@@ -217,12 +220,38 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> dock)
     m_minimized->onChanged = [this] { layoutItems(); };
 
     m_tooltip = std::make_unique<DockTooltip>(this, shell);
+    m_windowList = std::make_unique<DockWindowList>(this, shell);
+    m_windowList->onPointerEntered = [this] { m_windowListHide.stop(); };
+    m_windowList->onPointerLeft = [this] {
+        if (m_windowListIcon)
+            m_windowListHide.start();
+    };
     m_trash = m_panel->addChild<DockIcon>(this, DockIcon::Kind::Trash);
     m_trash->setToolTip(tr("Trash"));
 
     m_tooltipHide.setSingleShot(true);
     m_tooltipHide.setInterval(std::chrono::milliseconds(150));
     m_tooltipHide.onTimeout = [this] { hideTooltip(); };
+    m_windowListShow.setSingleShot(true);
+    m_windowListShow.setInterval(std::chrono::milliseconds(450));
+    m_windowListShow.onTimeout = [this] {
+        if (m_menuOpen || !m_windowListIcon || !m_windowListIcon->isPointerOver())
+            return;
+        if (!hasWindowList(m_windowListIcon))
+            return;
+        hideTooltip();
+        showWindowList(m_windowListIcon);
+    };
+    m_windowListHide.setSingleShot(true);
+    m_windowListHide.setInterval(std::chrono::milliseconds(300));
+    m_windowListHide.onTimeout = [this] {
+        if (m_windowListIcon && m_windowListIcon->isPointerOver())
+            return;
+        if (m_windowList && m_shell->seat()
+            && m_windowList->containsPointer(m_shell->seat()->pointerLocation()))
+            return;
+        hideWindowList();
+    };
     m_strutSettle.setSingleShot(true);
     m_strutSettle.setInterval(std::chrono::milliseconds(200));
     m_strutSettle.onTimeout = [this] { updateStrut(); };
@@ -306,6 +335,11 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> dock)
     }));
     m_subscriptions.push_back(settings.visibilityChanged.connect([this] { resize(false); }));
     m_subscriptions.push_back(settings.glassTintChanged.connect([this] { updateGlass(); }));
+    m_subscriptions.push_back(settings.windowListChanged.connect([this] {
+        // Off while a list is open: it goes away now, not at the next hover.
+        if (!m_dock->settings().windowList())
+            hideWindowList();
+    }));
     m_subscriptions.push_back(settings.minimizedAreaChanged.connect([this] {
         m_sentTargets.clear();
         updateMinimizeTargets();
@@ -357,6 +391,7 @@ DockWindow::~DockWindow()
     m_retired.clear();
     m_dock->primaryGeometry = nullptr;
     m_menu.reset();
+    m_windowList.reset();
     m_tooltip.reset();
     m_applications.reset();
     m_minimized.reset();
@@ -387,6 +422,7 @@ void DockWindow::setEnabled(bool enabled)
         updateStrut();
         updateMinimizeTargets();
     } else {
+        hideWindowList();
         hideTooltip();
         m_window->clearExclusiveZone();
         m_window->hide();
@@ -1024,8 +1060,24 @@ void DockWindow::iconHovered(DockIcon *icon, bool hovered)
 {
     if (hovered) {
         m_tooltipHide.stop();
+        m_windowListHide.stop();
+        // The list already names the windows; the tooltip would cover it.
+        if (m_windowListIcon == icon && m_windowList->isShown())
+            return;
+        if (m_windowList && m_windowList->isShown())
+            hideWindowList();
         showTooltip(icon);
+        // Several windows: their list replaces the tooltip after a moment,
+        // so the pointer can go straight to the one wanted.
+        if (hasWindowList(icon)) {
+            m_windowListIcon = icon;
+            m_windowListShow.start();
+        }
         return;
+    }
+    if (m_windowListIcon == icon) {
+        m_windowListShow.stop();
+        m_windowListHide.start();
     }
     // The next item's enter arrives before this leave now that the slots
     // touch, and it already owns the tooltip.
@@ -1045,11 +1097,56 @@ void DockWindow::showTooltip(DockIcon *icon)
                                                       slot.y + rect.y + rect.height / 2));
 }
 
+bool DockWindow::hasWindowList(const DockIcon *icon) const
+{
+    if (!m_dock->settings().windowList() || !icon || icon->kind() != DockIcon::Kind::Application)
+        return false;
+    DockModel &model = m_dock->applications();
+    const int row = model.indexOf(icon->key());
+    return row >= 0 && model.at(row).windows.size() > 1;
+}
+
+void DockWindow::showWindowList(DockIcon *icon)
+{
+    DockModel &model = m_dock->applications();
+    const int row = model.indexOf(icon->key());
+    if (row < 0)
+        return;
+    const auto windows = model.windows(icon->key());
+    if (windows.size() < 2) {
+        hideWindowList();
+        return;
+    }
+    // A menu already holds the interaction; a press outside closes it first.
+    if (m_menuOpen)
+        return;
+    m_windowListIcon = icon;
+    const ui::RectF slot = icon->geometry();
+    const ui::RectF rect = icon->iconRect();
+    m_windowList->show(windows,
+                       base::PointF(slot.x + rect.x + rect.width / 2,
+                                    slot.y + rect.y + rect.height / 2),
+                       [this](uint64_t window) {
+                           m_dock->applications().activateWindow(window);
+                           hideWindowList();
+                       });
+}
+
+void DockWindow::hideWindowList()
+{
+    m_windowListShow.stop();
+    m_windowListHide.stop();
+    m_windowListIcon = nullptr;
+    if (m_windowList)
+        m_windowList->hide();
+}
+
 // Menus are made when they open: an open one closes.
 void DockWindow::retranslate()
 {
     if (m_menu)
         m_menu->close();
+    hideWindowList();
     hideTooltip();
     m_trash->setToolTip(tr("Trash"));
     m_dock->applications().retranslate();
@@ -1067,16 +1164,30 @@ void DockWindow::iconClicked(DockIcon *icon, int button)
 {
     switch (icon->kind()) {
     case DockIcon::Kind::Application:
-        if (button == int(ui::MouseButton::Left))
-            m_dock->applications().clicked(icon->key());
-        else if (button == int(ui::MouseButton::Middle))
+        if (button == int(ui::MouseButton::Left)) {
+            DockModel &model = m_dock->applications();
+            const int row = model.indexOf(icon->key());
+            // Several windows: the click asks which one, rather than
+            // stepping to the next.
+            if (row >= 0 && model.at(row).windows.size() > 1) {
+                hideTooltip();
+                showWindowList(icon);
+                break;
+            }
+            hideWindowList();
+            model.clicked(icon->key());
+        } else if (button == int(ui::MouseButton::Middle)) {
+            hideWindowList();
             m_dock->applications().openNewInstance(icon->key());
+        }
         break;
     case DockIcon::Kind::Minimized:
+        hideWindowList();
         if (button == int(ui::MouseButton::Left))
             m_dock->minimizedWindows().restore(icon->windowId());
         break;
     case DockIcon::Kind::Trash:
+        hideWindowList();
         if (button == int(ui::MouseButton::Left)) {
             callLauncher(m_shell->bus(), "hide");
             TrashMonitor::openTrash(m_shell->bus());
@@ -1087,6 +1198,7 @@ void DockWindow::iconClicked(DockIcon *icon, int button)
 
 void DockWindow::iconMenuRequested(DockIcon *icon)
 {
+    hideWindowList();
     auto menu = std::make_unique<ui::Menu>();
     base::dbus::Connection *bus = m_shell->bus();
     switch (icon->kind()) {
