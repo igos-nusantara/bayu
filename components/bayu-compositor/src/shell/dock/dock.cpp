@@ -56,6 +56,8 @@ bool Dock::registerService()
                       dbus::ArgumentNames{{"tint"}, {}});
     object->addMethod("setMinimizedArea", [this](bool enabled) { m_settings.setMinimizedArea(enabled); },
                       dbus::ArgumentNames{{"enabled"}, {}});
+    object->addMethod("setWindowList", [this](bool enabled) { m_settings.setWindowList(enabled); },
+                      dbus::ArgumentNames{{"enabled"}, {}});
     if (!object->publish() || !m_bus->requestName("org.bayu.Dock", dbus::Connection::DoNotQueue)) {
         CF_WARNING(cfDock) << "Cannot own org.bayu.Dock";
         return false;

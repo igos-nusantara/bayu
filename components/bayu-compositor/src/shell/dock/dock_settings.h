@@ -57,6 +57,9 @@ public:
     void setGlassTint(double tint);
     bool minimizedArea() const { return m_minimizedArea; }
     void setMinimizedArea(bool enabled);
+    // Hovering an icon with several windows lists them, as a click does.
+    bool windowList() const { return m_windowList; }
+    void setWindowList(bool enabled);
 
     base::Signal<> ready;
     base::Signal<> iconSizeChanged;
@@ -64,6 +67,7 @@ public:
     base::Signal<> visibilityChanged;
     base::Signal<> glassTintChanged;
     base::Signal<> minimizedAreaChanged;
+    base::Signal<> windowListChanged;
 
 private:
     struct Values {
@@ -73,6 +77,7 @@ private:
         int edgeMargins = 10;
         double glassTint = 0.5;
         bool minimizedArea = true;
+        bool windowList = true;
     };
 
     static Values load(const std::string &path);
@@ -86,6 +91,7 @@ private:
     int m_edgeMargins = 10;
     double m_glassTint = 0.5;
     bool m_minimizedArea = true;
+    bool m_windowList = true;
     base::Timer m_iconSizeSave;
     base::Job m_load;
 };

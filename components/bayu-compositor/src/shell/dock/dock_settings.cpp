@@ -34,6 +34,7 @@ DockSettings::DockSettings(std::string path)
                                  m_edgeMargins = values.edgeMargins;
                                  m_glassTint = values.glassTint;
                                  m_minimizedArea = values.minimizedArea;
+                                 m_windowList = values.windowList;
                                  m_ready = true;
                                  ready();
                                  if (iconSize)
@@ -65,6 +66,8 @@ DockSettings::Values DockSettings::load(const std::string &path)
         settings.setValue("Dock/GlassTint", 0.5);
     if (!settings.contains("Dock/MinimizedArea"))
         settings.setValue("Dock/MinimizedArea", true);
+    if (!settings.contains("Dock/WindowList"))
+        settings.setValue("Dock/WindowList", true);
     settings.sync();
 
     Values values;
@@ -74,6 +77,7 @@ DockSettings::Values DockSettings::load(const std::string &path)
     values.edgeMargins = int(settings.intValue("Dock/EdgeMargins", 10));
     values.glassTint = std::clamp(settings.doubleValue("Dock/GlassTint", 0.5), 0.0, 1.0);
     values.minimizedArea = settings.boolValue("Dock/MinimizedArea", true);
+    values.windowList = settings.boolValue("Dock/WindowList", true);
     return values;
 }
 
@@ -132,6 +136,15 @@ void DockSettings::setMinimizedArea(bool enabled)
     m_minimizedArea = enabled;
     writeSettings(m_path, [enabled](base::Settings &settings) { settings.setValue("Dock/MinimizedArea", enabled); });
     minimizedAreaChanged();
+}
+
+void DockSettings::setWindowList(bool enabled)
+{
+    if (m_windowList == enabled)
+        return;
+    m_windowList = enabled;
+    writeSettings(m_path, [enabled](base::Settings &settings) { settings.setValue("Dock/WindowList", enabled); });
+    windowListChanged();
 }
 
 } // namespace bayu::shell
