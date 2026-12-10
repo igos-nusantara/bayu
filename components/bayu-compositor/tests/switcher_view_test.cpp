@@ -108,7 +108,9 @@ TEST(SwitcherViewTest, DrawsARowCentredOnTheOutputAndFindsItsEntries)
     const double cell = switcher::SwitcherView::kCellSize;
     EXPECT_EQ(bounds.size(),
               base::Size(base::roundToInt(2 * cell + 2 * switcher::SwitcherView::kPadding),
-                         base::roundToInt(cell + 2 * switcher::SwitcherView::kVerticalPadding)));
+                         base::roundToInt(cell + 2 * switcher::SwitcherView::kVerticalPadding
+                                          + switcher::SwitcherView::kLabelGap
+                                          + switcher::SwitcherView::kLabelHeight)));
     // Both extents are even, so whole-pixel centres compare as exact ones.
     EXPECT_EQ(bounds.center(), base::Rect(0, 0, 1000, 800).center());
 

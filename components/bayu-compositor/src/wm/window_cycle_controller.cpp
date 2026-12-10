@@ -98,11 +98,7 @@ void WindowCycleController::setView(WindowCycleView *view)
 
 std::vector<Window *> WindowCycleController::entries() const
 {
-    std::vector<Window *> entries;
-    entries.reserve(m_applications.size());
-    for (const auto &windows : m_applications)
-        entries.push_back(windows.front());
-    return entries;
+    return m_windows;
 }
 
 void WindowCycleController::showViewNowForTesting()
@@ -131,12 +127,12 @@ bool WindowCycleController::onKey(uint32_t keysym, bool pressed)
     case XKB_KEY_q:
         // The list follows as its windows close; one asking about unsaved
         // work stays.
-        if (!m_applications.empty())
-            m_manager->quitApplication(m_applications[m_currentIndex].front());
+        if (!m_windows.empty())
+            m_manager->quitApplication(m_windows[m_currentIndex]);
         break;
     case XKB_KEY_h:
-        if (!m_applications.empty()) {
-            Window *window = m_applications[m_currentIndex].front();
+        if (!m_windows.empty()) {
+            Window *window = m_windows[m_currentIndex];
             if (window->isHidden())
                 m_manager->unhideApplication(window);
             else
@@ -161,7 +157,7 @@ void WindowCycleController::onPointerMotion(const base::PointF &location)
         m_pointerOrigin.reset();
     }
     const int index = m_view->windowCycleEntryAt(location);
-    if (index < 0 || index >= static_cast<int>(m_applications.size()) || index == m_currentIndex)
+    if (index < 0 || index >= static_cast<int>(m_windows.size()) || index == m_currentIndex)
         return;
     m_currentIndex = index;
     m_view->selectWindowCycleEntry(m_currentIndex);
@@ -176,7 +172,7 @@ bool WindowCycleController::onPointerButtonPressed(const base::PointF &location)
         return false;
     }
     const int index = m_view->windowCycleEntryAt(location);
-    if (index >= 0 && index < static_cast<int>(m_applications.size())) {
+    if (index >= 0 && index < static_cast<int>(m_windows.size())) {
         m_currentIndex = index;
         completeCycling();
     }
@@ -185,47 +181,34 @@ bool WindowCycleController::onPointerButtonPressed(const base::PointF &location)
 
 void WindowCycleController::startCycling()
 {
-    m_applications.clear();
-    for (Window *window : m_mruTracker->buildWindowListForCycling()) {
-        const auto application =
-                std::find_if(m_applications.begin(), m_applications.end(),
-                             [this, window](const std::vector<Window *> &windows) {
-                                 return m_manager->belongsToApplication(window, windows.front());
-                             });
-        if (application == m_applications.end())
-            m_applications.push_back({window});
-        else
-            application->push_back(window);
-    }
+    m_windows = m_mruTracker->buildWindowListForCycling();
     m_currentIndex = 0;
     m_cycling = true;
     m_pointerOrigin.reset();
     if (const input::Seat *seat = m_manager->seat())
         m_pointerOrigin = seat->pointerLocation();
     m_showTimer.start();
-    CF_DEBUG(cfInputTransitions) << "application cycle started over" << m_applications.size()
-                                << "applications";
+    CF_DEBUG(cfInputTransitions) << "window cycle started over" << m_windows.size() << "windows";
 }
 
 void WindowCycleController::step(Direction direction, bool startingCycle)
 {
-    if (m_applications.empty())
+    if (m_windows.empty())
         return;
 
     int offset = direction == Direction::Forward ? 1 : -1;
-    // When the first application is not the active one - every window is
+    // When the first window is not the active one - every window is
     // minimized, or the desktop has the keyboard - the first forward step
     // goes to it rather than past it.
     if (startingCycle && direction == Direction::Forward) {
         Window *active = m_manager->activation()->activeWindow();
-        const auto &first = m_applications.front();
-        if (std::find(first.begin(), first.end(), active) == first.end()) {
+        if (m_windows.front() != active) {
             offset = 0;
             m_currentIndex = 0;
         }
     }
 
-    const int count = static_cast<int>(m_applications.size());
+    const int count = static_cast<int>(m_windows.size());
     const int index = ((m_currentIndex + offset) % count + count) % count;
     if (index == m_currentIndex && !startingCycle)
         return;
@@ -239,37 +222,28 @@ void WindowCycleController::stopCycling(bool accept)
     m_cycling = false;
     m_showTimer.stop();
     hideView();
-    const auto applications = std::exchange(m_applications, {});
-    if (accept && !applications.empty())
-        switchToApplication(applications[m_currentIndex]);
-    CF_DEBUG(cfInputTransitions) << "application cycle" << (accept ? "completed" : "cancelled");
+    const auto windows = std::exchange(m_windows, {});
+    if (accept && !windows.empty())
+        switchToWindow(windows[m_currentIndex]);
+    CF_DEBUG(cfInputTransitions) << "window cycle" << (accept ? "completed" : "cancelled");
 }
 
-void WindowCycleController::switchToApplication(const std::vector<Window *> &windows)
+void WindowCycleController::switchToWindow(Window *window)
 {
     // Switching to a hidden application brings all of its windows back.
-    m_manager->unhideApplication(windows.front());
-    // Its windows come forward together, keeping their order among themselves.
-    const std::vector<Window *> stacking = m_manager->windows();
-    for (Window *window : stacking) {
-        if (std::find(windows.begin(), windows.end(), window) != windows.end()
-            && !window->state()->isMinimized()) {
-            m_manager->raise(window);
-        }
-    }
-    const auto shown = std::find_if(windows.begin(), windows.end(), [](Window *window) {
-        return !window->state()->isMinimized();
-    });
-    // An application whose windows are all minimized gets its latest back.
-    Window *target = shown != windows.end() ? *shown : windows.front();
-    if (target->state()->isMinimized())
-        target->restore();
-    m_manager->activation()->activate(target);
+    m_manager->unhideApplication(window);
+    // The chosen window comes forward alone: the others of its application
+    // stay where they were.
+    if (!window->state()->isMinimized())
+        m_manager->raise(window);
+    if (window->state()->isMinimized())
+        window->restore();
+    m_manager->activation()->activate(window);
 }
 
 void WindowCycleController::showView()
 {
-    if (!m_cycling || !m_view || m_applications.empty())
+    if (!m_cycling || !m_view || m_windows.empty())
         return;
     m_viewShown = true;
     m_view->showWindowCycle(entries(), m_currentIndex, outputForView());
@@ -300,28 +274,16 @@ void WindowCycleController::onWindowRemoved(Window *window)
 {
     if (!m_cycling)
         return;
-    const auto application = std::find_if(m_applications.begin(), m_applications.end(),
-                                          [window](const std::vector<Window *> &windows) {
-                                              return std::find(windows.begin(), windows.end(),
-                                                               window)
-                                                      != windows.end();
-                                          });
-    if (application == m_applications.end())
+    const auto entry = std::find(m_windows.begin(), m_windows.end(), window);
+    if (entry == m_windows.end())
         return;
-    std::erase(*application, window);
-    if (!application->empty()) {
-        // Its entry now shows another window.
-        if (isViewShown())
-            showView();
-        return;
-    }
-    const int index = static_cast<int>(application - m_applications.begin());
-    m_applications.erase(application);
-    if (m_applications.empty()) {
+    const int index = static_cast<int>(entry - m_windows.begin());
+    m_windows.erase(entry);
+    if (m_windows.empty()) {
         stopCycling(/*accept=*/false);
         return;
     }
-    if (index < m_currentIndex || m_currentIndex >= static_cast<int>(m_applications.size()))
+    if (index < m_currentIndex || m_currentIndex >= static_cast<int>(m_windows.size()))
         --m_currentIndex;
     if (isViewShown())
         showView();

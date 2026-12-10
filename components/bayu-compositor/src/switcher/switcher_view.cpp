@@ -161,38 +161,38 @@ public:
     }
 };
 
-// The row of applications being switched through, most recently used first,
-// with the selected one's name under its icon. The compositor draws the
-// glass, the selection's included, and the edge; this is only what goes on
-// them.
+// The row of windows being switched through, most recently used first, each
+// with its title under its icon. The compositor draws the glass, the
+// selection's included, and the edge; this is only what goes on them.
 class SwitcherContent final : public ui::View
 {
 public:
-    SwitcherContent()
-    {
-        m_name = addChild<ui::Label>();
-        m_name->setFontSize(11);
-        m_name->setWeight(600);
-        m_name->setElide(ui::Label::Elide::Right);
-    }
+    SwitcherContent() = default;
 
     void setEntries(const std::vector<ApplicationInfo> &entries, int iconPixels)
     {
-        // A count, not the list: switching between as many applications again
+        // A count, not the list: switching between as many windows again
         // keeps every cell and only changes what it shows.
         while (m_icons.size() > entries.size()) {
+            takeChild(m_labels.back());
+            m_labels.pop_back();
             takeChild(m_icons.back());
             m_icons.pop_back();
         }
-        while (m_icons.size() < entries.size())
+        while (m_icons.size() < entries.size()) {
             m_icons.push_back(addChild<ApplicationIcon>());
-        raiseChild(m_name);
-        m_names.clear();
+            ui::Label *label = addChild<ui::Label>();
+            label->setFontSize(11);
+            label->setElide(ui::Label::Elide::Right);
+            m_labels.push_back(label);
+        }
         for (size_t i = 0; i < entries.size(); ++i) {
             m_icons[i]->setIcon(entries[i].icon, iconPixels);
-            m_names.push_back(entries[i].name);
+            m_labels[i]->setText(entries[i].name);
+            // Labels go over the icons they name.
+            raiseChild(m_labels[i]);
         }
-        updateName();
+        updateSelection();
         requestLayout();
     }
 
@@ -201,7 +201,7 @@ public:
         if (index == m_selected)
             return;
         m_selected = index;
-        updateName();
+        updateSelection();
         requestLayout();
     }
 
@@ -216,46 +216,42 @@ public:
 
     void setDarkMode(bool dark)
     {
-        m_name->setColor(ui::ColorProvider::forMode(dark).get(toolkit::CompositorColor::SwitcherName));
+        const ui::Color color =
+                ui::ColorProvider::forMode(dark).get(toolkit::CompositorColor::SwitcherName);
+        for (ui::Label *label : m_labels)
+            label->setColor(color);
     }
 
 protected:
     void layout() override
     {
-        const double width = geometry().width;
-        // Centred, whatever snapping did to the panel's height.
-        const double rowY = (geometry().height - m_cellSize) / 2;
         for (size_t i = 0; i < m_icons.size(); ++i) {
             m_icons[i]->setGeometry({m_rowX + double(i) * m_cellSize + (m_cellSize - m_iconSize) / 2,
-                                     rowY + (m_cellSize - m_iconSize) / 2, m_iconSize, m_iconSize});
+                                     rowY() + (m_cellSize - m_iconSize) / 2, m_iconSize,
+                                     m_iconSize});
         }
-        if (!m_name->isVisible())
-            return;
-        // Centred under its icon, kept inside the panel at the ends of the row.
-        const ui::SizeF hint = m_name->sizeHint();
-        const double nameWidth = std::min(hint.width, width - 2 * m_padding);
-        const double centre = m_rowX + (m_selected + 0.5) * m_cellSize;
-        const double x = std::max(m_padding,
-                                 std::min(centre - nameWidth / 2, width - m_padding - nameWidth));
-        // Its middle a little under half way down from the selection to the
-        // panel's edge, scaled with the cells.
-        const double y = rowY + (m_cellSize + m_iconSize) / 2 + m_cellSize * 10.5 / 108
-                - hint.height / 2;
-        m_name->setGeometry({x, y, nameWidth, hint.height});
+        for (size_t i = 0; i < m_labels.size(); ++i) {
+            ui::Label *label = m_labels[i];
+            const ui::SizeF hint = label->sizeHint();
+            // One line, elided to its cell rather than widening the panel.
+            const double width = std::min(hint.width, m_cellSize - 2 * m_padding);
+            label->setGeometry({m_rowX + double(i) * m_cellSize + (m_cellSize - width) / 2,
+                                rowY() + (m_cellSize + m_iconSize) / 2 + SwitcherView::kLabelGap,
+                                width, hint.height});
+        }
     }
 
 private:
-    void updateName()
+    double rowY() const { return SwitcherView::kVerticalPadding; }
+
+    void updateSelection()
     {
-        const bool shown = m_selected >= 0 && m_selected < int(m_names.size());
-        // Only the selected application's name is shown, so only it is laid out.
-        m_name->setText(shown ? m_names[size_t(m_selected)] : std::string());
-        m_name->setVisible(shown);
+        for (size_t i = 0; i < m_labels.size(); ++i)
+            m_labels[i]->setWeight(i == size_t(m_selected) ? 600 : 400);
     }
 
     std::vector<ApplicationIcon *> m_icons;
-    std::vector<std::string> m_names;
-    ui::Label *m_name = nullptr;
+    std::vector<ui::Label *> m_labels;
     int m_selected = -1;
     double m_rowX = 0;
     double m_cellSize = SwitcherView::kCellSize;
@@ -391,8 +387,14 @@ void SwitcherView::showWindowCycle(const std::vector<wm::Window *> &entries, int
     ensureWindow();
     m_applications.refresh();
     std::vector<ApplicationInfo> list;
-    for (wm::Window *window : entries)
-        list.push_back(m_applications.lookup(window->applicationId(), window->title()));
+    for (wm::Window *window : entries) {
+        ApplicationInfo info = m_applications.lookup(window->applicationId(), window->title());
+        // Each entry is a window: its own title tells it apart from the
+        // others its application has open.
+        if (!window->title().empty())
+            info.name = window->title();
+        list.push_back(std::move(info));
+    }
     const auto [area, scale] = outputFor(output);
     layout(list, selected, area, scale);
 
@@ -422,7 +424,8 @@ void SwitcherView::layout(const std::vector<ApplicationInfo> &entries, int selec
     m_cellSize = std::min(kCellSize, std::floor(available / std::max(1, m_count)));
     const double row = m_count * m_cellSize;
     const base::Size size(snapUp(row + 2 * kPadding, step),
-                          snapUp(m_cellSize + 2 * kVerticalPadding, step));
+                          snapUp(m_cellSize + 2 * kVerticalPadding + kLabelGap + kLabelHeight,
+                                 step));
     m_rowX = (size.width() - row) / 2;
     const base::Point position(snapDown(area.x() + (area.width() - size.width()) / 2.0, step),
                                snapDown(area.y() + (area.height() - size.height()) / 2.0, step));
@@ -430,9 +433,10 @@ void SwitcherView::layout(const std::vector<ApplicationInfo> &entries, int selec
 
     m_window->setScale(scale);
     m_window->setSize({double(size.width()), double(size.height())});
-    m_content->setDarkMode(m_theme && m_theme->darkMode());
     m_content->setMetrics(m_rowX, m_cellSize, m_cellSize * kIconRatio, kPadding);
     m_content->setEntries(entries, iconPixels(scale));
+    // After the entries: a label made now takes the colour too.
+    m_content->setDarkMode(m_theme && m_theme->darkMode());
     m_content->setSelected(selected);
     m_selected = selected;
     m_dirty = true;

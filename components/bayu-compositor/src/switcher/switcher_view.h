@@ -69,9 +69,13 @@ public:
     // Beside the row.
     static constexpr double kPadding = 16;
     // Above and below the row, alike, so the icons sit in the middle of the
-    // panel as far from every edge; the selected one's name goes just under
-    // its selection.
+    // panel as far from every edge; every entry's title goes just under its
+    // icon, in the space kLabelGap + kLabelHeight reserves.
     static constexpr double kVerticalPadding = 18;
+    static constexpr double kLabelGap = 4;
+    // With the gap an even number, the panel's height stays even, so the row
+    // keeps a whole-pixel centre on an output of even extent.
+    static constexpr double kLabelHeight = 14;
     static constexpr double kScreenMargin = 40;
     static constexpr int kRadius = 36;
     // At full size; it shrinks with the cells.
@@ -121,8 +125,8 @@ private:
     // Sizes the image and the views for `entries` centred on `area`.
     void layout(const std::vector<ApplicationInfo> &entries, int selected, const base::Rect &area,
                 double scale);
-    // The row's top in the panel, centred in it.
-    double rowY() const { return (m_bounds.height() - m_cellSize) / 2; }
+    // The row's top in the panel.
+    double rowY() const { return kVerticalPadding; }
     // The icon size cells have at full size, in device pixels: icons are made
     // once at it and scaled into shrunken cells.
     static int iconPixels(double scale);
