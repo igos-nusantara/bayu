@@ -174,6 +174,12 @@ public:
         m_label->setWeight(selected ? 500 : 400);
         m_label->setColor(selected ? m_bar->textRecipe() : withAlpha(m_bar->textRecipe(), 0.6));
         m_label->setVisible(m_bar->m_editing != i);
+        // The field, like the title under it, lives only while its tab is the
+        // one being renamed. Pressing Return clears m_editing before the title
+        // arrives, and leaving it visible there left an editor over the tab
+        // that took the click meant for the tab.
+        if (m_editor)
+            m_editor->setVisible(m_bar->m_editing == i);
         m_close->setVisible(closeShown());
         requestPaint();
     }
