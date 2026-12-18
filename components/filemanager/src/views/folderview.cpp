@@ -3,6 +3,7 @@
 
 #include "views/colors.h"
 #include "views/folderview.h"
+#include "core/portal_documents.h"
 #include "model/foldermodel.h"
 #include "views/renameeditor.h"
 #include "views/style.h"
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace fm {
 
@@ -740,6 +742,14 @@ void FolderView::dragEnter(const ui::DragEvent& event)
     m_dropUrls.clear();
     m_dropUrlsKnown = false;
     m_dropSourceActions = event.offer->sourceActions();
+    // Our own drag also offers the portal transfer key for sandboxed
+    // targets; the files themselves are the ones the source started with.
+    if (const ui::DragSource* source = event.offer->localSource(); source && source->context) {
+        m_dropUrls = *static_cast<const std::vector<std::string>*>(source->context);
+        m_dropUrlsKnown = true;
+        updateDragScrollPosition(event.position.y);
+        return;
+    }
     event.offer->read("text/uri-list", [this, alive = m_alive](std::string data) {
         if (!*alive)
             return;
@@ -780,16 +790,35 @@ void FolderView::startDrag(ui::PointF view)
     if (urls.empty())
         return;
 
+    // Sandboxed targets (Firefox, Telegram flatpak) cannot read files under
+    // the home directory; the file transfer portal exports them for the
+    // target, while the originals stay in the source's context for drops
+    // inside the file manager.
+    auto originals = std::make_shared<std::vector<std::string>>(urls);
+    std::vector<std::string> paths;
+    paths.reserve(urls.size());
+    for (const std::string& url : urls) {
+        if (const std::optional<std::string> path = bayu::base::url::toLocalFile(url))
+            paths.push_back(*path);
+    }
+    const std::string transferKey = startFileTransfer(paths).value_or(std::string());
+
     ui::DragSource source;
     source.mimeTypes = {"text/uri-list"};
-    source.data = [urls](const std::string&) {
+    if (!transferKey.empty())
+        source.mimeTypes.push_back("application/vnd.portal.filetransfer");
+    source.data = [originals, transferKey](const std::string& mimeType) {
+        if (mimeType == "application/vnd.portal.filetransfer")
+            return transferKey;
         ui::MimeData mime;
-        mime.setUrls(urls);
+        mime.setUrls(*originals);
         const std::string* data = mime.data("text/uri-list");
         return data ? *data : std::string();
     };
+    source.context = originals.get();
     source.actions = ui::CopyAction | ui::MoveAction | ui::AskAction;
-    source.onFinished = [this, alive = m_alive](ui::DropAction) {
+    source.onFinished = [this, alive = m_alive, transferKey](ui::DropAction) {
+        stopFileTransfer(transferKey);
         if (*alive)
             m_model.setDragging(false);
     };
