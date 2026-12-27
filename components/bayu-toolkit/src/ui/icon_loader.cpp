@@ -4,6 +4,8 @@
 #include "ui/icon_loader.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <cctype>
 #include <climits>
 #include <cmath>
@@ -15,7 +17,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <pwd.h>
 #include <sstream>
 #include <unistd.h>
 #include <unordered_map>
@@ -46,16 +47,10 @@ namespace bayu::ui {
 static constexpr size_t kCacheLimit = 512;
 static const char* const kExtensions[] = {".png", ".svg"};
 
-static std::string homeDirectory()
-{
-    if (const passwd* entry = getpwuid(getuid()); entry && entry->pw_dir)
-        return entry->pw_dir;
-    return {};
-}
-
 // Where icon themes live, first match first, as the Icon Theme spec has it:
 // ~/.icons, then icons/ in $XDG_DATA_HOME and each of $XDG_DATA_DIRS, where
-// Flatpak exports its applications' icons (issue #163). /usr/share/icons
+// Flatpak exports its applications' icons (/var/lib/flatpak/exports/share and
+// ~/.local/share/flatpak/exports/share; issues #163, #185). /usr/share/icons
 // stays, last, when the variable leaves it out.
 static std::vector<std::string> iconBases()
 {
@@ -64,8 +59,7 @@ static std::vector<std::string> iconBases()
         if (std::find(bases.begin(), bases.end(), base) == bases.end())
             bases.push_back(base);
     };
-    if (const std::string home = homeDirectory(); !home.empty())
-        add(home + "/.icons");
+    add(base::paths::home() + "/.icons");
     add(base::paths::dataHome() + "/icons");
     for (const std::string& directory : base::paths::dataDirectories())
         add(directory + "/icons");
@@ -748,7 +742,13 @@ std::string IconLoader::lookup(const std::string& name, const std::string& reque
     };
     const bool shortened = name.size() < requested.size();
     std::vector<std::string> visited;
+    // PNG files ahead of SVG files, each in the bases' order, so an earlier
+    // base ($XDG_DATA_HOME before $XDG_DATA_DIRS) wins a tie.
     std::vector<Entry> entries;
+    size_t pngs = 0;
+    const auto addPng = [&](const Directory* directory, std::string path) {
+        entries.insert(entries.begin() + std::ptrdiff_t(pngs++), {directory, std::move(path)});
+    };
     const auto search = [&](const auto& self, const std::string& themeName) -> void {
         if (themeName.empty() || std::find(visited.begin(), visited.end(), themeName) != visited.end())
             return;
@@ -768,7 +768,7 @@ std::string IconLoader::lookup(const std::string& name, const std::string& reque
                         continue;
                     const std::string base = root + "/" + found->path + "/" + name;
                     if (image.png)
-                        entries.insert(entries.begin(), {&*found, base + ".png"});
+                        addPng(&*found, base + ".png");
                     else if (image.svg)
                         entries.push_back({&*found, base + ".svg"});
                 }
@@ -779,7 +779,7 @@ std::string IconLoader::lookup(const std::string& name, const std::string& reque
                     continue;
                 const std::string base = root + "/" + directory.path + "/" + name;
                 if (std::filesystem::exists(base + ".png"))
-                    entries.insert(entries.begin(), {&directory, base + ".png"});
+                    addPng(&directory, base + ".png");
                 else if (std::filesystem::exists(base + ".svg"))
                     entries.push_back({&directory, base + ".svg"});
             }
@@ -824,9 +824,26 @@ std::string IconLoader::themeIconPath(const std::string& name, int size, double 
     const int iconScale = int(std::ceil(scale));
     const std::string key = name + "@" + std::to_string(size) + "x" + std::to_string(iconScale) + "/"
             + Theme::current().iconTheme;
-    const auto it = m_paths.find(key);
-    if (it != m_paths.end())
-        return it->second;
+    const auto now = std::chrono::steady_clock::now();
+    if (const auto it = m_paths.find(key); it != m_paths.end()) {
+        // A file found stays until it goes, as when its application is removed.
+        if (!it->second.empty() && std::filesystem::exists(it->second))
+            return it->second;
+        // A miss is kept a while only: an application installed since, as
+        // Flatpak installs them, brings its icon (issue #185).
+        if (it->second.empty()) {
+            const auto miss = m_misses.find(key);
+            if (miss != m_misses.end() && now - miss->second < m_missRetry)
+                return {};
+            // Nothing the lookup reads changed: still missing.
+            if (!refreshThemes(now)) {
+                m_misses[key] = now;
+                return {};
+            }
+        }
+        m_paths.erase(key);
+        m_misses.erase(key);
+    }
 
     // A missing "a-b-c" falls back to "a-b", then "a"; then /usr/share/pixmaps
     // is looked in for the name itself.
@@ -844,8 +861,68 @@ std::string IconLoader::themeIconPath(const std::string& name, int size, double 
         if (std::filesystem::exists("/usr/share/pixmaps/" + name + extension))
             path = "/usr/share/pixmaps/" + name + extension;
     }
-    m_paths.emplace(key, path);
+    if (path.empty()) {
+        m_misses[key] = now;
+        if (!m_stamped) {
+            m_stamp = directoriesStamp();
+            m_stamped = true;
+            m_stampChecked = now;
+        }
+    }
+    m_paths.insert_or_assign(key, path);
     return path;
+}
+
+size_t IconLoader::directoriesStamp() const
+{
+    namespace fs = std::filesystem;
+    size_t stamp = 0;
+    const auto mix = [&stamp](size_t value) { stamp ^= value + 0x9e3779b97f4a7c15ULL + (stamp << 6) + (stamp >> 2); };
+    const auto time = [&mix](const std::string& path) {
+        std::error_code error;
+        const auto written = fs::last_write_time(path, error);
+        mix(error ? 0 : size_t(written.time_since_epoch().count()));
+    };
+    time("/usr/share/pixmaps");
+    std::vector<std::string> names;
+    for (const auto& [name, theme] : m_themes)
+        names.push_back(name);
+    std::sort(names.begin(), names.end());
+    for (const std::string& base : iconBases()) {
+        mix(std::hash<std::string>()(base));
+        time(base);
+        for (const std::string& name : names) {
+            const std::string root = base + "/" + name;
+            time(root);
+            time(root + "/icon-theme.cache");
+            for (const Directory& directory : m_themes.at(name).directories)
+                time(root + "/" + directory.path);
+        }
+    }
+    return stamp;
+}
+
+bool IconLoader::refreshThemes(std::chrono::steady_clock::time_point now)
+{
+    if (m_stamped && now - m_stampChecked < m_missRetry)
+        return false;
+    m_stampChecked = now;
+    const size_t stamp = directoriesStamp();
+    if (m_stamped && stamp == m_stamp)
+        return false;
+    // A base, theme or directory came, went or changed: themes are read
+    // again, GTK caches with them, and every miss is looked up anew.
+    m_themes.clear();
+    for (auto it = m_paths.begin(); it != m_paths.end();)
+        it = it->second.empty() ? m_paths.erase(it) : std::next(it);
+    m_misses.clear();
+    m_stamped = false;
+    return true;
+}
+
+void IconLoader::setMissRetryInterval(std::chrono::milliseconds interval)
+{
+    m_missRetry = interval;
 }
 
 sk_sp<SkImage> IconLoader::rasterise(const std::string& path, int size, const Color* tint)
@@ -893,6 +970,8 @@ void IconLoader::reload()
 {
     m_themes.clear();
     m_paths.clear();
+    m_misses.clear();
+    m_stamped = false;
 }
 
 sk_sp<SkImage> IconLoader::renderSvgFile(const std::string& path, int width, int height)
