@@ -27,12 +27,48 @@ while; later builds reuse it.
 
 | Path | What |
 |---|---|
-| `out/rpms/` | `bayu-desktop`, `nabau` .rpm and .src.rpm |
+| `out/rpms/` | the Bayu RPMs (one per component, see [RPM packages](#rpm-packages)) and the .src.rpm |
 | `out/repo/` | a dnf repository of everything the system installs from this build: the RPMs above, the kernel, `wl`, `usb_modeswitch`, lapis |
 | `out/igos-bayu-live.iso` | the live ISO (`PROFILE=almalinux`: `out/alma-bayu-live.iso`) |
 | `out/igos-bayu.qcow2` | the disk image |
 | `build/`, `out/stage/` | the development build of `make desktop` |
 | `~/.cache/bayu-kernel/`, `~/.cache/bayu-wl/`, ... | kernel, wl and usb_modeswitch builds, reused until their version changes |
+
+## RPM packages
+
+`packaging/bayu-desktop.spec` builds the whole monorepo once and splits it into
+one package per component. A file the build installs that no package lists
+fails the build.
+
+| Package | Component | What |
+|---|---|---|
+| `bayu-desktop` | | Metapackage: every package below except the `-devel` ones and `nabau`, of the same build, and the system services (NetworkManager, PipeWire, CUPS, fonts...). Images install it; its `%post` makes the system-wide fixes and enables printing. |
+| `bayu-toolkit`, `bayu-toolkit-devel` | `bayu-toolkit` | The UI libraries every Bayu application links; headers, CMake package, `.so` links |
+| `bayu-framework`, `bayu-framework-devel` | `bayu-framework` | The client libraries (accounts, audio, NetworkManager...) and file operations; headers, CMake packages |
+| `bayu-qt-plugins` | `qt-plugins` | Qt platform theme, style, image formats |
+| `bayu-core` | `bayu-core` | Session, services, polkit agent, app runtime, default fonts |
+| `bayu-compositor` | `bayu-compositor` | Compositor and shell |
+| `bayu-dm` | `bayu-dm` | Display manager, its PAM files and the `bayu-greeter` user |
+| `bayu-filemanager` | `filemanager` | File manager and mount daemon |
+| `bayu-terminal` | `terminal` | Terminal |
+| `bayu-settings` | `settings` | Settings, its admin helper, the driver database, the zram configuration |
+| `bayu-system-monitor` | `system-monitor` | System monitor |
+| `bayu-text-editor` | `text-editor` | Text editor |
+| `bayu-calendar` | `calendar` | Calendar and reminders |
+| `bayu-store` | `bayu-store` | Store and welcome screen; adds the Flathub and IGOS Flatpak remotes |
+| `xdg-desktop-portal-bayu` | `xdg-desktop-portal-bayu` | Portal backend |
+| `bayu-computer-use` | `bayu-computer-use` | The client that drives the desktop for an agent |
+| `bayu-icons` (noarch) | `icons` | Icon theme |
+| `bayu-gtk-theme` (noarch) | `gtk-theme` | GTK 3 and GTK 4 themes |
+| `bayu-wallpapers` (noarch) | `wallpapers` | Wallpapers |
+| `nabau` | `nabau` | The installer, on live media only; requires only `bayu-toolkit` |
+
+Every component package requires `bayu-toolkit` (and `bayu-framework` where it
+links it) of exactly the same version and release, because their ABI is not
+versioned, and conflicts with an older `bayu-desktop`: up to 0.3.37
+`bayu-desktop` held every file, and `dnf upgrade` moves them to the component
+packages in one transaction. A new component needs its own `%package` and
+`%files` in the spec, and a `Requires` on the metapackage.
 
 ## Targets
 
@@ -40,7 +76,7 @@ while; later builds reuse it.
 
 | Target | Runs | Does |
 |---|---|---|
-| `make rpm` | `packaging/build-rpm.sh` | Builds the `bayu-builder` container and the `bayu-desktop` and `nabau` RPMs into `out/rpms` and `out/repo`. A `vX.Y.Z` tag on HEAD gives version X.Y.Z-1; otherwise a dated snapshot of the last tag. |
+| `make rpm` | `packaging/build-rpm.sh` | Builds the `bayu-builder` container and the Bayu RPMs ([RPM packages](#rpm-packages)) into `out/rpms` and `out/repo`. A `vX.Y.Z` tag on HEAD gives version X.Y.Z-1; otherwise a dated snapshot of the last tag; `BAYU_VERSION` and `BAYU_RELEASE` override them. |
 | `make kernel` | `packaging/kernel/build-kernel.sh`, `packaging/wl/build-wl.sh`, `packaging/usb-modeswitch/build-usb-modeswitch.sh` | AlmaLinux's kernel rebuilt with `packaging/kernel/kernel-local` and `cs8409-macbookpro.patch`; RPM Fusion's `wl` for it; Fedora's `usb_modeswitch`. |
 | `make kernel-test` | `packaging/kernel/test-kernel.sh` | Checks the kernel build before anything uses it: its config (binder, PSI), every driver of `wireless-modules.txt`, MacBook Pro keyboard and sound, that `wl` builds, and that it boots in QEMU and loads them. A pass is remembered next to the build. |
 | `make lapis` | `packaging/fetch-lapis.sh` | Adds the latest lapis release (Android apps), checked against its `SHA256SUMS`. `packaging/fetch-lapis.sh 0.7.0` takes a given version. |
