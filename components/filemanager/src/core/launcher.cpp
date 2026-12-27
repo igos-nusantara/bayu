@@ -174,10 +174,13 @@ bool isTrusted(const std::string& path)
     if (!isDesktopFile(path))
         return false;
 
+    // The file itself is resolved, not only its folder: "Send to desktop" puts
+    // a link to the installed launcher on the desktop, and the link's folder
+    // is no menu directory (#179).
     char resolved[PATH_MAX];
-    if (!::realpath(parentPath(path).c_str(), resolved))
+    if (!::realpath(path.c_str(), resolved))
         return false;
-    const std::string directory = resolved;
+    const std::string directory = parentPath(resolved);
     for (const std::string& location : base::ApplicationRegistry::desktopPaths()) {
         char canonical[PATH_MAX];
         if (!::realpath(location.c_str(), canonical))
