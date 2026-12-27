@@ -1,14 +1,26 @@
-# A vX.Y.Z tag publishes the bayu-desktop .rpm and .src.rpm as a GitHub release
+# A vX.Y.Z tag publishes the Bayu .rpm and .src.rpm as a GitHub release
 # and the live ISO to R2 (repo/iso/nightly/ign26-bayu-harian-<timestamp>.iso,
-# copied to ign26-bayu-harian-latest.iso, with the index pages rebuilt). Runs on
-# the self-hosted runner on sj (label bayu-builder): the ISO needs a privileged
-# container, loop devices and disk.
+# copied to ign26-bayu-harian-latest.iso, with the index pages rebuilt).
 # A tag also adds its RPMs to the Bayu dnf repository on R2, repo/26/bayu, and
-# the IGOS mirror host pulls it (builder/publish-repo.sh, over the runner
-# user's SSH key).
+# the IGOS mirror host pulls it (builder/publish-repo.sh, over SSH).
 #
-# Secrets: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, and
-# BAYU_REPO_GPG_KEY (the IGOS repository key, to sign the RPMs).
+# Runs on a GitHub-hosted runner (4 vCPU, ~14 GB free disk before the
+# free-disk step, 6 h job limit). The ISO needs a privileged container and
+# loop devices: builder/build-iso.sh runs it with sudo podman.
+#
+# The kernel is not rebuilt here: a Fedora kernel takes most of the job's
+# time on a hosted runner, next to the RPMs and the ISO. kernel.yml builds
+# and tests every new one and keeps it in the Actions cache (main's caches
+# are readable from a tag); otherwise the kernel, wl and usb_modeswitch RPMs
+# a release published before come from https://r2.igos-nusantara.or.id/26/bayu/.
+# Only when neither has them (KERNEL or BUILD changed by hand) do
+# packaging/kernel/build-kernel.sh and the others build them here, which may
+# run into the 6 h limit: run kernel.yml first then.
+#
+# Secrets: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT,
+# BAYU_REPO_GPG_KEY (the IGOS repository key, to sign the RPMs), and for
+# publishing to the mirror host BAYU_REPO_SSH_KEY (a private key the host
+# accepts) with BAYU_REPO_SSH_KNOWN_HOSTS (its line(s) from ssh-keyscan).
 name: Release
 
 on:
@@ -23,8 +35,10 @@ concurrency: release
 
 jobs:
   release:
-    runs-on: [self-hosted, bayu-builder]
-    timeout-minutes: 240
+    # Back to the self-hosted runner on sj: runs-on: [self-hosted, bayu-builder]
+    # (it has the SSH key, Skia and the kernel builds in ~/.cache itself).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
     env:
       RCLONE_CONFIG_R2_TYPE: s3
       RCLONE_CONFIG_R2_PROVIDER: Cloudflare
@@ -34,21 +48,38 @@ jobs:
       RCLONE_CONFIG_R2_ACL: private
       RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
     steps:
-      # The ISO build writes out/ as root.
-      # A cancelled run leaves its build containers running (they hold CPU
-      # and disk); the runner takes one job at a time, so any left are stale.
-      - name: Clear the last build
+      # A tag ends by SSH to the mirror host: without its key, fail now
+      # rather than after hours of building.
+      - name: Set up SSH to the mirror host
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SSH_KEY: ${{ secrets.BAYU_REPO_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.BAYU_REPO_SSH_KNOWN_HOSTS }}
         run: |
-          podman ps -aq --filter ancestor=localhost/bayu-builder | xargs -r podman rm -f
-          sudo podman ps -aq --filter ancestor=localhost/bayu-builder | xargs -r sudo podman rm -f
-          podman image prune -f >/dev/null
-          sudo rm -rf out
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Set the BAYU_REPO_SSH_KEY and BAYU_REPO_SSH_KNOWN_HOSTS secrets to publish to the mirror host"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/bayu_repo && chmod 600 ~/.ssh/bayu_repo
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host *\n  IdentityFile ~/.ssh/bayu_repo\n' > ~/.ssh/config
 
-      # clean: false keeps the downloaded Skia between runs.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af >/dev/null
+          df -h /
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          clean: false
+
+      - name: Cache Skia
+        uses: actions/cache@v4
+        with:
+          path: components/bayu-toolkit/third_party/skia
+          key: skia-${{ hashFiles('components/bayu-toolkit/scripts/fetch-skia.sh') }}
 
       - name: Build RPMs
         run: packaging/build-rpm.sh
@@ -67,38 +98,145 @@ jobs:
           files: out/rpms/*.rpm
           generate_release_notes: true
 
+      # What the build scripts pin, as kernel.yml names the same caches.
+      - name: Kernel versions
+        id: v
+        run: |
+          var() { sed -n "s/^$2=\${$2:-\(.*\)}\$/\1/p" "$1"; }
+          k=packaging/kernel/build-kernel.sh w=packaging/wl/build-wl.sh m=packaging/usb-modeswitch/build-usb-modeswitch.sh
+          {
+            echo "kernel=$(var $k KERNEL)"; echo "build=$(var $k BUILD)"; echo "headers=$(var $k HEADERS)"
+            echo "wl=$(var $w WL)"; echo "wl_build=$(var $w WL_BUILD)"
+            echo "ms=$(var $m MODESWITCH)"; echo "ms_data=$(var $m MODESWITCH_DATA)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Restore the kernel build
+        id: kernel-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bayu-kernel
+          key: bayu-kernel-${{ steps.v.outputs.kernel }}.${{ steps.v.outputs.build }}-headers-${{ steps.v.outputs.headers }}
+      - name: Restore the wl build
+        id: wl-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bayu-wl
+          key: bayu-wl-${{ steps.v.outputs.wl }}.${{ steps.v.outputs.wl_build }}
+      - name: Restore the usb_modeswitch build
+        id: ms-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bayu-usb-modeswitch
+          key: bayu-usb-modeswitch-${{ steps.v.outputs.ms }}-${{ steps.v.outputs.ms_data }}
+
+      # What the cache lacks, from the Bayu repository, into the directories
+      # the build scripts look in first (they then build nothing).
+      - name: Fetch published kernel RPMs
+        env:
+          KERNEL: ${{ steps.v.outputs.kernel }}
+          BUILD: ${{ steps.v.outputs.build }}
+          HEADERS: ${{ steps.v.outputs.headers }}
+          WL: ${{ steps.v.outputs.wl }}
+          WL_BUILD: ${{ steps.v.outputs.wl_build }}
+          MS: ${{ steps.v.outputs.ms }}
+          MS_DATA: ${{ steps.v.outputs.ms_data }}
+        run: |
+          base=https://r2.igos-nusantara.or.id/26/bayu
+          curl -fsSL --retry 3 "$base/" | grep -o 'href="[^"/]*\.rpm"' | sed 's/^href="//; s/"$//' | sort -u > "$RUNNER_TEMP/published" || true
+          esc() { printf '%s' "$1" | sed 's/[.]/\\./g'; }
+          # fetch DIR MARKER REGEX: unless DIR has MARKER, the published RPMs matching REGEX.
+          fetch() {
+            if compgen -G "$1/$2" >/dev/null; then echo "cached: $1"; return; fi
+            grep -E "$3" "$RUNNER_TEMP/published" > "$RUNNER_TEMP/want" || { echo "not published: $1"; return; }
+            mkdir -p "$1"
+            while read -r rpm; do curl -fsSL --retry 5 -o "$1/$rpm" "$base/$rpm"; done < "$RUNNER_TEMP/want"
+            echo "published: $1"; ls "$1"
+          }
+          fetch ~/.cache/bayu-kernel/"$KERNEL.$BUILD" 'kernel-core-*.rpm' \
+            "^kernel(-[a-z-]+)?-$(esc "${KERNEL%.fc*}.$BUILD")\.bayu\.el10_2\.x86_64\.rpm\$"
+          fetch ~/.cache/bayu-kernel/"headers-$HEADERS.$BUILD" 'kernel-headers-*.rpm' \
+            "^kernel(-cross)?-headers-$(esc "${HEADERS%.fc*}.$BUILD")\.bayu\.el10_2\.x86_64\.rpm\$"
+          fetch ~/.cache/bayu-wl/"$WL.$WL_BUILD" 'akmod-wl-*.rpm' \
+            "^a?kmod-wl-$(esc "$WL.$WL_BUILD")\.bayu\.x86_64\.rpm\$"
+          fetch ~/.cache/bayu-usb-modeswitch/"$MS-$MS_DATA" 'usb_modeswitch-data-*.rpm' \
+            "^usb_modeswitch-($(esc "${MS%.fc*}").el10\.bayu\.x86_64|data-$(esc "${MS_DATA%.fc*}").el10\.bayu\.noarch)\.rpm\$"
+
       # AlmaLinux's kernel with binder, akmod-wl that builds for it, and
       # usb_modeswitch, into out/repo: the ISO boots them, and a tag publishes
-      # them with the other RPMs.
+      # them with the other RPMs. Each script reuses its cache directory.
       - name: Build kernel
         run: |
           packaging/kernel/build-kernel.sh
           packaging/wl/build-wl.sh
           packaging/usb-modeswitch/build-usb-modeswitch.sh
 
-      # Binder, PSI, the Wi-Fi drivers and wl, before an ISO boots the kernel.
-      # A pass is kept with the build, so a kernel is tested once.
-      - name: Test kernel
-        run: |
-          kernel=$(sed -n 's/^KERNEL=${KERNEL:-\(.*\)}$/\1/p' packaging/kernel/build-kernel.sh)
-          kernel=$kernel.$(sed -n 's/^BUILD=${BUILD:-\(.*\)}$/\1/p' packaging/kernel/build-kernel.sh)
-          wl=$(sed -n 's/^WL=${WL:-\(.*\)}$/\1/p' packaging/wl/build-wl.sh)
-          wl=$wl.$(sed -n 's/^WL_BUILD=${WL_BUILD:-\(.*\)}$/\1/p' packaging/wl/build-wl.sh)
-          stamp="$HOME/.cache/bayu-kernel/$kernel/tested-wl-$wl"
-          if [ -f "$stamp" ]; then
-            echo "$kernel with wl $wl passed before"
-          else
-            packaging/kernel/test-kernel.sh "$HOME/.cache/bayu-kernel/$kernel" "$HOME/.cache/bayu-wl/$wl"
-            touch "$stamp"
-          fi
+      - name: Save the kernel build
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-kernel
+          key: ${{ steps.kernel-cache.outputs.cache-primary-key }}
+      - name: Save the wl build
+        if: steps.wl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-wl
+          key: ${{ steps.wl-cache.outputs.cache-primary-key }}
+      - name: Save the usb_modeswitch build
+        if: steps.ms-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-usb-modeswitch
+          key: ${{ steps.ms-cache.outputs.cache-primary-key }}
 
+      # A pass is kept in the cache (kernel.yml keeps its own), so a kernel
+      # is tested once.
+      - name: Restore the kernel test
+        id: tested
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bayu-tested
+          key: bayu-tested-${{ steps.v.outputs.kernel }}.${{ steps.v.outputs.build }}-wl-${{ steps.v.outputs.wl }}.${{ steps.v.outputs.wl_build }}
+
+      # QEMU, with KVM: hosted runners open /dev/kvm only with this rule.
+      - name: Set up QEMU and KVM
+        if: steps.tested.outputs.cache-hit != 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 >/dev/null
+
+      # Binder, PSI, the Wi-Fi drivers and wl, before an ISO boots the kernel.
+      - name: Test kernel
+        if: steps.tested.outputs.cache-hit != 'true'
+        env:
+          KERNEL: ${{ steps.v.outputs.kernel }}.${{ steps.v.outputs.build }}
+          WL: ${{ steps.v.outputs.wl }}.${{ steps.v.outputs.wl_build }}
+        run: |
+          packaging/kernel/test-kernel.sh "$HOME/.cache/bayu-kernel/$KERNEL" "$HOME/.cache/bayu-wl/$WL"
+          mkdir -p ~/.cache/bayu-tested && touch ~/.cache/bayu-tested/"$KERNEL-wl-$WL"
+
+      - name: Save the kernel test
+        if: steps.tested.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-tested
+          key: ${{ steps.tested.outputs.cache-primary-key }}
+
+      # build-iso.sh runs the builder as root (sudo podman: loop devices,
+      # mounts, chroots); root's podman gets the image built above instead of
+      # building its own.
       - name: Build ISO
         env:
           BAYU_REPO_GPG_KEY: ${{ secrets.BAYU_REPO_GPG_KEY }}
         run: |
+          podman save localhost/bayu-builder | sudo podman load
           packaging/fetch-lapis.sh
           builder/sign-rpms.sh
           PROFILE=igos builder/build-iso.sh
+          df -h /
 
       - name: Publish ISO
         run: builder/publish-nightly.sh
@@ -109,7 +247,3 @@ jobs:
         env:
           BAYU_REPO_GPG_KEY: ${{ secrets.BAYU_REPO_GPG_KEY }}
         run: builder/publish-repo.sh
-
-      - name: Clean up
-        if: always()
-        run: sudo rm -rf out

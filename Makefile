@@ -22,7 +22,7 @@ WL_RELEASE   = $(shell sed -n 's/^WL=$${WL:-\(.*\)}$$/\1/p' packaging/wl/build-w
 help:
 	@echo "Bayu build targets (docs/building.md):"
 	@echo "  make desktop       components into STAGE=$(STAGE), for development (COMPONENTS=\"...\")"
-	@echo "  make rpm           bayu-desktop and nabau RPMs into out/repo"
+	@echo "  make rpm           Bayu RPMs (per component) into out/repo"
 	@echo "  make kernel        Bayu kernel, wl and usb_modeswitch into out/repo"
 	@echo "  make kernel-test   test the kernel build (config, drivers, boot in QEMU)"
 	@echo "  make lapis         lapis's latest release into out/repo"
