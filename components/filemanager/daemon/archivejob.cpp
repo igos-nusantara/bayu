@@ -1,4 +1,5 @@
 #include "archivejob.h"
+#include "renamenoreplace.h"
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -69,10 +70,16 @@ static void removeFile(const std::string &path)
     ::unlink(path.c_str());
 }
 
-// A rename that never replaces an existing file.
-static bool renameNoReplace(const std::string &from, const std::string &to)
+// Moves the finished temporary file or folder into place without replacing
+// anything. Fills *error and returns false on failure.
+static bool moveIntoPlace(const std::string &from, const std::string &to, std::string *error)
 {
-    return ::renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0;
+    const int code = fileops::renameNoReplace(from, to);
+    if (code == 0)
+        return true;
+
+    *error = format(tr("Could not create {path}: {error}"), {{"path", to}, {"error", errorString(code)}});
+    return false;
 }
 
 static std::string zipError(zip_t *archive)
@@ -668,10 +675,8 @@ bool ArchiveJob::compress(std::string *error)
     if (zip_close(archive) != 0)
         return fail(zipError(archive));
 
-    if (isCanceled() || !renameNoReplace(tempPath, m_outputPath)) {
+    if (isCanceled() || !moveIntoPlace(tempPath, m_outputPath, error)) {
         removeFile(tempPath);
-        if (!isCanceled())
-            *error = format(tr("Could not create {path}"), {{"path", m_outputPath}});
         return false;
     }
 
@@ -770,9 +775,7 @@ bool ArchiveJob::extractSingleFile(struct archive *reader, bool empty, const std
         return false;
     }
 
-    if (isCanceled() || !renameNoReplace(tempPath, m_outputPath)) {
-        if (!isCanceled())
-            *error = format(tr("Could not create {path}"), {{"path", m_outputPath}});
+    if (isCanceled() || !moveIntoPlace(tempPath, m_outputPath, error)) {
         removeFile(tempPath);
         return false;
     }
@@ -1005,11 +1008,8 @@ bool ArchiveJob::extractVolumes(const std::vector<std::string> &volumes, std::st
         ::utimensat(AT_FDCWD, directory.path.c_str(), times, AT_SYMLINK_NOFOLLOW);
     }
 
-    if (isCanceled() || !renameNoReplace(tempPath, m_outputPath)) {
-        if (!isCanceled())
-            *error = bayu::i18n::format(tr("Could not create {path}"), {{"path", m_outputPath}});
+    if (isCanceled() || !moveIntoPlace(tempPath, m_outputPath, error))
         return false;
-    }
 
     cleanup.active = false;
     progressChanged(100);
