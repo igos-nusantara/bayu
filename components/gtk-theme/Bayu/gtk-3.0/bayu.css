@@ -913,6 +913,11 @@ messagedialog.background:not(#_), messagedialog.csd.background:not(#_) {
   border-radius: 12px;
   background-color: @bayu_bg_card;
 }
+/* GTK 3 paints a client-decorated window's background only below its titlebar
+   (gtk_window_draw offsets it by the title height), so rounded top corners on
+   the background would cut notches under the titlebar's own rounded top (#156).
+   The titlebar rounds the top; the background rounds only the bottom. */
+messagedialog.csd.background:not(#_) { border-radius: 0 0 12px 12px; }
 messagedialog .titlebar:not(#_) { min-height: 20px; background-color: @bayu_bg_card; border: none; box-shadow: none; border-top-left-radius: 12px; border-top-right-radius: 12px; }
 messagedialog .message-area:not(#_) { padding: 24px 24px 8px; }
 messagedialog label.title:not(#_), messagedialog .message-area label.title:not(#_) { font-size: 15px; font-weight: 600; }
