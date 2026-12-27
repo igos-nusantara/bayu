@@ -26,6 +26,7 @@ add_executable(bayu-toolkit-base-tests
     base/timer_test.cpp
     base/transform_test.cpp
     base/user_directory_test.cpp
+    paths_test.cpp
 )
 
 target_link_libraries(bayu-toolkit-base-tests PRIVATE bayu-toolkit-base GTest::gtest_main)
@@ -50,6 +51,7 @@ add_executable(bayu-toolkit-tests
     header_backdrop_test.cpp
     glyph_run_test.cpp
     image_formats_test.cpp
+    icon_loader_test.cpp
     image_view_test.cpp
     input_test.cpp
     label_test.cpp

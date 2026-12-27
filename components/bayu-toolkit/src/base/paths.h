@@ -6,14 +6,17 @@
 #include <string>
 #include <vector>
 
-// The user's and the system's standard directories. They are the XDG base
-// directory defaults; the XDG_* variables are not read.
+// The user's and the system's standard directories: the XDG base directory
+// defaults. Only XDG_DATA_HOME and XDG_DATA_DIRS are read; the other XDG_*
+// variables are not.
 namespace bayu::base::paths {
 
+// $HOME when it is an absolute path, else the user's passwd entry, else "/".
+// Read once per process: a later change to $HOME is not seen.
 std::string home();
 // ~/.config
 std::string configHome();
-// ~/.local/share
+// $XDG_DATA_HOME when it is an absolute path, else ~/.local/share.
 std::string dataHome();
 // ~/.cache
 std::string cacheHome();
@@ -21,7 +24,7 @@ std::string cacheHome();
 std::string stateHome();
 // /run/user/<uid>
 std::string runtimeDirectory();
-// /usr/local/share and /usr/share
+// $XDG_DATA_DIRS, else /usr/local/share and /usr/share
 std::vector<std::string> dataDirectories();
 // /etc/xdg
 std::vector<std::string> configDirectories();

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <list>
 #include <memory>
@@ -58,6 +60,9 @@ public:
     // not, so icons installed since are found: an application installed while
     // the shell runs brings its icon with it.
     void reload();
+    // How long a failed lookup is answered from memory before the
+    // directories are checked again; for tests.
+    void setMissRetryInterval(std::chrono::milliseconds interval);
 
 private:
     struct Directory
@@ -118,6 +123,18 @@ private:
 
     std::unordered_map<std::string, IconTheme> m_themes;
     std::unordered_map<std::string, std::string> m_paths;
+    // When each failed lookup was made: misses are kept for m_missRetry only.
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_misses;
+    std::chrono::steady_clock::duration m_missRetry = std::chrono::seconds(5);
+    // The bases' and loaded themes' directories as they were at the first
+    // miss: themes are read again once they change.
+    size_t directoriesStamp() const;
+    // Reads themes again and drops every miss when the stamp changed; false
+    // when it did not, or was checked within m_missRetry.
+    bool refreshThemes(std::chrono::steady_clock::time_point now);
+    size_t m_stamp = 0;
+    bool m_stamped = false;
+    std::chrono::steady_clock::time_point m_stampChecked;
     // Least recently used last.
     std::list<std::pair<std::string, sk_sp<SkImage>>> m_images;
     std::unordered_map<std::string, std::list<std::pair<std::string, sk_sp<SkImage>>>::iterator> m_index;

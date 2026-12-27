@@ -125,6 +125,11 @@ void reloadThemeIcons()
     IconLoader::instance().reload();
 }
 
+void setThemeIconMissRetry(std::chrono::milliseconds interval)
+{
+    IconLoader::instance().setMissRetryInterval(interval);
+}
+
 Bitmap themeIconBitmap(const std::string& name, int size, double scale)
 {
     const sk_sp<SkImage> image = IconLoader::instance().themeIcon(name, size, scale);

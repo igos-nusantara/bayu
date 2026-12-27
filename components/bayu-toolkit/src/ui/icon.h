@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -99,6 +100,10 @@ void preloadThemeIcons(std::vector<std::string> names, int size, double scale, s
 // Looks the theme icons up again, missed ones included: for icons installed
 // since, as an application installed while the shell runs brings.
 void reloadThemeIcons();
+// How long a failed theme icon lookup is answered from memory, 5 s unless
+// set, before the icon directories are checked again for icons installed
+// since (issue #185); for tests.
+void setThemeIconMissRetry(std::chrono::milliseconds interval);
 // A theme icon as a ThemeIcon of the size draws it at the scale, as
 // `icon.grabToImage()`: round(size * scale) square, premultiplied RGBA,
 // from the cache when it is there; null when the theme has none.

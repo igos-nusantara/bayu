@@ -16,7 +16,11 @@ namespace bayu::base::paths {
 
 std::string home()
 {
+    // $HOME, which the XDG Base Directory spec builds its defaults on, when it
+    // is an absolute path, else the user's passwd entry. Read once.
     static const std::string directory = [] {
+        if (const char* value = getenv("HOME"); value && value[0] == '/')
+            return std::string(value);
         passwd entry{};
         passwd* result = nullptr;
         char buffer[4096];
@@ -34,6 +38,10 @@ std::string configHome()
 
 std::string dataHome()
 {
+    // Read each time, not cached: a test or a launcher may change it. The XDG
+    // Base Directory spec says a relative path is invalid and to be ignored.
+    if (const char* value = getenv("XDG_DATA_HOME"); value && value[0] == '/')
+        return value;
     return home() + "/.local/share";
 }
 
