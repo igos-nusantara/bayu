@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   mirror:
-    runs-on: [self-hosted, bayu-builder]
+    # Back to the self-hosted runner on sj: runs-on: [self-hosted, bayu-builder]
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       RCLONE_CONFIG_R2_TYPE: s3
@@ -26,7 +27,5 @@ jobs:
       RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
     steps:
       - uses: actions/checkout@v4
-        with:
-          clean: false
       - name: Mirror the Android images
         run: builder/mirror-android.sh

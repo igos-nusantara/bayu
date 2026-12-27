@@ -18,7 +18,8 @@ concurrency: release
 
 jobs:
   prune:
-    runs-on: [self-hosted, bayu-builder]
+    # Back to the self-hosted runner on sj: runs-on: [self-hosted, bayu-builder]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       RCLONE_CONFIG_R2_TYPE: s3
