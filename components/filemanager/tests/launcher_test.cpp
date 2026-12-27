@@ -9,6 +9,8 @@
 
 #include <climits>
 #include <csignal>
+#include <cstdlib>
+#include <fstream>
 #include <filesystem>
 #include <string>
 
@@ -62,4 +64,40 @@ TEST(LauncherTest, HandedDescriptorStaysOutOfChildren)
 
     ::close(pair[0]);
     ::close(pair[1]);
+}
+
+// "Send to desktop" links the installed launcher into ~/Desktop: the link runs,
+// where a copy, which can name and draw itself as anything, does not (#179).
+TEST(LauncherTest, DesktopLinkToInstalledLauncherIsTrusted)
+{
+    namespace fs = std::filesystem;
+    char pattern[] = "/tmp/fm-launcher-XXXXXX";
+    ASSERT_NE(::mkdtemp(pattern), nullptr);
+    const fs::path root = pattern;
+    const fs::path applications = root / "share/applications";
+    const fs::path desktop = root / "Desktop";
+    fs::create_directories(applications);
+    fs::create_directories(desktop);
+
+    const fs::path installed = applications / "fm-test-browser.desktop";
+    std::ofstream(installed) << "[Desktop Entry]\nType=Application\nName=Browser\nExec=true\n";
+
+    const char* previous = std::getenv("XDG_DATA_DIRS");
+    const std::string saved = previous ? previous : "";
+    ::setenv("XDG_DATA_DIRS", (root / "share").c_str(), 1);
+
+    const fs::path link = desktop / "fm-test-browser.desktop";
+    fs::create_symlink(installed, link);
+    const fs::path copy = desktop / "fm-test-copy.desktop";
+    fs::copy_file(installed, copy);
+
+    EXPECT_TRUE(fm::launcher::isTrusted(installed.string()));
+    EXPECT_TRUE(fm::launcher::isTrusted(link.string()));
+    EXPECT_FALSE(fm::launcher::isTrusted(copy.string()));
+
+    if (previous)
+        ::setenv("XDG_DATA_DIRS", saved.c_str(), 1);
+    else
+        ::unsetenv("XDG_DATA_DIRS");
+    fs::remove_all(root);
 }
