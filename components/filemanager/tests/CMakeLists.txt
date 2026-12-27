@@ -20,6 +20,11 @@ add_test(NAME fileoperationsdaemon
          COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${CMAKE_CURRENT_SOURCE_DIR}/dbus-session.conf
                  -- $<TARGET_FILE:fileoperationsdaemon-tests>)
 
+# The archive job on its own, with system calls replaced (issue #184).
+add_executable(archivejob-tests ops/archivejob_test.cpp)
+target_link_libraries(archivejob-tests PRIVATE fileoperations-core GTest::gtest_main)
+gtest_discover_tests(archivejob-tests)
+
 add_executable(filemanager-capture capture.cpp)
 target_link_libraries(filemanager-capture PRIVATE fm-ui)
 

@@ -78,6 +78,7 @@ pkg_check_modules(LibArchive REQUIRED IMPORTED_TARGET libarchive)
 add_library(fileoperations-core STATIC
     daemon/archivejob.cpp
     daemon/daemontask.cpp
+    daemon/renamenoreplace.cpp
     daemon/fileoperationsservice.cpp
 )
 target_include_directories(fileoperations-core PUBLIC ${PROJECT_SOURCE_DIR} daemon ${LIBZIP_INCLUDE_DIR})
