@@ -852,7 +852,7 @@ target_include_directories(bayu-toolkit-host PUBLIC src)
 target_link_libraries(bayu-toolkit-host PUBLIC Bayu::Toolkit bayu-render)
 
 find_library(PAM_LIBRARY pam REQUIRED)
-add_executable(bayu-auth-helper src/auth/auth_helper.cpp)
+add_executable(bayu-auth-helper src/auth/auth_helper.cpp src/auth/auth_helper_policy.h)
 target_link_libraries(bayu-auth-helper PRIVATE ${PAM_LIBRARY})
 install(TARGETS bayu-auth-helper RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 install(FILES data/bayu-auth DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/pam.d)

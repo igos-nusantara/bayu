@@ -223,6 +223,61 @@ TEST(AuthUiTest, PrewarmedUiRepeatsKeysAndUpdatesCursor)
     seat.shutdown();
 }
 
+// Issue #139: the password typed after Super+L reaches the backend exactly as
+// typed, with nothing of the shortcut that locked the screen in it.
+TEST(AuthUiTest, PasswordTypedAfterTheLockShortcutIsExactlyWhatWasTyped)
+{
+    struct LockShortcut : input::EventSink {
+        session::SessionController *session = nullptr;
+        bool super = false;
+        bool onKey(input::Timestamp, uint32_t code, bool pressed) override
+        {
+            if (code == KEY_LEFTMETA)
+                super = pressed;
+            if (code == KEY_L && pressed && super) {
+                session->requestLock();
+                return true;
+            }
+            return false;
+        }
+    };
+    scene::Node root;
+    session::SecureContainer secure(&root);
+    session::SessionController controller(&secure);
+    controller.setOutputs({{"one", base::Rect(0, 0, 800, 600)}});
+    scene::Node applications;
+    compositor::Compositor compositor(&applications);
+    input::Seat seat(&compositor);
+    seat.setSessionGate(&controller);
+    input::InputManager input(&seat);
+    LockShortcut shortcut;
+    shortcut.session = &controller;
+    input.setEventSink(&shortcut);
+    FakeBackend backend;
+    auth::AuthUi ui(&controller, seat.xkbTracker(), &backend);
+    // Prepared while the session is active, as the compositor does.
+    ui.refresh();
+    input.onKey({}, KEY_LEFTMETA, true);
+    input.onKey({}, KEY_L, true);
+    ASSERT_EQ(controller.state(), session::SessionState::Locking);
+    ui.refresh();
+    controller.notifyFramePresented();
+    ui.refresh();
+    input.onKey({}, KEY_L, false);
+    input.onKey({}, KEY_LEFTMETA, false);
+    for (uint32_t key : {KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_Y}) {
+        input.onKey({}, key, true);
+        input.onKey({}, key, false);
+    }
+    EXPECT_EQ(fieldText(ui), std::string("qwerty"));
+    input.onKey({}, KEY_ENTER, true);
+    input.onKey({}, KEY_ENTER, false);
+    EXPECT_EQ(backend.authenticateCount, 1);
+    EXPECT_EQ(backend.lastSecret, std::string("qwerty"));
+    input.setEventSink(nullptr);
+    seat.shutdown();
+}
+
 TEST(AuthUiTest, WallpaperFollowsSettingsWhileUnlocked)
 {
     test::TemporaryDirectory files;
