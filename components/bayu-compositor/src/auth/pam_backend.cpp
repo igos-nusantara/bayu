@@ -57,6 +57,8 @@ void PamBackend::authenticate(const std::string &userName, Secret secret)
     };
     // The helper reads only this inherited pipe, never argv or a public socket.
     m_process->setStandardInput(std::string(secret.constData(), secret.size()));
+    // Its reasons for a refusal (never the secret) go to the session's log.
+    m_process->setStandardErrorForwarded(true);
     secret.clear();
     if (!m_process->start(BAYU_AUTH_HELPER)) {
         m_pending = false;
