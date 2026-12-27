@@ -92,6 +92,12 @@ private:
             XCB_EVENT_MASK_PROPERTY_CHANGE | XCB_EVENT_MASK_FOCUS_CHANGE;
     void synchronize(X11Window &window);
     void roots();
+    // Stacks the managed X windows as the compositor stacks their windows,
+    // hidden ones at the bottom. Xwayland picks the X window under the pointer
+    // by X stacking order, not by the wl_surface the compositor sent the
+    // pointer to, so a window the compositor shows on top but X has beneath
+    // another loses its clicks wherever the two overlap (issue #155).
+    void restack();
     void focus(X11Window &window, bool active);
     void message(uint32_t window, xcb_atom_t protocol, xcb_timestamp_t time = XCB_CURRENT_TIME);
     void property(uint32_t window, const char *name, xcb_atom_t type,
@@ -158,6 +164,10 @@ private:
     std::unique_ptr<SelectionBridge> m_selection, m_primarySelection;
     std::unique_ptr<DndBridge> m_dnd;
     base::Subscription m_activeWindowChanged;
+    base::Subscription m_pointerTargetsChanged;
+    // The managed X windows, bottom to top, as restack() last stacked them;
+    // cleared when the X server stacks one on its own (a new map).
+    std::vector<uint32_t> m_xStacking;
     // Drains before each wait of the main loop.
     int m_drainHook = 0;
     base::WeakPtrFactory<Xwm> m_weakFactory {this};

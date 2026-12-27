@@ -11,11 +11,13 @@
 #include <drm_fourcc.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <gbm.h>
 #include <gtest/gtest.h>
 #include <linux/input-event-codes.h>
 #include <optional>
+#include <sstream>
 #include <string_view>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -53,12 +55,16 @@
 #include "shm_test_util.h"
 #include "temporary_directory.h"
 #include "wayland/privileged_client.h"
+#include "wayland/protocols/cursor_shape.h"
 #include "wayland/protocols/primary_selection.h"
 #include "wayland/protocols/wl_compositor.h"
 #include "wayland/protocols/wl_output.h"
 #include "wayland/protocols/wl_seat.h"
 #include "wayland/protocols/wl_shm.h"
 #include "wayland/protocols/wl_subcompositor.h"
+#include "wayland/protocols/wp_fractional_scale.h"
+#include "wayland/protocols/wp_viewporter.h"
+#include "wayland/protocols/xdg_dialog.h"
 #include "wayland/protocols/xdg_decoration.h"
 #include "wayland/protocols/xdg_shell.h"
 #include "wayland/protocols/zwp_pointer_constraints.h"
@@ -2274,6 +2280,122 @@ TEST_F(XwaylandTest, ClientLeaderLegacyHintsAndMappingOrder)
     }));
 }
 
+// Issue #155: Xwayland picks the X window under the pointer by X stacking
+// order, whatever wl_surface the compositor sent the pointer to. A window the
+// compositor raised without activating it (window cycling, a desk switch, a
+// transient family) must be on top in X too, or the window X still has above
+// it takes the clicks wherever the two overlap.
+TEST_F(XwaylandTest, XStackingFollowsTheCompositorSoTheVisibleWindowGetsThePointer)
+{
+    ASSERT_TRUE(start());
+    setenv("XAUTHORITY", xwayland->authority().c_str(), 1);
+    auto *c = xcbReply([&] {
+        return xcb_connect(xwayland->display().c_str(), nullptr);
+    });
+    ASSERT_EQ(xcb_connection_has_error(c), 0);
+    base::ScopeGuard cleanup([&] {
+        xcb_disconnect(c);
+    });
+    auto *screen = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
+    const auto lower = xcb_generate_id(c), upper = xcb_generate_id(c);
+    for (auto id : {lower, upper}) {
+        uint32_t values[] = {screen->white_pixel,
+                             XCB_EVENT_MASK_ENTER_WINDOW | XCB_EVENT_MASK_POINTER_MOTION
+                                     | XCB_EVENT_MASK_BUTTON_PRESS};
+        xcb_create_window(c, XCB_COPY_FROM_PARENT, id, screen->root, 0, 0, 300, 200, 0,
+                          XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual,
+                          XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK, values);
+    }
+    seat->onPointerMotion(std::chrono::steady_clock::now(), base::PointF(790, 590));
+    xcb_map_window(c, lower);
+    xcb_flush(c);
+    ASSERT_TRUE(until([&] {
+        return manager->windows().size() == 1;
+    }));
+    wm::Window *lowerWindow = manager->windows()[0], *upperWindow = nullptr;
+    xcb_map_window(c, upper);
+    xcb_flush(c);
+    ASSERT_TRUE(until([&] {
+        return manager->windows().size() == 2;
+    }));
+    for (auto *window : manager->windows()) {
+        if (window != lowerWindow)
+            upperWindow = window;
+    }
+    ASSERT_TRUE(upperWindow);
+    for (auto *window : {lowerWindow, upperWindow})
+        static_cast<scene::WindowAnimation *>(window->node())->finish();
+    // Overlapping, the later one on top and active, in the compositor and in X.
+    lowerWindow->setBounds(base::Rect(base::Point(100, 100), lowerWindow->bounds().size()));
+    upperWindow->setBounds(base::Rect(base::Point(160, 140), upperWindow->bounds().size()));
+    ASSERT_TRUE(upperWindow->isActive());
+    ASSERT_EQ(manager->windows().back(), upperWindow);
+
+    // The X stacking order of the two windows, bottom to top.
+    auto xOrder = [&] {
+        std::vector<uint32_t> order;
+        auto *tree = xcbReply([&] {
+            return xcb_query_tree_reply(c, xcb_query_tree(c, screen->root), nullptr);
+        });
+        if (!tree)
+            return order;
+        auto *children = xcb_query_tree_children(tree);
+        for (int i = 0; i < xcb_query_tree_children_length(tree); ++i) {
+            if (children[i] == lower || children[i] == upper)
+                order.push_back(children[i]);
+        }
+        free(tree);
+        return order;
+    };
+    ASSERT_TRUE(until([&] {
+        return xOrder() == std::vector<uint32_t> {lower, upper};
+    }));
+
+    // Raised without being activated, as window cycling does.
+    manager->raise(lowerWindow);
+    ASSERT_EQ(manager->windows().back(), lowerWindow);
+    EXPECT_TRUE(upperWindow->isActive());
+    ASSERT_TRUE(until([&] {
+        return xOrder() == std::vector<uint32_t> {upper, lower};
+    }));
+
+    // The pointer goes to the overlap, where the compositor shows `lower`.
+    const base::Rect overlap = lowerWindow->contentBounds().intersected(upperWindow->contentBounds());
+    ASSERT_FALSE(overlap.isEmpty());
+    const base::PointF point(overlap.center());
+    base::PointF local;
+    ASSERT_EQ(input::findTargetSurface(compositor.get(), point, &local), lowerWindow->rootSurface());
+    // X starts its pointer at the screen centre, inside `upper`, which had an
+    // EnterNotify at its map; only what follows the motion below counts. The
+    // query tree round trip above has queued every earlier event.
+    while (auto *e = xcb_poll_for_event(c))
+        free(e);
+    seat->onPointerMotion(std::chrono::steady_clock::now(), point);
+    seat->onPointerMotion(std::chrono::steady_clock::now(), point + base::PointF(2, 2));
+    bool lowerEntered = false, upperEntered = false;
+    EXPECT_TRUE(until([&] {
+        while (auto *e = xcb_poll_for_event(c)) {
+            const uint8_t type = e->response_type & 0x7f;
+            xcb_window_t target = XCB_NONE;
+            if (type == XCB_ENTER_NOTIFY)
+                target = reinterpret_cast<xcb_enter_notify_event_t *>(e)->event;
+            else if (type == XCB_MOTION_NOTIFY)
+                target = reinterpret_cast<xcb_motion_notify_event_t *>(e)->event;
+            lowerEntered |= target == lower;
+            upperEntered |= target == upper;
+            free(e);
+        }
+        return lowerEntered;
+    }));
+    EXPECT_FALSE(upperEntered);
+
+    // A minimized window stays mapped in X, so it goes beneath every shown one.
+    lowerWindow->minimize();
+    ASSERT_TRUE(until([&] {
+        return xOrder() == std::vector<uint32_t> {lower, upper};
+    }));
+}
+
 TEST_F(XwaylandTest, ATransientMappedModalIsModalBeforeItIsActivated)
 {
     ASSERT_TRUE(start());
@@ -3378,6 +3500,269 @@ TEST_F(XwaylandDndToolkitTest, GtkX11ToGtkWayland)
 TEST_F(XwaylandDndToolkitTest, GtkWaylandToGtkX11)
 {
     drag(false);
+}
+
+// Issue #155: a GTK4 window draws its own titlebar inside a shadow margin. A
+// click where its close button is drawn must reach the client at that same
+// point of its surface, on X11 and on Wayland.
+class CsdToolkitTest : public XwaylandDndToolkitTest
+{
+protected:
+    // What the output shows of the close button: its dark glyph must sit in
+    // the middle of where the client says the button is, so that input and
+    // the picture agree, not only input and the client.
+    void expectDrawnAt(wm::Window *window, const base::Rect &button, double scale)
+    {
+        const base::Size pixels(base::roundToInt(800 * scale), base::roundToInt(600 * scale));
+        auto renderer = render::EglRendererTestAccess::create();
+        ASSERT_NE(renderer, nullptr);
+        const EGLint attrs[] = {EGL_WIDTH, pixels.width(), EGL_HEIGHT, pixels.height(), EGL_NONE};
+        auto pbuffer = eglCreatePbufferSurface(renderer->eglDisplay(), renderer->eglConfig(), attrs);
+        ASSERT_NE(pbuffer, EGL_NO_SURFACE);
+        auto target = std::make_unique<render::EglRenderTarget>(renderer->eglDisplay(), pbuffer,
+                                                                nullptr, pixels);
+        base::ScopeGuard cleanup([&] {
+            scene.root()->releaseRenderResources();
+            renderer->clearTextureCache();
+            renderer->releaseTarget(target.get());
+        });
+        ASSERT_TRUE(renderer->beginFrame(target.get()));
+        renderer->setOutputContext({"test", base::Rect(0, 0, 800, 600), pixels, scale, 0, 1, {}});
+        if (auto *animation = dynamic_cast<scene::WindowAnimation *>(window->node()))
+            animation->finish();
+        std::vector<uint8_t> image(size_t(pixels.width()) * pixels.height() * 4);
+        compositor->updateTextures(*renderer);
+        renderer->clear({1, 1, 1, 1});
+        scene.root()->render(*renderer);
+        glReadPixels(0, 0, pixels.width(), pixels.height(), GL_RGBA, GL_UNSIGNED_BYTE, image.data());
+        ASSERT_EQ(glGetError(), GLenum(GL_NO_ERROR));
+        const base::Point surface = window->surfaceNode()->absolutePosition();
+        const base::Rect area = base::Rect(base::roundToInt((surface.x() + button.x()) * scale),
+                                           base::roundToInt((surface.y() + button.y()) * scale),
+                                           base::roundToInt(button.width() * scale),
+                                           base::roundToInt(button.height() * scale))
+                                        .intersected(base::Rect(base::Point(), pixels));
+        double sumX = 0, sumY = 0;
+        int ink = 0;
+        for (int py = area.top(); py < area.bottom(); ++py) {
+            for (int px = area.left(); px < area.right(); ++px) {
+                const uint8_t *rgba = &image[(size_t(pixels.height() - 1 - py) * pixels.width() + px) * 4];
+                if (rgba[0] + rgba[1] + rgba[2] < 3 * 110) {
+                    sumX += px + 0.5;
+                    sumY += py + 0.5;
+                    ++ink;
+                }
+            }
+        }
+        ASSERT_GT(ink, 8) << "no glyph drawn where the client put its close button";
+        const base::PointF drawn(sumX / ink / scale, sumY / ink / scale);
+        const base::PointF expected(surface.x() + button.x() + button.width() / 2.0,
+                                    surface.y() + button.y() + button.height() / 2.0);
+        EXPECT_NEAR(drawn.x(), expected.x(), 2);
+        EXPECT_NEAR(drawn.y(), expected.y(), 2);
+    }
+
+    void clickClose(bool x11, const char *scale = "1", bool adwaita = false,
+                    const std::function<void(wm::Window *)> &arrange = {},
+                    const std::string &iconTheme = {})
+    {
+        if (base::paths::findExecutable("python3").empty())
+            GTEST_SKIP() << "python3 unavailable";
+        const std::string script =
+                (std::filesystem::path(GTK_DND_CLIENT).parent_path().parent_path() / "xwayland"
+                 / "gtk4_titlebar_client.py")
+                        .string();
+        const auto outputScale = compositor::OutputScale::parse(scale);
+        ASSERT_TRUE(outputScale);
+        xwayland->setScale(outputScale->value());
+        compositor->setOutputScale(*outputScale);
+        output.scale = *outputScale;
+        wayland::updateOutputGlobal(outputGlobal, &output);
+        ASSERT_TRUE(start()) << xwayland->error();
+        wayland::WaylandXdgShell xdg(compositor.get(), manager.get(), seat.get(),
+                                     server->serialTracker());
+        ASSERT_TRUE(wayland::createXdgShellGlobal(server->display(), &xdg));
+        ASSERT_TRUE(wayland::createXdgDecorationGlobal(server->display()));
+        ASSERT_TRUE(wayland::createDataDeviceManagerGlobal(server->display(), waylandSeat.get()));
+        // What the session offers: GTK 4 changes how it sizes its surface
+        // when the fractional scale and viewporter globals are there.
+        ASSERT_TRUE(wayland::createCursorShapeGlobal(server->display()));
+        ASSERT_TRUE(wayland::createFractionalScaleGlobal(server->display()));
+        ASSERT_TRUE(wayland::createViewporterGlobal(server->display()));
+        ASSERT_TRUE(wayland::createXdgOutputManagerGlobal(server->display()));
+        ASSERT_TRUE(wayland::createXdgDialogGlobal(server->display()));
+        ASSERT_TRUE(server->addSocket("xwayland-csd-test"));
+        base::Timer frames;
+        driveFrames(frames, compositor.get());
+        std::map<std::string, std::string> added {{"XDG_RUNTIME_DIR", runtime.path()},
+                                                  {"GTK_A11Y", "none"},
+                                                  {"GSK_RENDERER", "cairo"}};
+        if (x11) {
+            added.insert({{"DISPLAY", xwayland->display()},
+                          {"XAUTHORITY", xwayland->authority()},
+                          {"GDK_BACKEND", "x11"},
+                          {"WAYLAND_DISPLAY", "nonexistent-native-display"}});
+        } else {
+            added.insert({{"GDK_BACKEND", "wayland"}, {"WAYLAND_DISPLAY", server->socketName()}});
+        }
+        Child client;
+        std::vector<std::string> arguments {script, "csd", adwaita ? "adw" : "gtk"};
+        if (!iconTheme.empty())
+            arguments.push_back(iconTheme);
+        client.start("/usr/bin/python3", arguments,
+                     test::environmentWith({"DISPLAY", "LD_PRELOAD", "WAYLAND_SOCKET"}, added));
+        wm::Window *window = nullptr;
+        ASSERT_TRUE(until([&] {
+            for (auto *w : manager->windows()) {
+                if (w->title() == "csd" && w->rootSurface()->hasContents())
+                    window = w;
+            }
+            return (window && client.saw("BUTTON")) || !client.running();
+        }));
+        if (!window && client.errors().find("Namespace Gtk not available") != std::string::npos)
+            GTEST_SKIP() << "GTK 4 unavailable";
+        ASSERT_TRUE(window) << client.errors();
+        ASSERT_TRUE(client.saw("BUTTON")) << client.output() << client.errors();
+        window->setBounds(base::Rect(base::Point(120, 90), window->bounds().size()));
+        ASSERT_TRUE(until([&] {
+            return window->surfaceNode()->absolutePosition()
+                    == window->contentBounds().topLeft() + window->surfaceOrigin();
+        }));
+        test::runFor(std::chrono::milliseconds(300));
+        if (arrange) {
+            arrange(window);
+            // The client redraws at what it was told, then reports again.
+            test::runFor(std::chrono::milliseconds(600));
+        }
+        window->activate();
+        int x = 0, y = 0, width = 0, height = 0;
+        {
+            const std::string &out = client.output();
+            const auto at = out.rfind("BUTTON ");
+            ASSERT_EQ(sscanf(out.c_str() + at, "BUTTON %d %d %d %d", &x, &y, &width, &height), 4);
+        }
+        const base::Point centre(x + width / 2, y + height / 2);
+        const base::Point surface = window->surfaceNode()->absolutePosition();
+        const auto exterior = window->clientExteriorInsets();
+        const auto input = window->clientInputInsets();
+        std::ostringstream trace;
+        trace << "button " << x << "," << y << " " << width << "x" << height << " surface "
+              << surface.x() << "," << surface.y() << " content " << window->contentBounds().x()
+              << "," << window->contentBounds().y() << " " << window->contentBounds().width() << "x"
+              << window->contentBounds().height() << " origin " << window->surfaceOrigin().x()
+              << "," << window->surfaceOrigin().y() << " exterior " << exterior.left << ","
+              << exterior.top << "," << exterior.right << "," << exterior.bottom << " input "
+              << input.left << "," << input.top << "," << input.right << "," << input.bottom;
+        SCOPED_TRACE(trace.str());
+        if (!x11)
+            expectDrawnAt(window, base::Rect(x, y, width, height), outputScale->value());
+        input::InputManager inputManager(seat.get());
+        inputManager.setEventSink(manager.get());
+        inputManager.setBounds({800, 600});
+        // An X11 client counts in X pixels, at the Xwayland scale.
+        const double clientScale = x11 ? outputScale->value() : 1;
+        inputManager.onPointerMotionAbsolute(
+                {}, base::PointF(surface) + base::PointF(centre.x(), centre.y()) / clientScale);
+        test::runFor(std::chrono::milliseconds(100));
+        client.readOutput();
+        inputManager.onPointerButton({}, BTN_LEFT, true);
+        test::runFor(std::chrono::milliseconds(60));
+        inputManager.onPointerButton({}, BTN_LEFT, false);
+        ASSERT_TRUE(until([&] {
+            return client.saw("PRESS");
+        }))
+                << client.output() << client.errors();
+        int pressX = 0, pressY = 0;
+        {
+            const std::string &out = client.output();
+            const auto at = out.rfind("PRESS ");
+            ASSERT_EQ(sscanf(out.c_str() + at, "PRESS %d %d", &pressX, &pressY), 2);
+        }
+        EXPECT_NEAR(pressX, centre.x(), clientScale);
+        EXPECT_NEAR(pressY, centre.y(), clientScale);
+        EXPECT_TRUE(until([&] {
+            return client.saw("CLOSE");
+        }))
+                << client.output() << client.errors();
+        wl_display_destroy_clients(server->display());
+    }
+};
+
+TEST_F(CsdToolkitTest, Gtk4X11CloseButtonGetsTheClickWhereItIsDrawn)
+{
+    clickClose(true);
+}
+
+TEST_F(CsdToolkitTest, Gtk4WaylandCloseButtonGetsTheClickWhereItIsDrawn)
+{
+    clickClose(false);
+}
+
+TEST_F(CsdToolkitTest, Gtk4WaylandAtAFractionalScale)
+{
+    clickClose(false, "1.25");
+}
+
+TEST_F(CsdToolkitTest, Gtk4WaylandAtOneAndAHalf)
+{
+    clickClose(false, "1.5");
+}
+
+TEST_F(CsdToolkitTest, Gtk4WaylandAtTwo)
+{
+    clickClose(false, "2");
+}
+
+TEST_F(CsdToolkitTest, AdwaitaWayland)
+{
+    clickClose(false, "1", true);
+}
+
+TEST_F(CsdToolkitTest, AdwaitaWaylandAtAFractionalScale)
+{
+    clickClose(false, "1.25", true);
+}
+
+// The compositor resizes and moves the window at once: the contents are held
+// in place until the client catches up, and then the offset must be gone.
+TEST_F(CsdToolkitTest, AdwaitaWaylandAfterTheCompositorResizesIt)
+{
+    clickClose(false, "1", true, [](wm::Window *window) {
+        window->setBounds(base::Rect(base::Point(60, 50), window->bounds().size() + base::Size(90, 70)));
+    });
+}
+
+TEST_F(CsdToolkitTest, AdwaitaWaylandAfterMaximizeAndRestore)
+{
+    clickClose(false, "1", true, [](wm::Window *window) {
+        window->maximize();
+        test::runFor(std::chrono::milliseconds(500));
+        window->restore();
+    });
+}
+
+TEST_F(CsdToolkitTest, Gtk4WaylandAfterMaximizeAndRestore)
+{
+    clickClose(false, "1", false, [](wm::Window *window) {
+        window->maximize();
+        test::runFor(std::chrono::milliseconds(500));
+        window->restore();
+    });
+}
+
+TEST_F(CsdToolkitTest, AdwaitaWaylandWithTheBayuIconTheme)
+{
+    clickClose(false, "1", true, {}, "Bayu");
+}
+
+TEST_F(CsdToolkitTest, Gtk4WaylandWithTheBayuIconTheme)
+{
+    clickClose(false, "1", false, {}, "Bayu");
+}
+
+TEST_F(CsdToolkitTest, Gtk4X11AtOneAndAHalf)
+{
+    clickClose(true, "1.5");
 }
 
 class XwaylandApplicationTest : public XwaylandTest
