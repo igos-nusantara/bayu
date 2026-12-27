@@ -350,6 +350,9 @@ Xwm::Xwm(wm::WindowManager *manager, SurfaceAssociation *association)
         if (m_ready)
             roots();
     });
+    m_pointerTargetsChanged = manager->pointerTargetsChanged.connect([this] {
+        restack();
+    });
 }
 
 Xwm::~Xwm()
@@ -1685,8 +1688,10 @@ void Xwm::focus(X11Window &w, bool active)
 {
     if (active) {
         w.demandsAttention = false;
-        uint32_t mode = XCB_STACK_MODE_ABOVE;
-        xcb_configure_window(m_connection, w.id, XCB_CONFIG_WINDOW_STACK_MODE, &mode);
+        // Not a plain raise: a transient the compositor keeps above its
+        // parent must stay above it in X too.
+        m_xStacking.clear();
+        restack();
         // Obtain X server time without blocking; WM_TAKE_FOCUS forbids CurrentTime.
         property(m_support, "_BAYU_FOCUS_TIMESTAMP", XCB_ATOM_INTEGER, {w.id});
     } else {
@@ -1694,6 +1699,41 @@ void Xwm::focus(X11Window &w, bool active)
     }
     synchronize(w);
     roots();
+    xcb_flush(m_connection);
+}
+
+void Xwm::restack()
+{
+    if (!m_ready || !m_connection || xcb_connection_has_error(m_connection))
+        return;
+    std::map<const wm::Window *, uint32_t> ids;
+    for (auto &[id, w] : m_windows) {
+        if (w->window && w->mapped)
+            ids.emplace(w->window, id);
+    }
+    // Hidden windows (minimized, or on another desk) stay mapped in X; below
+    // every visible one they cannot take the pointer from it.
+    std::vector<uint32_t> hidden, visible;
+    for (const wm::Window *window : m_manager->windows()) {
+        auto it = ids.find(window);
+        if (it != ids.end())
+            (window->isVisible() ? visible : hidden).push_back(it->second);
+    }
+    hidden.insert(hidden.end(), visible.begin(), visible.end());
+    if (hidden == m_xStacking)
+        return;
+    m_xStacking = std::move(hidden);
+    if (m_xStacking.empty())
+        return;
+    // The topmost goes above every sibling, as a raise on activation always
+    // did; each other one goes right below the one above it.
+    uint32_t mode = XCB_STACK_MODE_ABOVE;
+    xcb_configure_window(m_connection, m_xStacking.back(), XCB_CONFIG_WINDOW_STACK_MODE, &mode);
+    for (size_t i = m_xStacking.size() - 1; i-- > 0;) {
+        const uint32_t values[] = {m_xStacking[i + 1], XCB_STACK_MODE_BELOW};
+        xcb_configure_window(m_connection, m_xStacking[i],
+                             XCB_CONFIG_WINDOW_SIBLING | XCB_CONFIG_WINDOW_STACK_MODE, values);
+    }
     xcb_flush(m_connection);
 }
 
@@ -1919,6 +1959,10 @@ void Xwm::event(xcb_generic_event_t *generic)
         if (!w.mapped)
             w.mapOrder = ++m_mapOrder;
         w.mapped = true;
+        // The X server maps a window on top of its siblings. A menu or tooltip
+        // (override-redirect) belongs there; a managed window is restacked.
+        if (!w.overrideRedirect)
+            m_xStacking.clear();
         shape(w);
         properties(w);
         present(w);

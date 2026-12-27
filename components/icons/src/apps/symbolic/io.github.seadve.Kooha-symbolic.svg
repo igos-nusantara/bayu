@@ -59,8 +59,8 @@
    <stop stop-color="#484848" offset="1"/>
   </linearGradient>
   <clipPath>
-   <g transform="matrix(.99498 0 0 .76745 -1172.1 1905.1)" stroke-width="1.1444">
-    <rect x="1929.1" y="2920.4" width="819" height="715.47" rx="12.061" ry="15.636" fill="#3d3846" stroke="#241f31" stroke-width="1.1367"/>
+   <g stroke-width="1.1444">
+    <rect x="1929.1" y="2920.4" width="819" height="715.47" rx="12.061" ry="15.636" fill="#3d3846" stroke="#241f31" stroke-width="1.1367" transform="matrix(.99498 0 0 .76745 -1172.1 1905.1)"/>
    </g>
   </clipPath>
   <clipPath>

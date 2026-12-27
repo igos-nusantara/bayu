@@ -1,8 +1,8 @@
 <svg width="16px" height="16px" version="1.1" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
  <defs>
   <mask id="mask14626" maskUnits="userSpaceOnUse">
-   <g transform="translate(168,16)">
-    <g transform="translate(-168,-16)" filter="url(#a)">
+   <g>
+    <g filter="url(#a)">
      <rect width="16" height="16" fill-opacity=".396"/>
     </g>
    </g>

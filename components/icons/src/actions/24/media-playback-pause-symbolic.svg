@@ -4,8 +4,8 @@
         color:#363636;
       }</style>
  </defs>
- <g class="ColorScheme-Text" transform="translate(4,4)" fill="currentColor">
-  <rect x="4" y="3" width="2" height="10" rx="0" ry="0"/>
-  <rect x="10" y="3" width="2" height="10" rx="0" ry="0"/>
+ <g class="ColorScheme-Text" fill="currentColor">
+  <rect x="8" y="7" width="2" height="10" rx="0" ry="0"/>
+  <rect x="14" y="7" width="2" height="10" rx="0" ry="0"/>
  </g>
 </svg>

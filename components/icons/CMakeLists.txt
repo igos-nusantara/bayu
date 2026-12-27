@@ -23,3 +23,11 @@ configure_file(
 )
 
 install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/install-theme.cmake")
+
+include(CTest)
+if(BUILD_TESTING)
+  add_test(NAME symbolic-icons-no-group-transform
+    COMMAND "${CMAKE_COMMAND}"
+            "-DICON_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-symbolic-transforms.cmake")
+endif()
