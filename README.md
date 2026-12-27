@@ -49,7 +49,7 @@ logging out:
 |---|---|
 | `components/` | Desktop source: toolkit, compositor and shell, session, display manager, file manager, settings, terminal and applications |
 | `build.sh` | Builds every component in dependency order |
-| `packaging/` | RPM packaging: build container, `bayu-desktop` spec, kernel, Android support |
+| `packaging/` | RPM packaging: build container, the spec that builds a package per component (`bayu-desktop` is the metapackage), kernel, Android support |
 | `builder/` | Live ISO and disk image builder, with one profile per distribution |
 | `.github/workflows/` | Continuous integration and releases |
 
@@ -73,7 +73,7 @@ make iso-vm                               # boot the ISO
 ### Packages
 
 ```shell
-packaging/build-rpm.sh                    # bayu-desktop .rpm and .src.rpm
+packaging/build-rpm.sh                    # the Bayu .rpms (one per component) and .src.rpm
 packaging/kernel/build-kernel.sh          # kernel with binder, for Android apps
 packaging/fetch-lapis.sh                  # lapis, from its latest release
 ```
@@ -238,8 +238,10 @@ starts.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag builds `bayu-desktop` X.Y.Z on AlmaLinux 10 and
-attaches the `.rpm` and `.src.rpm` to a GitHub release. It also builds
+Pushing a `vX.Y.Z` tag builds Bayu X.Y.Z on AlmaLinux 10, a package per
+component with `bayu-desktop` the metapackage that installs them all
+([docs/building.md](docs/building.md#rpm-packages) lists them), and
+attaches the `.rpm`s and `.src.rpm` to a GitHub release. It also builds
 the live ISO and uploads it to `repo/iso/nightly/ign26-bayu-harian-<timestamp>.iso`,
 copied to `ign26-bayu-harian-latest.iso`, with the last 14 days kept,
 on R2 (`.github/workflows/release.yml`, on the self-hosted runner). It also

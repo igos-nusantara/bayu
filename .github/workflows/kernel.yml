@@ -5,6 +5,11 @@
 # wl, a boot in QEMU). A kernel that passes comes as a
 # pull request that moves KERNEL to it, so the next release ships it; one
 # that fails comes as an issue with the test's log, and nothing changes.
+#
+# Runs on a GitHub-hosted runner. This is the only workflow that builds a
+# kernel (a few hours on its 4 vCPUs, inside the 6 h job limit): the build
+# and a passed test go to the Actions cache under the keys release.yml
+# restores, so the release that ships the merged kernel reuses them.
 name: Kernel
 
 on:
@@ -23,15 +28,17 @@ concurrency:
 
 jobs:
   follow:
-    runs-on: [self-hosted, bayu-builder]
-    timeout-minutes: 300
+    # Back to the self-hosted runner on sj: runs-on: [self-hosted, bayu-builder]
+    # (it keeps the bayu-builder image and ~/.cache/bayu-kernel itself).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
       - name: Find Fedora's kernel
         id: find
         run: |
-          current=$(sed -n 's/^KERNEL=${KERNEL:-\(.*\)}$/\1/p' packaging/kernel/build-kernel.sh)
+          current=$(sed -n "s/^KERNEL=\${KERNEL:-\(.*\)}\$/\1/p" packaging/kernel/build-kernel.sh)
           latest=$(for repo in updates updates/testing; do
               curl -fsSL "https://dl.fedoraproject.org/pub/fedora/linux/$repo/44/Everything/source/tree/Packages/k/" || true
             done | grep -o 'kernel-[0-9][^"]*\.fc44\.src\.rpm' | sed 's/^kernel-//; s/\.src\.rpm$//' | sort -uV | tail -1)
@@ -50,26 +57,97 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # The cache keys release.yml uses for the same builds.
+      - name: Versions
+        id: v
+        if: steps.find.outputs.new != ''
+        run: |
+          var() { sed -n "s/^$2=\${$2:-\(.*\)}\$/\1/p" "$1"; }
+          k=packaging/kernel/build-kernel.sh w=packaging/wl/build-wl.sh
+          {
+            echo "build=$(var $k BUILD)"; echo "headers=$(var $k HEADERS)"
+            echo "wl=$(var $w WL)"; echo "wl_build=$(var $w WL_BUILD)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # Room for the kernel's build tree in the builder container.
+      - name: Free disk space
+        if: steps.find.outputs.new != ''
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af >/dev/null
+          df -h /
+
+      # A build an earlier run made (its test failed, or it was cancelled
+      # after the build) is reused.
+      - name: Restore the kernel build
+        id: kernel-cache
+        if: steps.find.outputs.new != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bayu-kernel
+          key: bayu-kernel-${{ steps.find.outputs.new }}.${{ steps.v.outputs.build }}-headers-${{ steps.v.outputs.headers }}
+      - name: Restore the wl build
+        id: wl-cache
+        if: steps.find.outputs.new != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bayu-wl
+          key: bayu-wl-${{ steps.v.outputs.wl }}.${{ steps.v.outputs.wl_build }}
+
       - name: Build
         if: steps.find.outputs.new != ''
         env:
           KERNEL: ${{ steps.find.outputs.new }}
         run: |
+          podman build -t bayu-builder -f packaging/Containerfile packaging
           packaging/kernel/build-kernel.sh
           packaging/wl/build-wl.sh
+          df -h /
+
+      - name: Save the kernel build
+        if: steps.find.outputs.new != '' && steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-kernel
+          key: ${{ steps.kernel-cache.outputs.cache-primary-key }}
+      - name: Save the wl build
+        if: steps.find.outputs.new != '' && steps.wl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-wl
+          key: ${{ steps.wl-cache.outputs.cache-primary-key }}
+
+      # QEMU, with KVM: hosted runners open /dev/kvm only with this rule.
+      - name: Set up QEMU and KVM
+        if: steps.find.outputs.new != ''
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 >/dev/null
 
       - name: Test
         id: test
         if: steps.find.outputs.new != ''
         env:
           KERNEL: ${{ steps.find.outputs.new }}
+          build: ${{ steps.v.outputs.build }}
+          wl: ${{ steps.v.outputs.wl }}.${{ steps.v.outputs.wl_build }}
         run: |
-          wl=$(sed -n 's/^WL=${WL:-\(.*\)}$/\1/p' packaging/wl/build-wl.sh)
-          wl=$wl.$(sed -n 's/^WL_BUILD=${WL_BUILD:-\(.*\)}$/\1/p' packaging/wl/build-wl.sh)
-          build=$(sed -n 's/^BUILD=${BUILD:-\(.*\)}$/\1/p' packaging/kernel/build-kernel.sh)
           set -o pipefail
           packaging/kernel/test-kernel.sh "$HOME/.cache/bayu-kernel/$KERNEL.$build" "$HOME/.cache/bayu-wl/$wl" 2>&1 |
             grep -v NOKEY | tee "$RUNNER_TEMP/kernel-test.log"
+          # The pass, for release.yml: it then does not test this kernel again.
+          mkdir -p ~/.cache/bayu-tested && touch ~/.cache/bayu-tested/"$KERNEL.$build-wl-$wl"
+          echo "key=bayu-tested-$KERNEL.$build-wl-$wl" >> "$GITHUB_OUTPUT"
+
+      - name: Save the kernel test
+        if: steps.find.outputs.new != '' && success()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/bayu-tested
+          key: ${{ steps.test.outputs.key }}
 
       - name: Propose it
         if: steps.find.outputs.new != '' && success()
