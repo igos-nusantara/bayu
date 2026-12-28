@@ -7,10 +7,9 @@
 // Revision: 8abbac30b9cf2fe976422c58c000c94685648b65
 //
 // Adapted for Bayu: the three classes fold into one, and what is cycled
-// through is applications, not windows: one entry per application, in the
-// order its windows were last used. As in Ash, stepping only moves the
-// selection; the chosen application comes forward, all of its windows
-// together, once the modifier is released. The list is a WindowCycleView.
+// through is windows: one entry per window, in the order the windows were
+// last used. As in Ash, stepping only moves the selection; the chosen window
+// comes forward once the modifier is released. The list is a WindowCycleView.
 
 #ifndef BAYU_WM_WINDOW_CYCLE_CONTROLLER_H_
 #define BAYU_WM_WINDOW_CYCLE_CONTROLLER_H_
@@ -37,9 +36,9 @@ class WindowCycleView
 public:
     virtual ~WindowCycleView() = default;
 
-    // `entries` holds each application's most recently used window, centred
-    // on the output named `output`. A list that changes while shown is shown
-    // again.
+    // `entries` holds every window the cycle steps through, most recently
+    // used first, centred on the output named `output`. A list that changes
+    // while shown is shown again.
     virtual void showWindowCycle(const std::vector<Window *> &entries, int selected,
                                  const std::string &output) = 0;
     virtual void selectWindowCycleEntry(int index) = 0;
@@ -87,7 +86,7 @@ public:
 
     void setView(WindowCycleView *view);
 
-    // Each application's most recently used window, in list order.
+    // Each window in list order, most recently used first.
     std::vector<Window *> entries() const;
     int selectedIndex() const { return m_currentIndex; }
     bool isViewShown() const { return m_viewShown; }
@@ -98,7 +97,7 @@ public:
     // Key and pointer events seen while cycling. Ash's WindowCycleEventFilter:
     // Escape cancels, and every other key is held back from the focused window
     // until cycling ends; the arrow keys and ` step, Q quits and H hides the
-    // selected application. Releasing the modifiers that started the cycle
+    // selected window's application. Releasing the modifiers that started the cycle
     // completes it; the AcceleratorFilter knows which those are. Returns true
     // when the event was consumed.
     bool onKey(uint32_t keysym, bool pressed);
@@ -114,7 +113,7 @@ private:
     void startCycling();
     void step(Direction direction, bool startingCycle);
     void stopCycling(bool accept);
-    void switchToApplication(const std::vector<Window *> &windows);
+    void switchToWindow(Window *window);
     void showView();
     void hideView();
     std::string outputForView() const;
@@ -126,8 +125,8 @@ private:
     base::Subscription m_windowRemoved;
     base::Timer m_showTimer;
     bool m_cycling = false;
-    // Each application's cyclable windows, most recently used first.
-    std::vector<std::vector<Window *>> m_applications;
+    // Every cyclable window, most recently used first.
+    std::vector<Window *> m_windows;
     int m_currentIndex = 0;
     bool m_viewShown = false;
     // Where the pointer was when cycling started, until it moves away.

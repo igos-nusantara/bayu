@@ -38,6 +38,8 @@ add_library(bayu-shell-dock-view STATIC
     src/shell/dock/dock_tooltip.h
     src/shell/dock/dock_window.cpp
     src/shell/dock/dock_window.h
+    src/shell/dock/dock_window_list.cpp
+    src/shell/dock/dock_window_list.h
 )
 target_link_libraries(bayu-shell-dock-view PUBLIC bayu-shell bayu-shell-dock)
 target_link_libraries(bayu-compositor PRIVATE bayu-shell-dock-view)

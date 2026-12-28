@@ -36,6 +36,7 @@ class Dock;
 class DockIcon;
 class DockPresentation;
 class DockTooltip;
+class DockWindowList;
 class ShellWindow;
 
 // The dock: a strip along the
@@ -163,6 +164,9 @@ private:
     base::Rect applicationSlot(double position) const;
     double place(double position, double rest) const;
     void showTooltip(DockIcon *icon);
+    void hideWindowList();
+    bool hasWindowList(const DockIcon *icon) const;
+    void showWindowList(DockIcon *icon);
     ui::Bitmap iconImage(DockIcon *icon, double *scale) const;
     base::PointF iconCentre(DockIcon *icon) const;
     double distanceOffDock(const base::PointF &position) const;
@@ -238,6 +242,12 @@ private:
     std::unique_ptr<DockTooltip> m_tooltip;
     DockIcon *m_tooltipOwner = nullptr;
     base::Timer m_tooltipHide;
+    std::unique_ptr<DockWindowList> m_windowList;
+    DockIcon *m_windowListIcon = nullptr;
+    // Hovering an icon with several windows: the list after a moment, and
+    // gone a moment after the pointer leaves both it and the icon.
+    base::Timer m_windowListShow;
+    base::Timer m_windowListHide;
     std::unique_ptr<ui::Menu> m_menu;
     DockIcon *m_menuIcon = nullptr;
     bool m_menuOpen = false;

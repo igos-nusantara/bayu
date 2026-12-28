@@ -1325,12 +1325,12 @@ TEST_F(AcceleratorTest, SwitchingToAHiddenApplicationBringsItAllBack)
     ASSERT_TRUE(editor->isHidden());
     ASSERT_TRUE(editor2->isHidden());
 
-    // The hidden application is still in the list, once, and switching to it
-    // shows all of its windows.
+    // The hidden application's windows are still in the list, one entry
+    // each, and switching to one shows all of them.
     press(KEY_LEFTALT);
     tap(KEY_TAB);
     EXPECT_TRUE(cycle->isCycling());
-    const std::vector<wm::Window *> entries = {viewer, editor};
+    const std::vector<wm::Window *> entries = {viewer, editor, editor2};
     EXPECT_EQ(entries, cycle->entries());
     EXPECT_TRUE(editor->isHidden());
     release(KEY_LEFTALT);
@@ -1505,7 +1505,7 @@ TEST_F(AcceleratorTest, AltTabSwitchesOverAFullscreenWindowButNotPastAnInhibitor
     seat.shortcutsInhibition()->remove(&inhibitor);
 }
 
-TEST_F(AcceleratorTest, SwitchingBringsTheApplicationsWindowsForwardTogether)
+TEST_F(AcceleratorTest, SwitchingBringsOnlyTheChosenWindowForward)
 {
     const auto make = [this](const std::string &applicationId, const base::Rect &bounds) {
         wm::Window *window = manager.createWindow(
@@ -1526,8 +1526,10 @@ TEST_F(AcceleratorTest, SwitchingBringsTheApplicationsWindowsForwardTogether)
     const auto position = [&stacking](wm::Window *window) {
         return std::find(stacking.begin(), stacking.end(), window) - stacking.begin();
     };
-    EXPECT_LT(position(viewer), position(editor));
-    EXPECT_LT(position(editor), position(editor2));
+    // The other window of the same application stays where it was; only the
+    // chosen one comes forward.
+    EXPECT_LT(position(editor), position(viewer));
+    EXPECT_LT(position(viewer), position(editor2));
 }
 
 TEST_F(AcceleratorTest, QAndHQuitAndHideTheSelectedApplication)
