@@ -391,6 +391,7 @@ void MountService::unmount(dbus::MethodCall &call)
 
     Entry *entry = find(id);
     if (!entry || !entry->mount) {
+        mountsChanged();
         call.reply();
         return;
     }

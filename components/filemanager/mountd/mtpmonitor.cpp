@@ -162,10 +162,9 @@ void MtpMonitor::leave(const std::string &sysPath)
     auto timer = std::make_unique<Timer>();
     timer->setSingleShot(true);
     timer->onTimeout = [this, id] {
-        // Erasing destroys this callback, captures included.
-        const std::string gone = id;
-        m_leaving.erase(gone);
-        removed.emit(gone);
+        // Hold the timer node (and this lambda's captures) until emit returns.
+        auto node = m_leaving.extract(id);
+        removed.emit(id);
     };
     timer->start(std::chrono::milliseconds(kLeaveDelayMs));
     m_leaving[id] = std::move(timer);
