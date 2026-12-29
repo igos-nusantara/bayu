@@ -14,9 +14,10 @@
 #include <vector>
 
 namespace bayu::ui {
-class ConfirmDialog;
-class Label;
 class Button;
+class ConfirmDialog;
+class DialogWindow;
+class Label;
 class ScrollView;
 }
 
@@ -52,6 +53,7 @@ protected:
 
 private:
     void openAddNetwork();
+    void askPrivatePassword();
     void showError(const std::string& title, const std::string& message);
 
     PlacesModel& m_places;
@@ -61,6 +63,7 @@ private:
     double m_headerHeight = 0;
 
     std::unique_ptr<ConnectServerDialog> m_connectDialog;
+    std::unique_ptr<ui::DialogWindow> m_passwordDialog;
     std::unique_ptr<ui::ConfirmDialog> m_errorDialog;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

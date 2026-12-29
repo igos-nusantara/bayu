@@ -65,6 +65,11 @@ target_link_libraries(bayu-admin-mount PRIVATE mountd-core)
 install(TARGETS bayu-admin-mount RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 install(FILES data/org.bayu.filemanager.admin.policy DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
 
+# bayu-share-admin: Samba shares in /srv/bayu-share, as root through polkit.
+add_executable(bayu-share-admin shareadmin/adminmain.cpp)
+install(TARGETS bayu-share-admin RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+install(FILES data/org.bayu.filemanager.share.policy DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
+
 configure_file(mountd/org.bayu.Mounts1.service.in org.bayu.Mounts1.service @ONLY)
 
 install(TARGETS bayu-mountd RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
@@ -109,6 +114,7 @@ add_library(fm-core STATIC
     src/core/discovery.cpp
     src/core/drives.cpp
     src/core/fileitem.cpp
+    src/core/sharing.cpp
     src/core/launcher.cpp
     src/core/lister.cpp
     src/core/notifications.cpp

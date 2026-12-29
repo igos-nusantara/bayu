@@ -4,6 +4,7 @@
 #include "views/computerwindow.h"
 #include "core/drives.h"
 #include "core/fileitem.h"
+#include "core/sharing.h"
 #include "dialogs/serverdialogs.h"
 #include "model/places.h"
 #include "views/style.h"
@@ -20,11 +21,14 @@
 #include "ui/menu.h"
 #include "ui/painter.h"
 #include "ui/scroll_view.h"
+#include "ui/text_field.h"
 #include "ui/theme.h"
+#include "ui/window.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <set>
+#include <unistd.h>
 
 using bayu::i18n::format;
 using bayu::i18n::tr;
@@ -39,6 +43,7 @@ static constexpr double kGroupHeaderHeight = 36;
 static constexpr double kGroupGap = 16;
 static constexpr double kCardHeight = 96;
 static constexpr double kMinimumCard = 270;
+static constexpr double kSharingHeight = 132;
 
 static constexpr ui::Color kWarningAmber {234, 179, 8}; // #EAB308
 
@@ -251,16 +256,180 @@ private:
     bool m_selected = false;
 };
 
-// Sections: Perangkat & Drive, Perangkat Portabel, Lokasi Jaringan.
+// Berbagi File Jaringan: whether smbd serves /srv/bayu-share, and the way to
+// its two folders and to the private share's password.
+class SharingPanel : public ui::View
+{
+public:
+    SharingPanel(ComputerView* owner,
+                 std::function<void()> onAddPassword,
+                 std::function<void(const std::string&, const std::string&)> onError)
+        : m_owner(owner)
+        , m_onAddPassword(std::move(onAddPassword))
+        , m_onError(std::move(onError))
+    {
+        m_status = addChild<ui::Label>();
+        m_status->setFontSize(12);
+        m_status->setWeight(600);
+        m_status->setElide(ui::Label::Elide::Right);
+        m_public = addChild<ui::Label>();
+        m_public->setFontSize(11);
+        m_public->setColor(ui::ColorId::DisabledText);
+        m_public->setElide(ui::Label::Elide::Middle);
+        m_private = addChild<ui::Label>();
+        m_private->setFontSize(11);
+        m_private->setColor(ui::ColorId::DisabledText);
+        m_private->setElide(ui::Label::Elide::Middle);
+
+        m_toggle = addChild<ui::Button>(tr("Aktifkan Berbagi Jaringan"));
+        m_toggle->onClicked = [this] { toggle(); };
+
+        m_openPublic = addChild<ui::Button>(tr("Buka Folder Publik"));
+        m_openPublic->onClicked = [this] { openFolder(sharing::kPublicDir); };
+        m_openPrivate = addChild<ui::Button>(tr("Buka Folder Private"));
+        m_openPrivate->onClicked = [this] { openFolder(sharing::kPrivateDir); };
+        m_password = addChild<ui::Button>(tr("Atur Kata Sandi Private"));
+        m_password->onClicked = [this] {
+            if (m_onAddPassword)
+                m_onAddPassword();
+        };
+
+        refresh();
+    }
+
+    ~SharingPanel() override { *m_alive = false; }
+
+    void refresh()
+    {
+        setBusy(true);
+        sharing::statusAsync([this, alive = m_alive](sharing::Status status) {
+            if (!*alive)
+                return;
+            apply(status);
+        });
+    }
+
+    ui::SizeF sizeHint() const override { return {0, kSharingHeight}; }
+    double heightForWidth(double) const override { return kSharingHeight; }
+    bool acceptsPointer() const override { return true; }
+
+protected:
+    void layout() override
+    {
+        const ui::RectF rect = localRect();
+        const double pad = 16;
+        const double width = std::max(0.0, rect.width - pad * 2);
+        m_status->setGeometry({pad, pad - 2, width, m_status->sizeHint().height});
+        m_public->setGeometry({pad, pad + 22, width, m_public->sizeHint().height});
+        m_private->setGeometry({pad, pad + 42, width, m_private->sizeHint().height});
+
+        const double top = rect.height - pad - 32;
+        double x = pad;
+        ui::Button* buttons[] = {m_toggle, m_openPublic, m_openPrivate, m_password};
+        for (int i = 0; i < 4; ++i) {
+            const ui::SizeF hint = buttons[i]->sizeHint();
+            const double w = hint.width + 20;
+            buttons[i]->setGeometry({x, top, w, 32});
+            x += w + 8;
+        }
+    }
+
+    void paint(ui::Painter&) override {}
+
+private:
+    void setBusy(bool busy)
+    {
+        m_toggle->setEnabled(!busy);
+        m_openPublic->setEnabled(!busy && m_active);
+        m_openPrivate->setEnabled(!busy && m_active);
+        m_password->setEnabled(!busy);
+        if (busy)
+            m_status->setText(tr("Memeriksa…"));
+    }
+
+    void apply(const sharing::Status& status)
+    {
+        m_active = status.active;
+        m_toggle->setText(status.active ? tr("Nonaktifkan Berbagi Jaringan") : tr("Aktifkan Berbagi Jaringan"));
+        m_toggle->setEnabled(true);
+        m_openPublic->setEnabled(status.active);
+        m_openPrivate->setEnabled(status.active);
+        m_password->setEnabled(true);
+
+        if (!status.known) {
+            m_status->setText(tr("Berbagi tidak tersedia: bayu-share-admin tidak ditemukan"));
+            m_public->setText({});
+            m_private->setText({});
+            return;
+        }
+        m_status->setText(status.active ? tr("Aktif") : tr("Nonaktif"));
+        m_status->setColor(status.active ? ui::ColorId::Text : ui::ColorId::DisabledText);
+        const std::string host = status.address.empty() ? std::string("<IP-lokal>") : status.address;
+        m_public->setText(status.active ? "smb://" + host + "/publik" : tr("smb://<IP-lokal>/publik"));
+        m_private->setText(status.active ? "smb://" + host + "/private" : tr("smb://<IP-lokal>/private"));
+        requestLayout();
+    }
+
+    void toggle()
+    {
+        setBusy(true);
+        const bool wasActive = m_active;
+        auto done = [this, alive = m_alive, wasActive](bool ok, const std::string& error) {
+            if (!*alive)
+                return;
+            if (!ok) {
+                if (m_onError)
+                    m_onError(wasActive ? tr("Gagal menonaktifkan berbagi") : tr("Gagal mengaktifkan berbagi"),
+                              error);
+            }
+            refresh();
+        };
+        if (wasActive)
+            sharing::disableAsync(done);
+        else
+            sharing::enableAsync(done);
+    }
+
+    void openFolder(const std::string& path)
+    {
+        // The helper makes the folders; without it, say so rather than opening nothing.
+        if (::access(path.c_str(), R_OK | X_OK) != 0) {
+            if (m_onError)
+                m_onError(tr("Folder belum ada"),
+                          format(tr("Aktifkan Berbagi Jaringan lebih dulu untuk membuat {path}."),
+                                 {{"path", path}}));
+            return;
+        }
+        if (m_owner->onOpen)
+            m_owner->onOpen(path);
+    }
+
+    ComputerView* m_owner;
+    std::function<void()> m_onAddPassword;
+    std::function<void(const std::string&, const std::string&)> m_onError;
+    ui::Label* m_status = nullptr;
+    ui::Label* m_public = nullptr;
+    ui::Label* m_private = nullptr;
+    ui::Button* m_toggle = nullptr;
+    ui::Button* m_openPublic = nullptr;
+    ui::Button* m_openPrivate = nullptr;
+    ui::Button* m_password = nullptr;
+    bool m_active = false;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+};
+
+// Sections: Perangkat & Drive, Perangkat Portabel, Lokasi Jaringan, Berbagi.
 class DriveList : public ui::View
 {
 public:
     DriveList(ComputerView* owner, PlacesModel& places,
               std::function<void()> onAddNetwork,
+              std::function<void()> onAddPassword,
               std::function<void(const std::string&, const std::string&)> onError)
         : m_owner(owner)
         , m_places(places)
         , m_onAddNetwork(std::move(onAddNetwork))
+        , m_onAddPassword(std::move(onAddPassword))
         , m_onError(std::move(onError))
     {
         setName("driveList");
@@ -312,16 +481,18 @@ private:
     {
         m_jobs.clear();
         clearChildrenDeferred();
+        m_sharing = nullptr;
         m_groups.clear();
-        m_groups.resize(3);
+        m_groups.resize(4);
         m_cards.clear();
 
-        const char* titles[3] = {
+        const char* titles[4] = {
             tr("Perangkat & Drive"),
             tr("Perangkat Portabel"),
             tr("Lokasi Jaringan"),
+            tr("Berbagi File Jaringan"),
         };
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             auto* label = addChild<ui::Label>(titles[i]);
             label->setFontSize(12);
             label->setWeight(700);
@@ -335,6 +506,10 @@ private:
                 m_onAddNetwork();
         };
         m_groups[2].action = addNet;
+
+        // The sharing section's own row, which talks to bayu-share-admin.
+        m_sharing = addChild<SharingPanel>(
+                m_owner, m_onAddPassword, m_onError);
 
         std::set<std::string> seenMounts;
 
@@ -400,6 +575,9 @@ private:
             hint->setColor(ui::ColorId::DisabledText);
             m_groups[2].emptyHint = hint;
         }
+
+        if (m_sharing)
+            m_sharing->refresh();
 
         requestLayout();
         requestPaint();
@@ -551,6 +729,10 @@ private:
             if (i < 2 && group.cards.empty())
                 continue;
             y += kGroupHeaderHeight;
+            if (i == 3) {
+                y += kSharingHeight + kGroupGap;
+                continue;
+            }
             if (group.cards.empty()) {
                 y += 28 + kGroupGap;
                 continue;
@@ -567,7 +749,7 @@ private:
         double y = 4;
         for (size_t i = 0; i < m_groups.size(); ++i) {
             Group& group = m_groups[i];
-            const bool showHeader = (i == 2) || !group.cards.empty();
+            const bool showHeader = (i >= 2) || !group.cards.empty();
             if (group.header)
                 group.header->setVisible(showHeader);
             if (group.action)
@@ -588,6 +770,13 @@ private:
                 group.header->setGeometry({kInset, y, headerWidth, kGroupHeaderHeight});
             }
             y += kGroupHeaderHeight;
+
+            if (i == 3) {
+                if (placeCards && m_sharing)
+                    m_sharing->setGeometry({kInset, y, std::max(0.0, width - kInset * 2), kSharingHeight});
+                y += kSharingHeight + kGroupGap;
+                continue;
+            }
 
             if (group.cards.empty()) {
                 if (group.emptyHint && placeCards)
@@ -614,14 +803,136 @@ private:
     ComputerView* m_owner;
     PlacesModel& m_places;
     std::function<void()> m_onAddNetwork;
+    std::function<void()> m_onAddPassword;
     std::function<void(const std::string&, const std::string&)> m_onError;
     std::vector<drives::DriveEntry> m_lastLocalDrives;
     std::vector<Group> m_groups;
     std::vector<DriveCard*> m_cards;
+    SharingPanel* m_sharing = nullptr;
     std::vector<base::Job> m_jobs;
     std::unique_ptr<ui::Menu> m_menu;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
+
+// The password the account's Samba share takes, masked until it is sent.
+class SharePasswordContent : public ui::ColumnLayout
+{
+public:
+    SharePasswordContent(std::function<void()> onCancel, std::function<void(const std::string&)> onAccepted)
+    {
+        setSpacing(10);
+        setPadding({0, 16, 0, 0});
+
+        intro = addChild<ui::Label>(tr("Masukkan kata sandi untuk mengakses share private dari perangkat lain."));
+        intro->setWrap(true);
+        intro->setColor(ui::ColorId::DisabledText);
+        intro->setLayoutHints({.fillWidth = true});
+
+        first = addChild<ui::TextField>();
+        first->setEchoMode(ui::TextField::EchoMode::Password);
+        first->setPlaceholder(tr("Kata sandi Samba"));
+        first->setInputPurpose(ui::TextPurpose::Password);
+        first->setLayoutHints({.fillWidth = true});
+
+        second = addChild<ui::TextField>();
+        second->setEchoMode(ui::TextField::EchoMode::Password);
+        second->setPlaceholder(tr("Ulangi kata sandi"));
+        second->setInputPurpose(ui::TextPurpose::Password);
+        second->setLayoutHints({.fillWidth = true});
+
+        status = addChild<ui::Label>();
+        status->setWrap(true);
+        status->setFontSize(12);
+        status->setColor(ui::ColorId::DisabledText);
+        status->setLayoutHints({.fillWidth = true});
+        status->setVisible(false);
+
+        auto* actions = addChild<ui::RowLayout>();
+        actions->setSpacing(8);
+        ui::LayoutHints actionHints {.horizontalAlignment = ui::Alignment::End};
+        actionHints.margins.top = 4;
+        actions->setLayoutHints(actionHints);
+        auto* cancel = actions->addChild<ui::DialogButton>(tr("Batal"));
+        cancel->onClicked = [onCancel] { onCancel(); };
+        confirm = actions->addChild<ui::DialogButton>(tr("Simpan"), true);
+        confirm->onClicked = [this, onAccepted] {
+            if (first->text().empty()) {
+                status->setText(tr("Kata sandi tidak boleh kosong."));
+                status->setVisible(true);
+                return;
+            }
+            if (first->text() != second->text()) {
+                status->setText(tr("Kata sandi tidak sama."));
+                status->setVisible(true);
+                return;
+            }
+            onAccepted(first->text());
+        };
+
+        first->onAccepted = [this] { second->setFocus(); };
+        second->onAccepted = [this, onAccepted] { confirm->onClicked(); };
+        (void)onAccepted;
+    }
+
+    void setNote(const std::string& text)
+    {
+        status->setText(text);
+        status->setVisible(!text.empty());
+    }
+
+    ui::TextField* first;
+    ui::TextField* second;
+
+private:
+    ui::Label* intro;
+    ui::Label* status;
+    ui::DialogButton* confirm;
+};
+
+void ComputerView::askPrivatePassword()
+{
+    if (m_passwordDialog) {
+        m_passwordDialog->window()->activate();
+        return;
+    }
+    auto dialog = std::make_unique<ui::DialogWindow>(window(), tr("Atur Kata Sandi Private"), 420);
+    // The dialog can go while the password is on its way; the answer then lands nowhere.
+    auto dialogAlive = std::make_shared<bool>(true);
+    auto* content = dialog->setContent<SharePasswordContent>(
+            [this, alive = m_alive] {
+                base::EventLoop::current()->post([this, alive] {
+                    if (*alive && m_passwordDialog)
+                        m_passwordDialog->close();
+                });
+            },
+            [this, alive = m_alive, dialogAlive, dialog = dialog.get()](const std::string& password) {
+                sharing::setPasswordAsync(password, [this, alive, dialogAlive, dialog](bool ok,
+                                                                                     const std::string& error) {
+                    if (!*alive || !*dialogAlive)
+                        return;
+                    auto* content = static_cast<SharePasswordContent*>(dialog->window()->contentView());
+                    if (!ok) {
+                        if (content)
+                            content->setNote(error);
+                    } else if (content) {
+                        content->first->setText({});
+                        content->second->setText({});
+                        content->setNote(tr("Kata sandi disimpan."));
+                    }
+                    refresh();
+                });
+            });
+    (void)content;
+    dialog->onClosed = [this, alive = m_alive, dialogAlive] {
+        *dialogAlive = false;
+        base::EventLoop::current()->post([this, alive] {
+            if (*alive)
+                m_passwordDialog.reset();
+        });
+    };
+    dialog->show();
+    m_passwordDialog = std::move(dialog);
+}
 
 ComputerView::ComputerView(PlacesModel& places)
     : m_places(places)
@@ -634,6 +945,7 @@ ComputerView::ComputerView(PlacesModel& places)
     m_list = m_scroll->setContent<DriveList>(
             this, places,
             [this] { openAddNetwork(); },
+            [this] { askPrivatePassword(); },
             [this](const std::string& title, const std::string& msg) { showError(title, msg); });
     m_scroll->setVerticalBarPadding(0, kInset);
     m_list->refresh();
