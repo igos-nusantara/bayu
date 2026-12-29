@@ -606,7 +606,19 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
         if (FolderPage* page = currentPage())
             page->model().openInNewWindow(path);
     };
-    m_sidebar->onComputerClicked = [this] { showComputer(); };
+    m_sidebar->onComputerClicked = [this] {
+        showComputer();
+        m_sidebar->updateSelection(kComputerUrl);
+    };
+    m_sidebar->onNetworkClicked = [this] {
+        showComputer();
+        m_sidebar->updateSelection(kNetworkUrl);
+    };
+    m_sidebar->onAddNetworkClicked = [this] {
+        showComputer();
+        if (m_computer)
+            m_computer->startAddNetwork();
+    };
 
     m_root->newTab->onClicked = [this] {
         if (FolderPage* page = currentPage())
@@ -732,6 +744,17 @@ void FolderWindow::showComputer()
                 return;
             m_computerShown = false;
             page->openUrl(path);
+        };
+        m_computer->onOpenInNewTab = [this](const std::string& path) {
+            if (path.empty() || path.starts_with("trash:"))
+                return;
+            openTab(path);
+        };
+        m_computer->onOpenInNewWindow = [this](const std::string& path) {
+            if (path.empty() || path.starts_with("trash:"))
+                return;
+            if (FolderPage* page = currentPage())
+                page->model().openInNewWindow(path);
         };
     }
     if (!m_computerShown) {

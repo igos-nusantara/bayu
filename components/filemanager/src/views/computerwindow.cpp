@@ -688,10 +688,20 @@ private:
     {
         m_menu = std::make_unique<ui::Menu>();
         if (entry.mounted && !entry.mountPoint.empty() && !entry.mountPoint.starts_with("trash:")) {
-            m_menu->addItem(tr("Buka"), [this, mp = entry.mountPoint] {
+            const std::string target = entry.mountPoint;
+            m_menu->addItem(tr("Buka"), [this, target] {
                 if (m_owner->onOpen)
-                    m_owner->onOpen(mp);
+                    m_owner->onOpen(target);
             });
+            m_menu->addItem(tr("Buka di Tab Baru"), [this, target] {
+                if (m_owner->onOpenInNewTab)
+                    m_owner->onOpenInNewTab(target);
+            });
+            m_menu->addItem(tr("Buka di Jendela Baru"), [this, target] {
+                if (m_owner->onOpenInNewWindow)
+                    m_owner->onOpenInNewWindow(target);
+            });
+            m_menu->addSeparator();
             if (entry.mountPoint != "/") {
                 m_menu->addSeparator();
                 if (!entry.udi.empty()) {
@@ -856,6 +866,8 @@ public:
         cancel->onClicked = [onCancel] { onCancel(); };
         confirm = actions->addChild<ui::DialogButton>(tr("Simpan"), true);
         confirm->onClicked = [this, onAccepted] {
+            if (busy)
+                return;
             if (first->text().empty()) {
                 status->setText(tr("Kata sandi tidak boleh kosong."));
                 status->setVisible(true);
@@ -870,14 +882,31 @@ public:
         };
 
         first->onAccepted = [this] { second->setFocus(); };
-        second->onAccepted = [this, onAccepted] { confirm->onClicked(); };
-        (void)onAccepted;
+        second->onAccepted = [this] { confirm->onClicked(); };
     }
 
     void setNote(const std::string& text)
     {
         status->setText(text);
         status->setVisible(!text.empty());
+    }
+
+    // While the password is on its way: the fields and the button rest, so a
+    // second click cannot send it twice. The password is never shown again.
+    void setBusy(bool sending)
+    {
+        busy = sending;
+        confirm->setEnabled(!sending);
+        first->setReadOnly(sending);
+        second->setReadOnly(sending);
+        if (sending)
+            setNote(tr("Menyimpan kata sandi…"));
+    }
+
+    void clearFields()
+    {
+        first->setText({});
+        second->setText({});
     }
 
     ui::TextField* first;
@@ -887,6 +916,7 @@ private:
     ui::Label* intro;
     ui::Label* status;
     ui::DialogButton* confirm;
+    bool busy = false;
 };
 
 void ComputerView::askPrivatePassword()
@@ -896,35 +926,41 @@ void ComputerView::askPrivatePassword()
         return;
     }
     auto dialog = std::make_unique<ui::DialogWindow>(window(), tr("Atur Kata Sandi Private"), 420);
-    // The dialog can go while the password is on its way; the answer then lands nowhere.
-    auto dialogAlive = std::make_shared<bool>(true);
-    auto* content = dialog->setContent<SharePasswordContent>(
+    // The answer can arrive after the dialog is gone. The content is tracked
+    // by a weak flag of its own rather than read back from the window: the
+    // window's content view is the dialog's frame, not our content, and
+    // casting that to SharePasswordContent wrote over unrelated memory.
+    struct ContentRef
+    {
+        SharePasswordContent* content = nullptr;
+        std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    };
+    auto content = std::make_shared<ContentRef>();
+    SharePasswordContent* raw = dialog->setContent<SharePasswordContent>(
             [this, alive = m_alive] {
                 base::EventLoop::current()->post([this, alive] {
                     if (*alive && m_passwordDialog)
                         m_passwordDialog->close();
                 });
             },
-            [this, alive = m_alive, dialogAlive, dialog = dialog.get()](const std::string& password) {
-                sharing::setPasswordAsync(password, [this, alive, dialogAlive, dialog](bool ok,
-                                                                                     const std::string& error) {
-                    if (!*alive || !*dialogAlive)
+            [this, alive = m_alive, content](const std::string& password) {
+                content->content->setBusy(true);
+                sharing::setPasswordAsync(password, [this, alive, content](bool ok, const std::string& error) {
+                    if (!*alive || !*content->alive)
                         return;
-                    auto* content = static_cast<SharePasswordContent*>(dialog->window()->contentView());
+                    content->content->setBusy(false);
                     if (!ok) {
-                        if (content)
-                            content->setNote(error);
-                    } else if (content) {
-                        content->first->setText({});
-                        content->second->setText({});
-                        content->setNote(tr("Kata sandi disimpan."));
+                        content->content->setNote(error);
+                        return;
                     }
-                    refresh();
+                    content->content->clearFields();
+                    content->content->setNote(tr("Kata sandi disimpan."));
                 });
             });
-    (void)content;
-    dialog->onClosed = [this, alive = m_alive, dialogAlive] {
-        *dialogAlive = false;
+    content->content = raw;
+    dialog->onClosed = [this, alive = m_alive, content] {
+        *content->alive = false;
+        content->content = nullptr;
         base::EventLoop::current()->post([this, alive] {
             if (*alive)
                 m_passwordDialog.reset();
@@ -944,7 +980,7 @@ ComputerView::ComputerView(PlacesModel& places)
     m_scroll = addChild<ui::ScrollView>();
     m_list = m_scroll->setContent<DriveList>(
             this, places,
-            [this] { openAddNetwork(); },
+            [this] { startAddNetwork(); },
             [this] { askPrivatePassword(); },
             [this](const std::string& title, const std::string& msg) { showError(title, msg); });
     m_scroll->setVerticalBarPadding(0, kInset);
@@ -973,7 +1009,7 @@ void ComputerView::refresh()
         m_list->refresh();
 }
 
-void ComputerView::openAddNetwork()
+void ComputerView::startAddNetwork()
 {
     m_connectDialog = std::make_unique<ConnectServerDialog>(window(), m_places);
     m_connectDialog->onDone = [this, alive = m_alive] {

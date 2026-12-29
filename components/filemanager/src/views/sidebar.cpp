@@ -96,6 +96,9 @@ public:
         }
         while (m_rows.size() < size_t(places.count())) {
             Row row;
+            row.chevron = addChild<ui::ThemeIcon>("pan-down-symbolic", 14);
+            row.chevron->setThemeSize(14);
+            row.chevron->setVisible(false);
             row.icon = addChild<ui::ThemeIcon>(std::string(), 20);
             row.icon->setThemeSize(20);
             row.label = addChild<ui::Label>();
@@ -125,13 +128,16 @@ public:
 protected:
     struct Row
     {
+        ui::ThemeIcon* chevron = nullptr;
         ui::ThemeIcon* icon = nullptr;
         ui::Label* label = nullptr;
         ui::ThemeIcon* eject = nullptr;
         ui::Label* section = nullptr;
         ui::RectF rect;
         ui::RectF ejectRect;
+        ui::RectF chevronRect;
         bool ejectVisible = false;
+        bool chevronVisible = false;
     };
 
     double snap(double value) const
@@ -145,7 +151,7 @@ protected:
 
     void removeRow(const Row& row)
     {
-        for (View* view : {static_cast<View*>(row.icon), static_cast<View*>(row.label),
+        for (View* view : {static_cast<View*>(row.chevron), static_cast<View*>(row.icon), static_cast<View*>(row.label),
                            static_cast<View*>(row.eject), static_cast<View*>(row.section)}) {
             std::shared_ptr<View> gone = takeChild(view);
             base::EventLoop::current()->post([gone] {});
@@ -172,6 +178,7 @@ protected:
 
         styleSection(m_favorites);
         const double headerHeight = snap(32);
+        const double sectionHeight = snap(36);
         m_favorites->setGeometry({inset + kSmallSpacing, 0, std::max(0.0, width - inset - kSmallSpacing), headerHeight});
 
         double y = headerHeight;
@@ -184,7 +191,7 @@ protected:
                 styleSection(row.section);
                 row.section->setText(tr(category.c_str()));
                 row.section->setVisible(true);
-                const double height = snap(36);
+                const double height = sectionHeight;
                 const double left = snap(inset + kSmallSpacing);
                 row.section->setGeometry({left, y, std::max(0.0, width - left - kSmallSpacing), height});
                 y += height;
@@ -196,9 +203,19 @@ protected:
             row.rect = {0, y, width, rowHeight};
             const bool checked = i == m_selected;
             const ui::Color color = !active ? theme.disabledText : checked ? theme.highlight : theme.text;
+            const double indent = place.depth > 0 ? snap(16) * place.depth : 0;
+            const double chevronSize = snap(22);
+            const double chevronX = snap(inset + indent);
+            row.chevronVisible = place.expandable;
+            row.chevron->setVisible(place.expandable);
+            row.chevron->setIconName(place.expanded ? "pan-down-symbolic" : "pan-end-symbolic");
+            row.chevron->setColor(theme.disabledText);
+            row.chevronRect = {chevronX, y + snap((rowHeight - chevronSize) / 2), chevronSize, chevronSize};
+            row.chevron->setGeometry({row.chevronRect.x + snap((chevronSize - snap(14)) / 2),
+                                      row.chevronRect.y + snap((chevronSize - snap(14)) / 2), snap(14), snap(14)});
             row.icon->setIconName(place.iconName);
             row.icon->setColor(color);
-            const double iconX = snap(inset + kSmallSpacing);
+            const double iconX = snap(place.expandable ? chevronX + chevronSize + snap(2) : inset + indent + kSmallSpacing);
             const double iconSize = snap(20);
             row.icon->setGeometry({iconX, y + snap((rowHeight - iconSize) / 2), iconSize, iconSize});
 
@@ -352,9 +369,23 @@ protected:
             return;
         }
 
+        if (place.expandable && m_rows[size_t(row)].chevronRect.contains(event.position)) {
+            places.setExpanded(place.url, !place.expanded);
+            return;
+        }
         if (place.url == kComputerUrl) {
             if (m_sidebar->onComputerClicked)
                 m_sidebar->onComputerClicked();
+            return;
+        }
+        if (place.url == kNetworkUrl) {
+            if (m_sidebar->onNetworkClicked)
+                m_sidebar->onNetworkClicked();
+            return;
+        }
+        if (place.url == kAddNetworkUrl) {
+            if (m_sidebar->onAddNetworkClicked)
+                m_sidebar->onAddNetworkClicked();
             return;
         }
         if (place.isDevice() && place.setupNeeded())
@@ -367,8 +398,8 @@ protected:
     {
         PlacesModel& places = m_sidebar->places();
         const PlacesModel::Place place = places.at(row);
-        // Computer opens the drives, not a folder: it has no menu.
-        if (place.url == kComputerUrl)
+        // Computer and Jaringan open their own pages: they have no menu.
+        if (place.url == kComputerUrl || place.url == kNetworkUrl || place.url == kAddNetworkUrl)
             return;
         const std::string target = !place.path().empty() ? place.path() : place.url;
         const bool favorite = row < places.favoriteCount();

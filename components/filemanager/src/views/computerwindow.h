@@ -43,16 +43,19 @@ public:
 
     void setHeaderHeight(double height);
     void refresh();
+    // "+ Tambah Koneksi Jaringan", for the sidebar's row that opens this page.
+    void startAddNetwork();
 
     // The local folder path a card leads to (never called on mount error).
     std::function<void(const std::string& path)> onOpen;
+    std::function<void(const std::string& path)> onOpenInNewTab;
+    std::function<void(const std::string& path)> onOpenInNewWindow;
 
 protected:
     void layout() override;
     void paint(ui::Painter& painter) override;
 
 private:
-    void openAddNetwork();
     void askPrivatePassword();
     void showError(const std::string& title, const std::string& message);
 

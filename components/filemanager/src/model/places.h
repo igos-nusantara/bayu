@@ -22,11 +22,15 @@ namespace fm {
 
 // The row above the disks, which shows them as cards instead of a folder.
 inline constexpr const char* kComputerUrl = "computer:///";
+// The row under Computer: the servers and the way to add one. Neither is a
+// folder; the sidebar and FolderWindow intercept both.
+inline constexpr const char* kNetworkUrl = "network-hub:///";
+inline constexpr const char* kAddNetworkUrl = "network-add:///";
 
 // PlacesModel: the sidebar's rows. Favourites (kept in filemanager.conf
-// [Sidebar] favorites), the trash, Computer, removable disks under Locations,
-// internal ones under Internal Drives, and the phones and servers bayu-mountd
-// serves, under Locations and Network.
+// [Sidebar] favorites), the trash, Computer with its drives and shared
+// folders, Jaringan with the servers bayu-mountd serves, and the removable
+// disks under Locations.
 class PlacesModel
 {
 public:
@@ -45,6 +49,12 @@ public:
         // An encrypted disk that takes a passphrase before it can be mounted.
         bool locked = false;
         bool accessible = false;
+        // A row nested under another one, by that row's URL, one level in.
+        std::string parent;
+        int depth = 0;
+        // Computer and Jaringan: the rows they hold, folded away or not.
+        bool expandable = false;
+        bool expanded = false;
 
         bool isDevice() const { return !udi.empty(); }
         bool setupNeeded() const { return (hasFilesystem || locked) && !accessible; }
@@ -61,8 +71,11 @@ public:
                          base::dbus::Connection* volumeBus = nullptr);
     ~PlacesModel();
 
-    int count() const { return int(m_items.size()); }
-    const Place& at(int row) const { return m_items[size_t(row)]; }
+    // The rows as the sidebar sees them: folded-away rows are not there.
+    int count() const { return int(m_visible.size()); }
+    const Place& at(int row) const { return m_items[m_visible[size_t(row)]]; }
+    // Folds Computer or Jaringan open or shut.
+    void setExpanded(const std::string& url, bool expanded);
     // The standard folders' and the trash's names in the language of now.
     void retranslate();
     int favoriteCount() const;
@@ -116,6 +129,11 @@ private:
     void unmountLocation(const std::string& id);
 
     std::vector<Place> m_items;
+    // The rows after folding: indices into m_items, children after parent.
+    std::vector<size_t> m_visible;
+    void rebuildVisible();
+    // Rebuilds the rows and tells the sidebar; every change goes through it.
+    void notifyChanged();
     std::unique_ptr<files::VolumeManager> m_volumes;
     std::map<std::string, base::dbus::VariantMap> m_connecting;
     std::vector<base::Subscription> m_subscriptions;
