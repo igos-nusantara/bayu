@@ -37,6 +37,7 @@
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/statusbar/status_bar_window.h"
 #include "shell/statusbar/status_icon.h"
+#include "shell/statusbar/summary_style.h"
 #include "shell/statusbar/system_tray_view.h"
 #include "shell_test_util.h"
 #include "statusbar_fakes.h"
@@ -587,4 +588,111 @@ TEST(DBusMenuPopupTest, LabelsLoseTheirMnemonics)
     EXPECT_EQ("File", shell::DBusMenuPopup::plainLabel("_File"));
     EXPECT_EQ("Save_As", shell::DBusMenuPopup::plainLabel("Save__As"));
     EXPECT_EQ("Tom & Jerry", shell::DBusMenuPopup::plainLabel("Tom & Jerry"));
+}
+
+TEST(DBusMenuPopupTest, AccentParsingAcceptsHexAndRefusesJunk)
+{
+    EXPECT_EQ(0x3584E4u, *shell::parseAccent("#3584E4"));
+    EXPECT_EQ(0x3584E4u, *shell::parseAccent("3584e4"));
+    EXPECT_FALSE(shell::parseAccent("").has_value());
+    EXPECT_FALSE(shell::parseAccent("#3584E").has_value());
+    EXPECT_FALSE(shell::parseAccent("#3584E44").has_value());
+    EXPECT_FALSE(shell::parseAccent("#3584EG").has_value());
+    EXPECT_FALSE(shell::parseAccent("rgb(53,132,228)").has_value());
+}
+
+TEST(DBusMenuPopupTest, PercentParsingFindsNumbersAndClamps)
+{
+    EXPECT_DOUBLE_EQ(62, shell::parsePercent("62"));
+    EXPECT_DOUBLE_EQ(62, shell::parsePercent("62%"));
+    EXPECT_DOUBLE_EQ(47.5, shell::parsePercent(" 47.5% "));
+    EXPECT_DOUBLE_EQ(100, shell::parsePercent("250"));
+    EXPECT_DOUBLE_EQ(0, shell::parsePercent("-8"));
+    EXPECT_DOUBLE_EQ(0, shell::parsePercent("no number here"));
+    EXPECT_DOUBLE_EQ(0, shell::parsePercent(""));
+}
+
+TEST(DBusMenuPopupTest, MixBlendsEachChannel)
+{
+    EXPECT_EQ(0x123456u, shell::mixRgb(0x123456u, 0xABCDEFu, 0.0f));
+    EXPECT_EQ(0xABCDEFu, shell::mixRgb(0x123456u, 0xABCDEFu, 1.0f));
+    EXPECT_EQ(0x7F7F7Fu, shell::mixRgb(0x000000u, 0xFFFFFFu, 0.5f));
+    EXPECT_EQ(0x5E80A2u, shell::mixRgb(0x123456u, 0xABCDEFu, 0.5f));
+}
+
+TEST(DBusMenuPopupTest, DensityPicksTheGeometry)
+{
+    const auto comfortable = shell::summaryMetricsFor("comfortable");
+    EXPECT_DOUBLE_EQ(360, comfortable.width);
+    EXPECT_DOUBLE_EQ(10, comfortable.gap);
+    EXPECT_DOUBLE_EQ(103, comfortable.metricWidth);
+    const auto compact = shell::summaryMetricsFor("compact");
+    EXPECT_DOUBLE_EQ(300, compact.width);
+    EXPECT_DOUBLE_EQ(8, compact.gap);
+    EXPECT_DOUBLE_EQ(88, compact.metricWidth);
+    // An absent or unknown density keeps the classic geometry.
+    EXPECT_DOUBLE_EQ(360, shell::summaryMetricsFor("").width);
+    EXPECT_DOUBLE_EQ(360, shell::summaryMetricsFor("roomy").width);
+}
+
+TEST_F(StatusBarViewTest, ASummaryCardWithTheNewRolesOpensAsACard)
+{
+    ASSERT_TRUE(bar->statusBar().registerServices());
+    test::DBusTestClient application;
+    test::FakeTrayItem item(application.connection.get());
+    item.menuPath = "/MenuBar";
+    item.itemIsMenu = true;
+    test::FakeMenuExporter exporter(application.connection.get(), "/MenuBar");
+    exporter.layouts[0] = test::layout(0, {
+            {"label", dbus::Variant(std::string("Lapis Manager"))},
+            {"x-bayu-summary-title", dbus::Variant(std::string("Lapis Manager"))},
+            {"icon-name", dbus::Variant(std::string("computer-symbolic"))},
+            {"x-bayu-tray-accent", dbus::Variant(std::string("#3584E4"))},
+            {"x-bayu-tray-density", dbus::Variant(std::string("comfortable"))}},
+        {test::layout(1, {{"x-bayu-summary-role", dbus::Variant(std::string("status"))},
+                          {"label", dbus::Variant(std::string("Android berjalan"))},
+                          {"x-bayu-summary-tone", dbus::Variant(std::string("active"))}}),
+         test::layout(2, {{"x-bayu-summary-role", dbus::Variant(std::string("metric"))},
+                          {"x-bayu-summary-title", dbus::Variant(std::string("CPU"))},
+                          {"x-bayu-summary-value", dbus::Variant(std::string("23%"))},
+                          {"icon-name", dbus::Variant(std::string("cpu-symbolic"))}}),
+         test::layout(3, {{"x-bayu-summary-role", dbus::Variant(std::string("metric"))},
+                          {"x-bayu-summary-title", dbus::Variant(std::string("RAM"))},
+                          {"x-bayu-summary-value", dbus::Variant(std::string("2,8 GiB"))}}),
+         test::layout(4, {{"x-bayu-summary-role", dbus::Variant(std::string("metric"))},
+                          {"x-bayu-summary-title", dbus::Variant(std::string("Jendela"))},
+                          {"x-bayu-summary-value", dbus::Variant(std::string("3"))}}),
+         test::layout(5, {{"x-bayu-summary-role", dbus::Variant(std::string("metric"))},
+                          {"x-bayu-summary-title", dbus::Variant(std::string("I/O disk"))},
+                          {"x-bayu-summary-value", dbus::Variant(std::string("4,2 MiB/s"))}}),
+         test::layout(6, {{"x-bayu-summary-role", dbus::Variant(std::string("progress"))},
+                          {"x-bayu-summary-title", dbus::Variant(std::string("Impor image"))},
+                          {"x-bayu-summary-value", dbus::Variant(std::string("62%"))}}),
+         test::layout(7, {{"x-bayu-summary-role", dbus::Variant(std::string("toggle"))},
+                          {"label", dbus::Variant(std::string("Auto-freeze"))},
+                          {"toggle-type", dbus::Variant(std::string("checkmark"))},
+                          {"toggle-state", dbus::Variant(int32_t(1))}}),
+         test::layout(8, {{"x-bayu-summary-role", dbus::Variant(std::string("content"))},
+                          {"label", dbus::Variant(std::string("Email · 3 pesan baru"))},
+                          {"icon-name", dbus::Variant(std::string("mail-unread-symbolic"))}}),
+         test::layout(9, {{"x-bayu-summary-role", dbus::Variant(std::string("primary"))},
+                          {"label", dbus::Variant(std::string("Buka Lapis Manager"))}}),
+         test::layout(10, {{"x-bayu-summary-role", dbus::Variant(std::string("secondary"))},
+                           {"label", dbus::Variant(std::string("Jeda Android"))}})});
+    application.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+                     "RegisterStatusNotifierItem", std::string("/StatusNotifierItem"));
+    ASSERT_TRUE(test::runUntil([&] { return bar->tray()->count() == 1; }));
+    frame();
+    ASSERT_TRUE(test::runUntil([&] { return bar->statusBar().systemTray().at(0)->menu(); }));
+
+    // A left click on the menu-only item opens the card, not the ordinary
+    // menu: the card window stands in for the menu popup.
+    const ui::RectF slot = onScreen(bar->tray()->item(0));
+    click(slot.x + 20, 16);
+    ASSERT_TRUE(test::runUntil([&] { return exporter.called("Event 0 opened"); }));
+    EXPECT_EQ(nullptr, bar->tray()->openMenu());
+
+    // Again, it closes.
+    click(slot.x + 20, 16);
+    EXPECT_TRUE(test::runUntil([&] { return exporter.called("Event 0 closed"); }));
 }

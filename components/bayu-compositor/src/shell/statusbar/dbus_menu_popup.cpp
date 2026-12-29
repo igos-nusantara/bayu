@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "shell/statusbar/dbus_menu.h"
+#include "shell/statusbar/summary_style.h"
 #include "ui/application.h"
 #include "ui/button.h"
 #include "ui/icon.h"
@@ -22,57 +23,10 @@ namespace bayu::shell {
 
 namespace {
 
-constexpr double summaryWidth = 360;
+// The card's corner radius; its geometry (width, gap, cell width) and the
+// pure styling helpers live in summary_style.h, so a test can check them
+// without a scene.
 constexpr double summaryRadius = 16;
-constexpr double summaryGap = 10;
-
-// Linear blend of two packed 0xRRGGBB colors; t is the weight of "to".
-inline uint32_t mixRgb(uint32_t from, uint32_t to, float t)
-{
-    auto channel = [](uint32_t a, uint32_t b, float weight) {
-        return static_cast<uint32_t>(static_cast<int>(a)
-            + (static_cast<int>(b) - static_cast<int>(a)) * weight);
-    };
-    return (channel((from >> 16) & 0xFFu, (to >> 16) & 0xFFu, t) << 16)
-        | (channel((from >> 8) & 0xFFu, (to >> 8) & 0xFFu, t) << 8)
-        | channel(from & 0xFFu, to & 0xFFu, t);
-}
-
-// Parses a "#RRGGBB" (or bare "RRGGBB") tray accent from the exporter;
-// empty or malformed values yield nullopt so the theme palette applies.
-inline std::optional<uint32_t> parseAccent(const std::string &accent)
-{
-    std::string hex = accent;
-    if (!hex.empty() && hex[0] == '#')
-        hex.erase(hex.begin());
-    if (hex.size() != 6)
-        return std::nullopt;
-    for (const char c : hex)
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
-            return std::nullopt;
-    return static_cast<uint32_t>(std::stoul(hex, nullptr, 16));
-}
-
-// Geometry variants of the summary card, chosen by the root item's
-// "x-bayu-tray-density" property. An absent or unknown value keeps the
-// classic geometry above, so ordinary menus never change.
-struct SummaryMetrics
-{
-    double width = summaryWidth;
-    double gap = summaryGap;
-    double metricWidth = 103;
-};
-
-inline SummaryMetrics summaryMetricsFor(const std::string &density)
-{
-    SummaryMetrics metrics;
-    if (density == "compact") {
-        metrics.width = 300;
-        metrics.gap = 8;
-        metrics.metricWidth = 88;
-    }
-    return metrics;
-}
 
 class SummarySurface final : public ui::Column
 {
@@ -92,11 +46,22 @@ protected:
     }
 };
 
-class MetricStrip final : public ui::Row
+// The metric grid's surface: the theme's card tone with a faint accent tint
+// and a hairline border, as the design shows in both modes.
+class MetricStrip final : public ui::Column
 {
 public:
     explicit MetricStrip(std::optional<uint32_t> accent = std::nullopt)
         : m_accent(accent) {}
+
+    // One row of metric cells; the caller fills it.
+    ui::Row *addRow()
+    {
+        auto *row = addChild<ui::Row>();
+        row->setLayoutHints({.fillWidth = true, .margins = {}});
+        row->setSpacing(3);
+        return row;
+    }
 
 protected:
     void paint(ui::Painter &painter) override
@@ -105,11 +70,163 @@ protected:
         uint32_t surface = dark ? 0x35363A : 0xFCFCFE;
         if (m_accent)
             surface = mixRgb(surface, *m_accent, 0.07f);
-        painter.fillRoundedRect(localRect(), 14,
-            ui::Color::rgb(surface), ui::Corners::Continuous);
+        const uint32_t border = dark ? 0x4A4C55 : 0xD8DAE2;
+        painter.drawRoundedRect(localRect(), {14, 0, ui::themeCorners()},
+            ui::Color::rgb(surface), 1 / painter.scale(), ui::Color::rgb(border));
     }
 
 private:
+    std::optional<uint32_t> m_accent;
+};
+
+// A live progress bar: a neutral track with an accent (or the theme
+// highlight) fill whose width follows the exporter's percentage.
+class ProgressBar final : public ui::View
+{
+public:
+    explicit ProgressBar(std::optional<uint32_t> accent = std::nullopt)
+        : m_accent(accent) {}
+
+    void setPercent(double percent)
+    {
+        m_percent = std::clamp(percent, 0.0, 100.0);
+        requestPaint();
+    }
+
+    ui::SizeF sizeHint() const override { return {120, 8}; }
+
+protected:
+    void paint(ui::Painter &painter) override
+    {
+        const bool dark = ui::Theme::current().darkMode;
+        const ui::RectF rect = localRect();
+        const double radius = rect.height / 2;
+        painter.drawSmoothRectangle(rect, radius,
+            ui::Color::rgb(dark ? 0x4A4C55 : 0xDDE0E8));
+        if (m_percent > 0) {
+            const ui::Color fill = m_accent
+                ? ui::Color::rgb(*m_accent) : ui::Theme::current().highlight;
+            painter.drawSmoothRectangle({rect.x, rect.y, rect.width * m_percent / 100, rect.height},
+                radius, fill);
+        }
+    }
+
+private:
+    double m_percent = 0;
+    std::optional<uint32_t> m_accent;
+};
+
+// One progress entry of the card: its title and live value over a bar.
+class SummaryProgress final : public ui::Column
+{
+public:
+    explicit SummaryProgress(std::optional<uint32_t> accent = std::nullopt)
+    {
+        setSpacing(6);
+        auto *heading = addChild<ui::Row>();
+        heading->setLayoutHints({.fillWidth = true, .margins = {}});
+        heading->setSpacing(8);
+        m_title = heading->addChild<ui::Label>();
+        m_title->setFontSize(13);
+        m_title->setElide(ui::Label::Elide::Right);
+        heading->addStretch();
+        m_value = heading->addChild<ui::Label>();
+        m_value->setFontSize(13);
+        m_value->setWeight(650);
+        m_value->setFontFeatures({{"tnum", 1}});
+        m_value->setElide(ui::Label::Elide::Right);
+        m_bar = addChild<ProgressBar>(accent);
+        m_bar->setLayoutHints({.fillWidth = true, .margins = {}});
+    }
+
+    void setItem(const DBusMenuItem &item)
+    {
+        m_title->setText(item.summaryTitle.empty()
+            ? DBusMenuPopup::plainLabel(item.label) : item.summaryTitle);
+        m_value->setText(item.summaryValue);
+        m_bar->setPercent(parsePercent(item.summaryValue));
+    }
+
+private:
+    ui::Label *m_title;
+    ui::Label *m_value;
+    ProgressBar *m_bar;
+};
+
+// An interactive on/off switch: clicking it activates the menu entry and the
+// exporter's toggle-state follows; the card stays open so the flip is seen.
+class ToggleSwitch final : public ui::Button
+{
+public:
+    explicit ToggleSwitch(std::optional<uint32_t> accent = std::nullopt)
+        : m_accent(accent)
+    {
+        setLayoutHints({.preferredWidth = 46, .margins = {}});
+    }
+
+    // toggle-state 1 is on; anything else renders off.
+    void setItem(const DBusMenuItem &item)
+    {
+        m_on = item.toggleState == 1;
+        requestPaint();
+    }
+
+    ui::SizeF sizeHint() const override { return {46, 26}; }
+
+protected:
+    void paint(ui::Painter &painter) override
+    {
+        const bool dark = ui::Theme::current().darkMode;
+        const ui::RectF rect = localRect();
+        uint32_t track = m_on
+            ? m_accent.value_or(dark ? 0x62A0EA : 0x3584E4)
+            : (dark ? 0x5E6069 : 0xC6C9D1);
+        if (m_hovered)
+            track = mixRgb(track, dark ? 0xFFFFFFu : 0x000000u, 0.08f);
+        if (m_pressed)
+            track = mixRgb(track, dark ? 0x000000u : 0xFFFFFFu, 0.12f);
+        painter.drawSmoothRectangle(rect, rect.height / 2, ui::Color::rgb(track));
+        const double knob = rect.height - 6;
+        const double x = m_on ? rect.right() - knob - 3 : rect.x + 3;
+        painter.drawSmoothRectangle({x, rect.y + 3, knob, knob}, knob / 2,
+            ui::Color::rgb(dark ? 0xECEEF4 : 0xFFFFFF));
+        if (hasVisibleFocus())
+            painter.drawSmoothRectangle(rect.adjusted(-2, -2, 2, 2), rect.height / 2 + 2,
+                ui::Color{0, 0, 0, 0}, 2 / painter.scale(), ui::Theme::current().highlight);
+    }
+
+    void pointerEnter() override
+    {
+        m_hovered = true;
+        ui::Button::pointerEnter();
+        requestPaint();
+    }
+
+    void pointerLeave() override
+    {
+        m_hovered = false;
+        ui::Button::pointerLeave();
+        requestPaint();
+    }
+
+    void pointerPress(const ui::PointerEvent &event) override
+    {
+        m_pressed = event.button == ui::MouseButton::Left;
+        ui::Button::pointerPress(event);
+        requestPaint();
+    }
+
+    void pointerRelease(const ui::PointerEvent &event) override
+    {
+        m_pressed = false;
+        ui::Button::pointerRelease(event);
+        requestPaint();
+    }
+
+private:
+    bool m_on = false;
+    bool m_hovered = false;
+    bool m_pressed = false;
     std::optional<uint32_t> m_accent;
 };
 
@@ -238,23 +355,25 @@ private:
     std::optional<uint32_t> m_accent;
 };
 
-ui::Label *addMetric(MetricStrip &strip, const DBusMenuItem &item, double metricWidth = 103)
+// One metric cell, laid out as the design shows: the exporter's icon at the
+// left, its caption over the live value at the right. Returns the value
+// label so a live update can reach it.
+ui::Label *addMetric(ui::Row &row, const DBusMenuItem &item, double metricWidth = 103)
 {
-    auto *column = strip.addChild<ui::Column>();
-    column->setLayoutHints({.preferredWidth = metricWidth, .margins = {}});
-    column->setSpacing(4);
+    auto *cell = row.addChild<ui::Row>();
+    cell->setLayoutHints({.fillWidth = true, .preferredWidth = metricWidth, .margins = {}});
+    cell->setSpacing(9);
     if (!item.iconName.empty()) {
-        // The standard DBusMenu icon, shown above the caption for a modern
-        // card; exporters without one simply get the text-only cell.
-        auto *iconRow = column->addChild<ui::Row>();
-        iconRow->setSpacing(6);
-        iconRow->addChild<ui::ThemeIcon>(item.iconName, 16);
-        iconRow->addStretch();
+        // An exporter without an icon simply gets the text-only cell.
+        cell->addChild<ui::ThemeIcon>(item.iconName, 18);
     }
-    auto *caption = column->addChild<ui::Label>(item.summaryTitle);
+    auto *text = cell->addChild<ui::Column>();
+    text->setLayoutHints({.fillWidth = true, .margins = {}});
+    text->setSpacing(1);
+    auto *caption = text->addChild<ui::Label>(item.summaryTitle);
     caption->setFontSize(12);
     caption->setElide(ui::Label::Elide::Right);
-    auto *value = column->addChild<ui::Label>(item.summaryValue);
+    auto *value = text->addChild<ui::Label>(item.summaryValue);
     value->setFontSize(18);
     value->setWeight(650);
     value->setFontFeatures({{"tnum", 1}});
@@ -301,20 +420,29 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
     const DBusMenuItem *primary = nullptr;
     const DBusMenuItem *secondary = nullptr;
     std::vector<const DBusMenuItem *> metrics;
+    std::vector<const DBusMenuItem *> progresses;
+    std::vector<const DBusMenuItem *> toggles;
+    std::vector<const DBusMenuItem *> contents;
     for (int32_t id : dbus->root().children) {
         const auto *item = dbus->item(id);
         if (!item || !item->visible || item->separator || item->hasSubmenu)
             continue;
         if (item->summaryRole == "status")
             status = item;
-        else if (item->summaryRole == "metric" && metrics.size() < 3)
+        else if (item->summaryRole == "metric" && metrics.size() < 4)
             metrics.push_back(item);
+        else if (item->summaryRole == "progress" && progresses.size() < 4)
+            progresses.push_back(item);
+        else if (item->summaryRole == "toggle" && toggles.size() < 4)
+            toggles.push_back(item);
+        else if (item->summaryRole == "content" && contents.size() < 3)
+            contents.push_back(item);
         else if (item->summaryRole == "primary")
             primary = item;
         else if (item->summaryRole == "secondary")
             secondary = item;
     }
-    if (!status || metrics.size() != 3 || !primary || !secondary)
+    if (!status || metrics.empty() || !primary || !secondary)
         return false;
 
     close();
@@ -337,7 +465,10 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
     heading->setLayoutHints({.fillWidth = true, .margins = {}});
     heading->setMargins({4, 4, 4, 0});
     heading->setSpacing(8);
-    auto *title = heading->addChild<ui::Label>(dbus->root().summaryTitle);
+    // The app's icon when the theme has one, as the design shows it.
+    if (!root.iconName.empty() && !ui::themeIconPath(root.iconName, 24).empty())
+        heading->addChild<ui::ThemeIcon>(root.iconName, 24);
+    auto *title = heading->addChild<ui::Label>(root.summaryTitle);
     title->setFontSize(17);
     title->setWeight(650);
     title->setElide(ui::Label::Elide::Right);
@@ -345,17 +476,20 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
     auto *badge = heading->addChild<StatusPlate>(*status);
     badge->setLayoutHints({.preferredWidth = 148, .margins = {}});
 
+    // The metric grid: one row up to three cells, a 2x2 grid at four.
     auto *strip = card->addChild<MetricStrip>(accent);
     strip->setLayoutHints({.fillWidth = true, .margins = {}});
     strip->setMargins({14, 11, 8, 11});
-    strip->setSpacing(3);
     std::vector<std::pair<int32_t, ui::Label *>> readings;
-    for (const auto *metric : metrics)
-        readings.emplace_back(metric->id, addMetric(*strip, *metric, geom.metricWidth));
+    const size_t perRow = metrics.size() == 4 ? 2 : metrics.size();
+    for (size_t i = 0; i < metrics.size(); i += perRow) {
+        auto *row = strip->addRow();
+        for (size_t j = i; j < std::min(i + perRow, metrics.size()); ++j)
+            readings.emplace_back(metrics[j]->id, addMetric(*row, *metrics[j], geom.metricWidth));
+    }
 
-    auto *footer = card->addChild<ui::Row>();
-    footer->setLayoutHints({.fillWidth = true, .margins = {}});
-    footer->setSpacing(8);
+    // A chosen row activates the exporter and closes the card; the toggle
+    // below activates without closing, so its switch can be seen flipping.
     auto finish = [state = m_state](std::optional<int32_t> action) {
         ui::Application::instance()->loop().post([state, action] {
             if (!state->owner || !state->owner->summaryWindow())
@@ -365,6 +499,53 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
             state->owner->close();
         });
     };
+
+    std::vector<std::pair<int32_t, SummaryProgress *>> progressViews;
+    for (const auto *progress : progresses) {
+        auto *view = card->addChild<SummaryProgress>(accent);
+        view->setLayoutHints({.fillWidth = true, .margins = {}});
+        view->setItem(*progress);
+        progressViews.emplace_back(progress->id, view);
+    }
+
+    std::vector<std::pair<int32_t, ToggleSwitch *>> toggleViews;
+    for (const auto *toggleItem : toggles) {
+        auto *row = card->addChild<ui::Row>();
+        row->setLayoutHints({.fillWidth = true, .margins = {}});
+        row->setSpacing(8);
+        row->setMargins({2, 0, 2, 0});
+        auto *label = row->addChild<ui::Label>(plainLabel(toggleItem->label));
+        label->setFontSize(13);
+        label->setElide(ui::Label::Elide::Right);
+        row->addStretch();
+        auto *view = row->addChild<ToggleSwitch>(accent);
+        view->setItem(*toggleItem);
+        const int32_t id = toggleItem->id;
+        view->onClicked = [state = m_state, id] {
+            if (state->dbus)
+                state->dbus->activate(id);
+        };
+        toggleViews.emplace_back(id, view);
+    }
+
+    std::vector<std::pair<int32_t, ui::Button *>> contentViews;
+    for (const auto *content : contents) {
+        auto *row = card->addChild<ui::Row>();
+        row->setLayoutHints({.fillWidth = true, .margins = {}});
+        row->setSpacing(8);
+        if (!content->iconName.empty() && !ui::themeIconPath(content->iconName, 16).empty())
+            row->addChild<ui::ThemeIcon>(content->iconName, 16);
+        const int32_t id = content->id;
+        auto *button = row->addChild<ui::Button>(plainLabel(content->label));
+        button->setLayoutHints({.fillWidth = true, .margins = {}});
+        button->setEnabled(content->enabled);
+        button->onClicked = [finish, id] { finish(id); };
+        contentViews.emplace_back(id, button);
+    }
+
+    auto *footer = card->addChild<ui::Row>();
+    footer->setLayoutHints({.fillWidth = true, .margins = {}});
+    footer->setSpacing(8);
     auto *open = footer->addChild<PrimaryAction>(plainLabel(primary->label));
     open->setAccent(accent);
     open->setEnabled(primary->enabled);
@@ -375,7 +556,9 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
     quit->onClicked = [finish, id = secondary->id] { finish(id); };
 
     m_summaryUpdates = dbus->itemChanged.connect(
-        [state = m_state, badge, statusId = status->id, readings = std::move(readings)](int32_t id) {
+        [state = m_state, badge, statusId = status->id, readings = std::move(readings),
+         progressViews = std::move(progressViews), toggleViews = std::move(toggleViews),
+         contentViews = std::move(contentViews)](int32_t id) {
             const auto *updated = state->dbus ? state->dbus->item(id) : nullptr;
             if (!updated)
                 return;
@@ -384,6 +567,18 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
             for (const auto &[metricId, view] : readings) {
                 if (id == metricId)
                     view->setText(updated->summaryValue);
+            }
+            for (const auto &[progressId, view] : progressViews) {
+                if (id == progressId)
+                    view->setItem(*updated);
+            }
+            for (const auto &[toggleId, view] : toggleViews) {
+                if (id == toggleId)
+                    view->setItem(*updated);
+            }
+            for (const auto &[contentId, view] : contentViews) {
+                if (id == contentId)
+                    view->setText(plainLabel(updated->label));
             }
         });
 
