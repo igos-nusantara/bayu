@@ -108,6 +108,7 @@ add_library(fm-core STATIC
     src/core/previewkeys.cpp
     src/core/standardfolders.cpp
     src/core/mounts.cpp
+    src/core/shares.cpp
     src/core/shortcutconvention.cpp
     src/core/thumbnails.cpp
     src/model/foldercontents.cpp
@@ -126,6 +127,7 @@ target_link_libraries(fm-core PUBLIC Bayu::Toolkit Bayu::Files Bayu::FilesThumbn
 add_library(fm-ui STATIC
     src/views/colors.cpp
     src/views/completionpopup.cpp
+    src/views/computerwindow.cpp
     src/views/foldermenu.cpp
     src/views/folderpage.cpp
     src/views/folderview.cpp
@@ -145,6 +147,7 @@ add_library(fm-ui STATIC
     src/dialogs/openwithdialog.cpp
     src/dialogs/propertiesdialog.cpp
     src/dialogs/serverdialogs.cpp
+    src/dialogs/sharedialog.cpp
     src/dialogs/unlockdialog.cpp
     src/chooser/chooserwindow.cpp
     src/desktop/desktopmenuexporter.cpp

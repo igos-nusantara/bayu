@@ -352,6 +352,11 @@ protected:
             return;
         }
 
+        if (place.url == kComputerUrl) {
+            if (m_sidebar->onComputerClicked)
+                m_sidebar->onComputerClicked();
+            return;
+        }
         if (place.isDevice() && place.setupNeeded())
             places.requestSetup(row);
         else if (m_sidebar->onClicked)
@@ -362,6 +367,9 @@ protected:
     {
         PlacesModel& places = m_sidebar->places();
         const PlacesModel::Place place = places.at(row);
+        // Computer opens the drives, not a folder: it has no menu.
+        if (place.url == kComputerUrl)
+            return;
         const std::string target = !place.path().empty() ? place.path() : place.url;
         const bool favorite = row < places.favoriteCount();
         const bool eject = place.isDevice() && place.canEject;

@@ -392,6 +392,9 @@ bool FolderPage::handleKey(const ui::KeyEvent& event)
             onRequestPathEditor();
     } else if (key == 'a' && control) {
         model.selectAll();
+    } else if (key == 'h' && control) {
+        // Show Hidden Files, as other file managers put it.
+        model.setShowHiddenFiles(!model.showHiddenFiles());
     } else if (key == ui::key::BackSpace) {
         model.up();
     } else if (key == ui::key::Delete) {

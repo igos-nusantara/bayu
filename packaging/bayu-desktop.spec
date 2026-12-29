@@ -122,6 +122,9 @@ install -Dm 755 components/bayu-computer-use/target/release/bayu-computer-use \
   %{buildroot}%{_bindir}/bayu-computer-use
 install -m 644 packaging/pam/bayu-dm packaging/pam/bayu-dm-greeter packaging/pam/bayu-auth \
   %{buildroot}%{_sysconfdir}/pam.d/
+# Bayu's file manager opens folders: in the config directories, which the
+# lists read before /usr/share/applications/mimeapps.list (Nautilus).
+install -Dm 644 packaging/mimeapps.list %{buildroot}%{_sysconfdir}/xdg/mimeapps.list
 # What the devices of a computer need from the repositories, for Settings >
 # Drivers & Hardware (packaging/kernel/driver-db.sh).
 install -Dm 644 packaging/kernel/drivers.db %{buildroot}%{_datadir}/bayu/drivers.db

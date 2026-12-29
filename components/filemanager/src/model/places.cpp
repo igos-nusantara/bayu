@@ -165,6 +165,13 @@ PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Con
     trash.iconName = "user-trash";
     m_items.push_back(trash);
 
+    // This PC, at the top of the locations: the disks as cards.
+    Place computer;
+    computer.name = tr("Computer");
+    computer.url = kComputerUrl;
+    computer.iconName = "computer";
+    insertLocation(computer, kLocations);
+
     m_subscriptions.push_back(MountsClient::instance().mountsChanged.connect([this] { syncMounts(); }));
     syncMounts();
     if (m_volumes) {

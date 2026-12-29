@@ -20,9 +20,12 @@ struct Volume;
 
 namespace fm {
 
+// The row above the disks, which shows them as cards instead of a folder.
+inline constexpr const char* kComputerUrl = "computer:///";
+
 // PlacesModel: the sidebar's rows. Favourites (kept in filemanager.conf
-// [Sidebar] favorites), the trash, removable disks under Locations, internal
-// ones under Internal Drives, and the phones and servers bayu-mountd
+// [Sidebar] favorites), the trash, Computer, removable disks under Locations,
+// internal ones under Internal Drives, and the phones and servers bayu-mountd
 // serves, under Locations and Network.
 class PlacesModel
 {

@@ -1308,6 +1308,21 @@ void FolderModel::openPropertiesDialog()
     m_host->showProperties(items);
 }
 
+void FolderModel::openShareDialog()
+{
+    if (!m_host)
+        return;
+    FileItemList items;
+    const auto rows = selectedRows();
+    if (rows.empty()) {
+        items.push_back(std::make_shared<const FileItem>(rootItem()));
+    } else {
+        for (const int row : rows)
+            items.push_back(item(row));
+    }
+    m_host->showShare(items);
+}
+
 void FolderModel::openInTerminal()
 {
     std::string path;
@@ -1665,6 +1680,7 @@ void FolderModel::createActions()
         {"terminal", tr("Open in Terminal")},
         {"wallpaper", tr("Set as Wallpaper")},
         {"properties", tr("Properties")},
+        {"share", tr("Share Folder")},
         {"changeBackground", tr("Change background")},
         {"restore", tr("Restore")},
         {"showHidden", tr("Show Hidden Files")},
@@ -1760,6 +1776,8 @@ void FolderModel::updateActions()
     set("terminal", items.size() == 1 && items.front()->isDir && !trash, true);
     set("wallpaper", items.size() == 1 && !trash && supportSetAsWallpaper(items.front()->mimeType), true);
     set("properties", !trash, true);
+    // One folder, here or selected: what Samba would serve.
+    set("share", localItems && items.size() == 1 && items.front()->isDir, true);
     set("showHidden", !trash, true);
     // Plain text instead of a check mark: the label says what the item does.
     m_actions["showHidden"].text = m_showHiddenFiles ? tr("Hide Hidden Files") : tr("Show Hidden Files");

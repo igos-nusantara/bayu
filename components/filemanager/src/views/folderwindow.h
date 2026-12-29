@@ -41,6 +41,8 @@ public:
     virtual class FolderWindow* openFolderWindow(const FolderPage::Start& start, ui::Window* from) = 0;
     virtual void openFolders(const std::vector<std::string>& paths) = 0;
     virtual void showProperties(const FileItemList& items, ui::Window* parent) = 0;
+    // Shares a folder with the network through Samba's user shares.
+    virtual void shareFolder(const std::string& path, ui::Window* parent) = 0;
     virtual void showOpenWith(const std::string& url, ui::Window* parent) = 0;
     virtual void confirmDelete(const std::vector<std::string>& urls, ui::Window* parent) = 0;
     virtual void confirmEmptyTrash(ui::Window* parent) = 0;
@@ -78,6 +80,7 @@ public:
     // FolderModelHost.
     void openFolders(const std::vector<std::string>& paths) override;
     void showProperties(const FileItemList& items) override;
+    void showShare(const FileItemList& items) override;
     void showOpenWith(const std::string& url) override;
     void confirmDelete(const std::vector<std::string>& urls) override;
     void confirmEmptyTrash() override;
@@ -100,6 +103,7 @@ private:
     void insertTab(Tab tab, int index);
     void detachTab(int index, ui::PointF position);
     void adoptTab(FolderWindow* source, int index);
+    void showComputer();
     void setIncoming(bool incoming);
     void showTabMenu(int index, ui::PointF position);
     void syncNavigation();
@@ -137,6 +141,8 @@ private:
     std::unique_ptr<ui::Menu> m_menu;
     std::unique_ptr<ui::Toast> m_toast;
     std::unique_ptr<class ArchiveProgressDialog> m_archiveDialog;
+    // This PC, while it is open.
+    std::unique_ptr<class ComputerWindow> m_computer;
     std::vector<base::Subscription> m_pageSubscriptions;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

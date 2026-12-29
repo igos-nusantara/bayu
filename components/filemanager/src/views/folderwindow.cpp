@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "views/colors.h"
+#include "views/computerwindow.h"
 #include "views/folderwindow.h"
 #include "core/preferences.h"
 #include "views/folderview.h"
@@ -592,6 +593,7 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
         if (FolderPage* page = currentPage())
             page->model().openInNewWindow(path);
     };
+    m_sidebar->onComputerClicked = [this] { showComputer(); };
 
     m_root->newTab->onClicked = [this] {
         if (FolderPage* page = currentPage())
@@ -702,6 +704,25 @@ void FolderWindow::addShortcuts()
 void FolderWindow::openTab(const std::string& url)
 {
     openTabSelecting({url, {}, {}, {}});
+}
+
+void FolderWindow::showComputer()
+{
+    if (!m_computer) {
+        m_computer = std::make_unique<ComputerWindow>(m_sidebar->places());
+        m_computer->onOpen = [this](const std::string& path) {
+            if (FolderPage* page = currentPage())
+                page->openUrl(path);
+        };
+        m_computer->onClosed = [this] {
+            // Deferred: the window's own close handler is still on the stack.
+            base::EventLoop::current()->post([this, alive = m_alive] {
+                if (*alive)
+                    m_computer.reset();
+            });
+        };
+    }
+    m_computer->show();
 }
 
 void FolderWindow::openTabSelecting(const FolderPage::Start& start, int index)
@@ -1026,6 +1047,20 @@ void FolderWindow::showOptionsMenu()
     if (!trash)
         sortItem(tr("Type"), Preferences::Type);
     sortItem(tr("Size"), Preferences::Size);
+    if (!trash) {
+        const FolderModel& model = page->model();
+        m_menu->addSeparator();
+        const size_t hidden = m_menu->addItem(
+                model.showHiddenFiles() ? tr("Hide Hidden Files") : tr("Show Hidden Files"),
+                [this] {
+                    if (FolderPage* current = currentPage()) {
+                        FolderModel& model = current->model();
+                        model.setShowHiddenFiles(!model.showHiddenFiles());
+                    }
+                },
+                "Ctrl+H");
+        m_menu->setItemChecked(hidden, model.showHiddenFiles());
+    }
     if (!trash && !m_administrator) {
         // A folder opened by its path has no file:// URL yet.
         if (const auto file = base::url::toLocalFile(FolderModel::resolve(page->currentUrl()))) {
@@ -1059,6 +1094,13 @@ void FolderWindow::openFolders(const std::vector<std::string>& paths)
 void FolderWindow::showProperties(const FileItemList& items)
 {
     m_host->showProperties(items, m_window.get());
+}
+
+void FolderWindow::showShare(const FileItemList& items)
+{
+    if (items.empty() || !items.front()->isDir || items.front()->path.empty())
+        return;
+    m_host->shareFolder(items.front()->path, m_window.get());
 }
 
 void FolderWindow::showOpenWith(const std::string& url)

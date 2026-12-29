@@ -56,6 +56,8 @@ public:
     std::function<void(const std::string& path)> onClicked;
     std::function<void(const std::string& path)> onOpenInNewTab;
     std::function<void(const std::string& path)> onOpenInNewWindow;
+    // Computer: the drives as cards, not a folder.
+    std::function<void()> onComputerClicked;
 
     ui::SizeF sizeHint() const override { return {kDefaultWidth, 0}; }
 

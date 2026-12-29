@@ -4,7 +4,9 @@
 // Renders a browser window headless with its layout:
 //   filemanager-capture OUT.png FOLDER [WIDTH HEIGHT SCALE [dark] [list] [select=NAME...]]
 #include "model/foldermodel.h"
+#include "model/places.h"
 #include "desktop/desktopview.h"
+#include "views/computerwindow.h"
 #include "views/folderwindow.h"
 
 #include "base/event_loop.h"
@@ -33,6 +35,7 @@ public:
     fm::FolderWindow* openFolderWindow(const fm::FolderPage::Start&, ui::Window*) override { return nullptr; }
     void openFolders(const std::vector<std::string>&) override {}
     void showProperties(const fm::FileItemList&, ui::Window*) override {}
+    void shareFolder(const std::string&, ui::Window*) override {}
     void showOpenWith(const std::string&, ui::Window*) override {}
     void confirmDelete(const std::vector<std::string>&, ui::Window*) override {}
     void confirmEmptyTrash(ui::Window*) override {}
@@ -40,6 +43,26 @@ public:
     void windowClosed(fm::FolderWindow*) override {}
     void openAsAdministrator(const std::string&) override {}
 };
+
+// This PC alone: the drive cards, which a live session fills from UDisks.
+static int captureComputer(ui::Application& app, const std::string& output, double width, double height, double scale)
+{
+    fm::Preferences::instance().setReadOnly(true);
+    fm::PlacesModel places(false, "/tmp/bayu-capture-places.conf");
+    fm::ComputerWindow window(places);
+    window.show();
+    window.window()->setScale(scale);
+    window.window()->resize({width, height});
+    window.window()->grab();
+    base::Timer settle;
+    settle.setSingleShot(true);
+    settle.onTimeout = [&] { app.quit(); };
+    settle.start(500ms);
+    app.run();
+    window.window()->grab().savePng(output);
+    std::ofstream(output + ".txt") << window.window()->layoutDump();
+    return 0;
+}
 
 } // namespace
 
@@ -120,6 +143,8 @@ int main(int argc, char** argv)
     ui::Theme::setCurrent(dark ? ui::Theme::dark() : ui::Theme::light());
     if (folder == "desktop")
         return captureDesktop(app, output, width, height, scale, select, lateWorkArea);
+    if (folder == "computer")
+        return captureComputer(app, output, width, height, scale);
     fm::Preferences::instance().setReadOnly(true);
     fm::Preferences::instance().setViewMethod(list ? fm::Preferences::List : fm::Preferences::Grid);
 

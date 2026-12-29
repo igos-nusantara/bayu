@@ -424,6 +424,12 @@ void DesktopWindow::showProperties(const FileItemList& items)
     m_host.showProperties(items, nullptr);
 }
 
+void DesktopWindow::showShare(const FileItemList& items)
+{
+    if (!items.empty() && items.front()->isDir)
+        m_host.shareFolder(items.front()->path, nullptr);
+}
+
 void DesktopWindow::showOpenWith(const std::string& url)
 {
     m_host.showOpenWith(url, nullptr);

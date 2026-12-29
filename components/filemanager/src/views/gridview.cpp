@@ -64,6 +64,7 @@ protected:
     {
         m_label->setText(m_grid->model().displayName(row));
         m_label->setMaximumLineCount(m_selected ? 3 : 2);
+        m_orphanChecked = false;
         m_label->setColor(m_selected ? style::selectedTextColor() : ui::Theme::current().text);
     }
 
@@ -84,14 +85,27 @@ protected:
         }
 
         const double labelWidth = layoutWidth - kLargeSpacing * 2 - kSmallSpacing;
+        const double labelTop = kSmallSpacing + iconSize + kSmallSpacing;
+        // A second line holding a letter or two alone under the name reads as
+        // a stutter: elide the name on one line instead. Once per name, so
+        // the shorter label does not keep it there.
+        if (!m_orphanChecked) {
+            m_orphanChecked = true;
+            m_label->setGeometry({centeredStart(width, labelWidth), labelTop, labelWidth,
+                                  m_label->heightForWidth(labelWidth)});
+            const std::optional<ui::Label::LineGeometry> second =
+                    m_label->lineCount() > 1 ? m_label->lineGeometry(1) : std::nullopt;
+            if (second && second->width < style::advanceWidth("MM"))
+                m_label->setMaximumLineCount(1);
+        }
         const double labelHeight = m_label->heightForWidth(labelWidth);
-        m_label->setGeometry({centeredStart(width, labelWidth), kSmallSpacing + iconSize + kSmallSpacing, labelWidth,
-                              labelHeight});
+        m_label->setGeometry({centeredStart(width, labelWidth), labelTop, labelWidth, labelHeight});
     }
 
 private:
     FolderGridView* m_grid;
     ThumbnailTint* m_thumbnailTint;
+    bool m_orphanChecked = false;
 };
 
 FolderGridView::FolderGridView(FolderModel& model)
