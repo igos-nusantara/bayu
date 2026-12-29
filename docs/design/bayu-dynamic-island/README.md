@@ -48,7 +48,7 @@ expanded:   ┌─────────────────────�
 | Hidden | no activity | — |
 | Collapsed | an activity is active | pill, icon + one line of text |
 | Expanded | hover or click on the pill | card: title, subtitle, progress, up to 3 actions |
-| Morphing | collapsed ↔ expanded | ~200 ms ease-out, like the panel's 180 ms float |
+| Morphing | collapsed ↔ expanded | spring-driven, ~200 ms to settle (see [Animation and motion](#animation-and-motion)) |
 
 ### One activity at a time
 
@@ -120,8 +120,53 @@ the island without a new exporter. v1 does not depend on it.
   the same rule as the tray card's `contrastInk`.
 - **Sizes**: collapsed 36 px high; expanded 360 px wide (`compact`: 300),
   matching the tray card's `SummaryMetrics`.
-- **Motion**: position and size morph ~200 ms ease-out; with reduced motion
-  the states snap instead of animating.
+- **Motion**: spring-driven, see [Animation and motion](#animation-and-motion).
+
+## Animation and motion
+
+**Spring physics, not keyframes.** The morph between collapsed and expanded
+is driven by a small damped spring — the same model `ui::Scroller` already
+uses for its coast (`springFrequency = 18` Hz, semi-implicit Euler):
+
+```
+x'' = -ω² (x - target) - 2ζω x'
+```
+
+- ω from a frequency of ~14 Hz, damping ζ ≈ 0.9: gently underdamped, one
+  soft overshoot and settle — the alive feel of Apple's island without the
+  bounce.
+- Semi-implicit Euler stepped by the real frame delta (`FrameClient::tick`'s
+  CLOCK_MONOTONIC time): stable and frame-rate independent. The delta is
+  clamped (≤ 1/30 s) so a dropped frame cannot explode the spring.
+- Rest criterion: |x − target| < 0.5 px and |v| < 2 px/s → snap to the
+  target and stop ticking.
+
+**Why it stays light:**
+
+- O(1) state — position and velocity per animating dimension, a handful of
+  flops per frame, no allocation while animating.
+- Driven by `FrameClient`: it ticks only on rendered frames, and only while
+  the spring moves. At rest it stops ticking — zero CPU, no wakeups while
+  the island is idle or settled.
+- The island is a small surface: damage-based repaint touches only the
+  pill's pixels, not the screen.
+- One spring per dimension (width, height, radius), not per pixel.
+- The content crossfade is an alpha lerp on the same tick, not a second
+  animation.
+
+**What moves:**
+
+| Transition | Motion |
+|---|---|
+| collapsed → expanded | width, height and radius spring (ζ ≈ 0.9); title, subtitle and actions fade in on the same tick |
+| expanded → collapsed | the same spring reversed; the content fades out |
+| activity swap | the content crossfades in place; the pill springs to the new content's width |
+| show / hide | fade with a slight scale spring, ~150 ms |
+| reduced motion | every transition snaps to its target, nothing animates |
+
+**Tuning constants** live in `island_style.h` (pure, unit-tested):
+`kSpringFrequencyHz`, `kSpringDamping`, `kSettleDistance`,
+`kSettleVelocity`, `kMaxDeltaSeconds`.
 
 ## Implementation plan (bayu-compositor)
 
@@ -130,8 +175,9 @@ A new component under `src/shell/island/`:
 | File | Role |
 |---|---|
 | `island.h/.cpp` | the `Component`: owns the view, the activity queue, the `org.bayu.Island` service |
-| `island_view.h/.cpp` | the `ShellWindow` surface: pill/card painting, morph animation, hover and click |
+| `island_view.h/.cpp` | the `ShellWindow` surface: pill/card painting, the spring morph, hover and click |
 | `island_activity.h` | the activity model and its D-Bus parsing (pure, unit-testable) |
+| `island_spring.h` | the damped-spring integrator (pure `step(dt)`, unit-testable without a scene; the scroller's model, lifted out) |
 | `island_style.h` | pure geometry and colour logic, like `summary_style.h` |
 
 Integration:
@@ -148,6 +194,9 @@ Integration:
 
 - Unit tests for the pure logic: activity parsing, priority, geometry, the
   percent clamp — the pattern `summary_style.h`'s tests already use.
+- Unit tests for the spring integrator: it settles from any start offset,
+  the overshoot stays within the tuned ζ, and the result is frame-rate
+  independent (the same rest position stepped at 30, 60 and 144 Hz).
 - A headless view test per activity kind against a fake exporter, like the
   tray card's view test.
 - Pixel tests under `tests/shell/`.
