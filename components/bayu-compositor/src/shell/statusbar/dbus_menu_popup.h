@@ -24,7 +24,8 @@ class DBusMenu;
 // One menu of a
 // com.canonical.dbusmenu exporter shown as a FishUI menu. Rows are built
 // from the latest layout whenever the menu or one of its submenus opens;
-// the exporter hears AboutToShow and the "opened" and "closed" events, and
+// open rows follow label changes from the exporter. The exporter hears
+// AboutToShow and the "opened" and "closed" events, and
 // a chosen row is activated. Hidden entries have no row, and separators
 // only stand between two entries.
 class DBusMenuPopup
@@ -54,7 +55,7 @@ public:
 private:
     struct State;
 
-    static void fill(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id);
+    static std::vector<int32_t> fill(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id);
     static void wire(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id);
 
     int32_t m_id;

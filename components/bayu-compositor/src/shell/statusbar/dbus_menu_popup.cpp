@@ -4,6 +4,8 @@
 
 #include "shell/statusbar/dbus_menu_popup.h"
 
+#include <algorithm>
+
 #include "shell/statusbar/dbus_menu.h"
 #include "ui/icon.h"
 #include "ui/menu.h"
@@ -69,7 +71,8 @@ void DBusMenuPopup::wire(const std::shared_ptr<State> &state, ui::Menu &menu, in
     // The exporter fills the menu on aboutToShow, and the
     // rows show what has arrived so far.
     const bool root = id == (state->owner ? state->owner->m_id : -1);
-    menu.onAboutToShow = [state, target, id, root] {
+    auto changes = std::make_shared<base::Subscription>();
+    menu.onAboutToShow = [state, target, changes, id, root] {
         if (!state->dbus)
             return;
         if (root && state->prepared) {
@@ -78,9 +81,18 @@ void DBusMenuPopup::wire(const std::shared_ptr<State> &state, ui::Menu &menu, in
         } else {
             state->dbus->aboutToShow(id);
         }
-        fill(state, *target, id);
+        auto rows = fill(state, *target, id);
+        *changes = state->dbus->itemChanged.connect([state, target, rows = std::move(rows)](int32_t id) {
+            if (!state->dbus || !target->isOpen())
+                return;
+            const auto row = std::find(rows.begin(), rows.end(), id);
+            const auto *item = state->dbus->item(id);
+            if (row != rows.end() && item && !item->separator)
+                target->setItemText(size_t(row - rows.begin()), plainLabel(item->label));
+        });
     };
-    menu.onClosed = [state, id, root] {
+    menu.onClosed = [state, changes, id, root] {
+        changes->reset();
         if (!state->dbus)
             return;
         state->dbus->closed(id);
@@ -89,13 +101,13 @@ void DBusMenuPopup::wire(const std::shared_ptr<State> &state, ui::Menu &menu, in
     };
 }
 
-void DBusMenuPopup::fill(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id)
+std::vector<int32_t> DBusMenuPopup::fill(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id)
 {
     menu.clear();
     DBusMenu *dbus = state->dbus;
     const DBusMenuItem *parent = dbus ? dbus->item(id) : nullptr;
     if (!parent)
-        return;
+        return {};
 
     std::vector<const DBusMenuItem *> rows;
     for (int32_t childId : parent->children) {
@@ -111,8 +123,11 @@ void DBusMenuPopup::fill(const std::shared_ptr<State> &state, ui::Menu &menu, in
         rows.pop_back();
 
     // Rows are counted as the menu counts them, separators included.
+    std::vector<int32_t> ids;
+    ids.reserve(rows.size());
     size_t index = 0;
     for (const DBusMenuItem *row : rows) {
+        ids.push_back(row->id);
         if (row->separator) {
             menu.addSeparator();
             ++index;
@@ -138,6 +153,7 @@ void DBusMenuPopup::fill(const std::shared_ptr<State> &state, ui::Menu &menu, in
             menu.setItemIcon(index, row->iconName);
         ++index;
     }
+    return ids;
 }
 
 } // namespace bayu::shell
