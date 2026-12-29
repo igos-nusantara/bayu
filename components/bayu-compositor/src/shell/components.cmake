@@ -190,6 +190,7 @@ add_library(bayu-shell-statusbar-view STATIC
     src/shell/statusbar/status_bar_panels.h
     src/shell/statusbar/status_bar_window.cpp
     src/shell/statusbar/status_bar_window.h
+    src/shell/statusbar/summary_style.h
     src/shell/statusbar/system_tray_view.cpp
     src/shell/statusbar/system_tray_view.h
     src/shell/updates/update_monitor.cpp

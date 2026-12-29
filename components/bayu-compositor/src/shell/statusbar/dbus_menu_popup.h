@@ -15,6 +15,8 @@
 
 namespace bayu::ui {
 class Menu;
+class Window;
+struct RectF;
 }
 
 namespace bayu::shell {
@@ -24,7 +26,8 @@ class DBusMenu;
 // One menu of a
 // com.canonical.dbusmenu exporter shown as a FishUI menu. Rows are built
 // from the latest layout whenever the menu or one of its submenus opens;
-// the exporter hears AboutToShow and the "opened" and "closed" events, and
+// open rows follow label changes from the exporter. The exporter hears
+// AboutToShow and the "opened" and "closed" events, and
 // a chosen row is activated. Hidden entries have no row, and separators
 // only stand between two entries.
 class DBusMenuPopup
@@ -37,6 +40,10 @@ public:
     DBusMenuPopup &operator=(const DBusMenuPopup &) = delete;
 
     ui::Menu &menu() { return *m_menu; }
+    bool popupSummary(ui::Window *parent, const ui::RectF &anchor);
+    ui::Window *summaryWindow() const { return m_summaryWindow.get(); }
+    bool isOpen() const;
+    void close();
 
     // The exporter is gone: nothing reaches it from here on.
     void detach();
@@ -54,12 +61,14 @@ public:
 private:
     struct State;
 
-    static void fill(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id);
+    static std::vector<int32_t> fill(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id);
     static void wire(const std::shared_ptr<State> &state, ui::Menu &menu, int32_t id);
 
     int32_t m_id;
     std::shared_ptr<State> m_state;
     std::unique_ptr<ui::Menu> m_menu;
+    std::unique_ptr<ui::Window> m_summaryWindow;
+    base::Subscription m_summaryUpdates;
 };
 
 } // namespace bayu::shell
