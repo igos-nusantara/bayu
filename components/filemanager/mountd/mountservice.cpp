@@ -4,6 +4,9 @@
 #include "mountservice.h"
 #include "ftpbackend.h"
 #include "keyring.h"
+#ifdef HAVE_LIBNFS
+#include "nfsbackend.h"
+#endif
 #include "mtpbackend.h"
 #include "mtpmonitor.h"
 #include "sftpbackend.h"
@@ -32,6 +35,10 @@ static std::unique_ptr<Backend> createBackend(const RemoteUrl &url)
         return std::make_unique<SmbBackend>(url);
     if (url.scheme == "ftp")
         return std::make_unique<FtpBackend>(url);
+#ifdef HAVE_LIBNFS
+    if (url.scheme == "nfs")
+        return std::make_unique<NfsBackend>(url);
+#endif
 
     return nullptr;
 }

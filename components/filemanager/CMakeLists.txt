@@ -25,6 +25,7 @@ pkg_check_modules(LibSsh REQUIRED IMPORTED_TARGET libssh)
 pkg_check_modules(SmbClient REQUIRED IMPORTED_TARGET smbclient)
 pkg_check_modules(LibMtp REQUIRED IMPORTED_TARGET libmtp)
 pkg_check_modules(LibUdev REQUIRED IMPORTED_TARGET libudev)
+pkg_check_modules(LibNfs IMPORTED_TARGET libnfs)
 
 add_library(mountd-core STATIC
     mountd/ftpbackend.cpp
@@ -48,6 +49,11 @@ target_link_libraries(mountd-core PUBLIC
     PkgConfig::LibUdev
     PkgConfig::ICU
 )
+if(LibNfs_FOUND)
+    target_sources(mountd-core PRIVATE mountd/nfsbackend.cpp)
+    target_compile_definitions(mountd-core PUBLIC HAVE_LIBNFS=1)
+    target_link_libraries(mountd-core PUBLIC PkgConfig::LibNfs)
+endif()
 
 add_executable(bayu-mountd mountd/main.cpp)
 target_link_libraries(bayu-mountd PRIVATE mountd-core)
