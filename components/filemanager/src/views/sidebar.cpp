@@ -556,7 +556,9 @@ SideBar::SideBar(double headerHeight)
     }));
     m_subscriptions.push_back(m_places->favoritesChanged.connect([this] { updateSelection(m_selectedPath); }));
     m_subscriptions.push_back(m_places->deviceSetupDone.connect([this](const std::string& path) {
-        // Once the device is mounted, as if it had been clicked.
+        // Strict guard: never navigate to empty or trash:/ after a mount callback.
+        if (path.empty() || path.starts_with("trash:"))
+            return;
         if (onClicked)
             onClicked(path);
     }));

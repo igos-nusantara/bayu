@@ -711,6 +711,8 @@ void FolderWindow::showComputer()
     if (!m_computer) {
         m_computer = std::make_unique<ComputerWindow>(m_sidebar->places());
         m_computer->onOpen = [this](const std::string& path) {
+            if (path.empty() || path.starts_with("trash:"))
+                return;
             if (FolderPage* page = currentPage())
                 page->openUrl(path);
         };

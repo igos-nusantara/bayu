@@ -107,6 +107,7 @@ add_library(fm-core STATIC
     src/core/config.cpp
     src/core/dates.cpp
     src/core/discovery.cpp
+    src/core/drives.cpp
     src/core/fileitem.cpp
     src/core/launcher.cpp
     src/core/lister.cpp

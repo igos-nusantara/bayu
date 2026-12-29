@@ -19,6 +19,7 @@
 #include "bayu/files/volume_manager.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <set>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -151,8 +152,13 @@ PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Con
                     }
                 }));
         m_subscriptions.push_back(m_volumes->operationFailed.connect(
-                [this](const std::string&, const std::string&, const std::string& message) {
-                    deviceOperationFailed.emit(message);
+                [this](const std::string& id, const std::string& op, const std::string& message) {
+                    const std::string msg = message.empty()
+                            ? format(tr("Operation “{op}” failed for “{id}”."), {{"op", op}, {"id", id}})
+                            : message;
+                    std::fprintf(stderr, "bayu-filemanager: volume %s %s failed: %s\n", id.c_str(), op.c_str(),
+                                 msg.c_str());
+                    deviceOperationFailed.emit(msg);
                 }));
         m_subscriptions.push_back(m_volumes->passphraseRejected.connect([this](const std::string& id) {
             passphraseRequested.emit(id, m_volumes->volume(id).name, true);
@@ -361,10 +367,22 @@ void PlacesModel::mountLocation(const std::string& address)
                 }
                 m_connecting.erase(address);
                 if (status == "mounted") {
-                    addRecentServer(address);
-                    deviceSetupDone.emit(text("path"));
+                    const std::string mp = text("path");
+                    if (!mp.empty()) {
+                        addRecentServer(address);
+                        deviceSetupDone.emit(mp);
+                    } else {
+                        const std::string msg = tr("The server mounted, but returned an empty path.");
+                        std::fprintf(stderr, "bayu-filemanager: mount %s failed: %s\n", address.c_str(), msg.c_str());
+                        deviceOperationFailed.emit(msg);
+                    }
                 } else {
-                    deviceOperationFailed.emit(text("message"));
+                    const std::string msg = text("message").empty()
+                            ? format(tr("Could not connect to “{address}” ({status})."),
+                                     {{"address", address}, {"status", status.empty() ? "failed" : status}})
+                            : text("message");
+                    std::fprintf(stderr, "bayu-filemanager: mount %s failed: %s\n", address.c_str(), msg.c_str());
+                    deviceOperationFailed.emit(msg);
                 }
             });
 }
@@ -527,15 +545,21 @@ void PlacesModel::requestSetup(int row)
         return;
     }
     MountsClient::instance().requestMount(
-            id, {}, [this, alive = m_alive](const std::string& status, const VariantMap& details) {
+            id, {}, [this, alive = m_alive, id](const std::string& status, const VariantMap& details) {
                 if (!*alive)
                     return;
                 const auto found = details.find(status == "mounted" ? "path" : "message");
                 const std::string text = found != details.end() ? found->second.value<std::string>() : std::string();
-                if (status == "mounted")
+                if (status == "mounted" && !text.empty()) {
                     deviceSetupDone.emit(text);
-                else
-                    deviceOperationFailed.emit(text);
+                } else {
+                    const std::string msg = !text.empty()
+                            ? text
+                            : format(tr("Could not mount “{device}” ({status})."),
+                                     {{"device", id}, {"status", status.empty() ? "failed" : status}});
+                    std::fprintf(stderr, "bayu-filemanager: mount %s failed: %s\n", id.c_str(), msg.c_str());
+                    deviceOperationFailed.emit(msg);
+                }
             });
 }
 
