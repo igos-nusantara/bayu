@@ -81,9 +81,9 @@ protected:
 
 private:
     void rebuild();
-    void toggleMenu(TrayItemView *item, const ui::PointF &position);
-    void openContextMenu(TrayItemView *item, const ui::PointF &position);
-    void showMenu(TrayItemView *item, DBusMenu *menu);
+    void toggleMenu(TrayItemView *item, const ui::PointF &position, bool summary = false);
+    void openContextMenu(TrayItemView *item, const ui::PointF &position, bool summary);
+    void showMenu(TrayItemView *item, DBusMenu *menu, bool summary);
     void menuClosed();
     double slotX(int row) const;
 

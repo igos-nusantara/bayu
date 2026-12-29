@@ -151,6 +151,10 @@ void DBusMenu::applyLayout(int32_t parentId, const dbus::Variant &layout)
     }
 
     DBusMenuItem &parent = m_items.at(parentId);
+    if (parentId == 0) {
+        parent.summaryTitle.clear();
+        applyProperties(parent, layout.items()[1].value<dbus::VariantMap>(), false);
+    }
     parent.children = std::move(children);
     parent.childrenLoaded = true;
     menuUpdated(parentId);
@@ -200,6 +204,14 @@ void DBusMenu::applyProperties(DBusMenuItem &item, const dbus::VariantMap &prope
                 item.hasSubmenu = value.value<std::string>() == "submenu";
         } else if (key == "label") {
             item.label = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-summary-role") {
+            item.summaryRole = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-summary-title") {
+            item.summaryTitle = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-summary-value") {
+            item.summaryValue = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-summary-tone") {
+            item.summaryTone = cappedLabel(value.value<std::string>());
         } else if (key == "enabled") {
             item.enabled = value.value<bool>(true);
         } else if (key == "visible") {
@@ -224,6 +236,14 @@ void DBusMenu::resetProperty(DBusMenuItem &item, const std::string &key)
 {
     if (key == "label")
         item.label.clear();
+    else if (key == "x-bayu-summary-role")
+        item.summaryRole.clear();
+    else if (key == "x-bayu-summary-title")
+        item.summaryTitle.clear();
+    else if (key == "x-bayu-summary-value")
+        item.summaryValue.clear();
+    else if (key == "x-bayu-summary-tone")
+        item.summaryTone.clear();
     else if (key == "enabled")
         item.enabled = true;
     else if (key == "visible")

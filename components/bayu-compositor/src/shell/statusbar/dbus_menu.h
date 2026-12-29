@@ -35,6 +35,11 @@ struct DBusMenuItem {
     bool separator = false;
     // With the application's "_" mnemonic markers, "__" for a literal one.
     std::string label;
+    // Optional native tray summary data. Ordinary menus ignore these fields.
+    std::string summaryRole;
+    std::string summaryTitle;
+    std::string summaryValue;
+    std::string summaryTone;
     bool enabled = true;
     bool visible = true;
     std::string iconName;

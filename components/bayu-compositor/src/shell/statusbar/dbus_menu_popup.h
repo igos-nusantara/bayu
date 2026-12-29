@@ -15,6 +15,8 @@
 
 namespace bayu::ui {
 class Menu;
+class Window;
+struct RectF;
 }
 
 namespace bayu::shell {
@@ -38,6 +40,10 @@ public:
     DBusMenuPopup &operator=(const DBusMenuPopup &) = delete;
 
     ui::Menu &menu() { return *m_menu; }
+    bool popupSummary(ui::Window *parent, const ui::RectF &anchor);
+    ui::Window *summaryWindow() const { return m_summaryWindow.get(); }
+    bool isOpen() const;
+    void close();
 
     // The exporter is gone: nothing reaches it from here on.
     void detach();
@@ -61,6 +67,8 @@ private:
     int32_t m_id;
     std::shared_ptr<State> m_state;
     std::unique_ptr<ui::Menu> m_menu;
+    std::unique_ptr<ui::Window> m_summaryWindow;
+    base::Subscription m_summaryUpdates;
 };
 
 } // namespace bayu::shell

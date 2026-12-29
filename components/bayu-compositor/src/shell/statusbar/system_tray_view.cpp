@@ -291,8 +291,8 @@ void SystemTrayView::closeMenu()
 {
     m_menuWait.stop();
     m_menuLoaded.reset();
-    if (m_popup && m_popup->menu().isOpen())
-        m_popup->menu().close();
+    if (m_popup)
+        m_popup->close();
     if (m_menuItem) {
         m_menuItem->setContextMenuPressed(false);
         m_menuItem = nullptr;
@@ -310,7 +310,7 @@ void SystemTrayView::itemClicked(TrayItemView *item, const ui::PointerEvent &eve
     switch (event.button) {
     case ui::MouseButton::Left:
         if (source && source->itemIsMenu()) {
-            toggleMenu(item, {double(x), double(y)});
+            toggleMenu(item, {double(x), double(y)}, true);
             break;
         }
         if (m_host.closePopups)
@@ -328,15 +328,15 @@ void SystemTrayView::itemClicked(TrayItemView *item, const ui::PointerEvent &eve
     }
 }
 
-void SystemTrayView::toggleMenu(TrayItemView *item, const ui::PointF &position)
+void SystemTrayView::toggleMenu(TrayItemView *item, const ui::PointF &position, bool summary)
 {
-    if (m_menuItem == item && openMenu())
+    if (m_menuItem == item && m_popup && m_popup->isOpen())
         closeMenu();
     else
-        openContextMenu(item, position);
+        openContextMenu(item, position, summary);
 }
 
-void SystemTrayView::openContextMenu(TrayItemView *item, const ui::PointF &position)
+void SystemTrayView::openContextMenu(TrayItemView *item, const ui::PointF &position, bool summary)
 {
     if (m_host.closePanels)
         m_host.closePanels();
@@ -352,32 +352,35 @@ void SystemTrayView::openContextMenu(TrayItemView *item, const ui::PointF &posit
     item->setContextMenuPressed(true);
     // The menu opens with the rows it has once AboutToShow's answer and any
     // layout it asked for arrived, or after a moment without them.
-    m_menuLoaded = menu->menuUpdated.connect([this, item, menu](int32_t id) {
+    m_menuLoaded = menu->menuUpdated.connect([this, item, menu, summary](int32_t id) {
         if (id != 0 || m_menuItem != item)
             return;
         m_menuWait.stop();
-        core::mainLoop()->post([this, item, menu, alive = m_alive] {
+        core::mainLoop()->post([this, item, menu, summary, alive = m_alive] {
             if (*alive && m_menuItem == item)
-                showMenu(item, menu);
+                showMenu(item, menu, summary);
         });
     });
-    m_menuWait.onTimeout = [this, item, menu] {
+    m_menuWait.onTimeout = [this, item, menu, summary] {
         if (m_menuItem == item)
-            showMenu(item, menu);
+            showMenu(item, menu, summary);
     };
     m_menuWait.start(kMenuWait);
 }
 
-void SystemTrayView::showMenu(TrayItemView *item, DBusMenu *menu)
+void SystemTrayView::showMenu(TrayItemView *item, DBusMenu *menu, bool summary)
 {
     m_menuWait.stop();
     m_menuLoaded.reset();
-    if (m_popup && m_popup->menu().isOpen())
+    if (m_popup && m_popup->isOpen())
         return;
     m_popup = std::make_unique<DBusMenuPopup>(menu, 0);
     m_popup->setPrepared();
     m_popupItem = item;
     m_popup->onClosed = [this] { menuClosed(); };
+    const ui::PointF top = item->mapToWindow({item->leftInset(), 0});
+    if (summary && m_popup->popupSummary(window(), {top.x, top.y, item->geometry().width, item->geometry().height}))
+        return;
     ui::Menu &popup = m_popup->menu();
     if (m_host.availableGeometry)
         popup.setAvailableGeometry(m_host.availableGeometry());
