@@ -91,6 +91,9 @@ public:
     static constexpr double kHeaderInset = 40;
     static constexpr double kTabBarHeight = 38;
 
+    // Shows This PC in the content pane, with the sidebar and bars kept.
+    void showComputer();
+
 private:
     friend class FolderWindowRoot;
 
@@ -103,7 +106,9 @@ private:
     void insertTab(Tab tab, int index);
     void detachTab(int index, ui::PointF position);
     void adoptTab(FolderWindow* source, int index);
-    void showComputer();
+    // Leaves the Computer view for the folder click handlers below.
+    void hideComputer();
+    void leaveComputer();
     void setIncoming(bool incoming);
     void showTabMenu(int index, ui::PointF position);
     void syncNavigation();
@@ -141,8 +146,12 @@ private:
     std::unique_ptr<ui::Menu> m_menu;
     std::unique_ptr<ui::Toast> m_toast;
     std::unique_ptr<class ArchiveProgressDialog> m_archiveDialog;
-    // This PC, while it is open.
-    std::unique_ptr<class ComputerWindow> m_computer;
+    // This PC, embedded in the pages area, while it is shown.
+    class ComputerView* m_computer = nullptr;
+    bool m_computerShown = false;
+    // The folder Komputer was opened from, for Back.
+    std::string m_computerReturnUrl;
+    bool m_forwardToComputer = false;
     std::vector<base::Subscription> m_pageSubscriptions;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

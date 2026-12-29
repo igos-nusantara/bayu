@@ -96,6 +96,8 @@ public:
 
     void setFolderModel(FolderModel* model);
     void updateUrl(const std::string& url);
+    // One crumb, "Komputer", while the Computer view fills the content pane.
+    void showComputerCrumb();
     // The editor's placeholder; the crumbs follow the next updateUrl().
     void retranslate();
     void openEditor();

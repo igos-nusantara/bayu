@@ -21,11 +21,8 @@
 #include "ui/painter.h"
 #include "ui/scroll_view.h"
 #include "ui/theme.h"
-#include "ui/window.h"
-#include "ui/window_header.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <set>
 
@@ -35,7 +32,7 @@ using bayu::ui::rounding::centeredStart;
 
 namespace fm {
 
-static constexpr double kHeader = 44;
+static constexpr double kSubHeaderHeight = 40;
 static constexpr double kInset = 20;
 static constexpr double kGap = 12;
 static constexpr double kGroupHeaderHeight = 36;
@@ -258,7 +255,7 @@ private:
 class DriveList : public ui::View
 {
 public:
-    DriveList(ComputerWindow* owner, PlacesModel& places,
+    DriveList(ComputerView* owner, PlacesModel& places,
               std::function<void()> onAddNetwork,
               std::function<void(const std::string&, const std::string&)> onError)
         : m_owner(owner)
@@ -277,7 +274,6 @@ public:
 
     void refresh()
     {
-        // First paint immediately with current PlacesModel data while lsblk runs async.
         rebuild(m_lastLocalDrives);
         drives::listLocalDrivesAsync([this, alive = m_alive](std::vector<drives::DriveEntry> localDrives) {
             if (!*alive)
@@ -341,19 +337,14 @@ private:
         m_groups[2].action = addNet;
 
         std::set<std::string> seenMounts;
-        std::set<std::string> seenIds;
 
-        // 1 & 2: Local drives from lsblk + statvfs (root /, internal mounted & unmounted, USB/SD).
         for (const drives::DriveEntry& entry : localDrives) {
             const int groupIdx = entry.portable ? 1 : 0;
             addCard(groupIdx, entry);
             if (!entry.mountPoint.empty())
                 seenMounts.insert(entry.mountPoint);
-            if (!entry.devicePath.empty())
-                seenIds.insert(entry.devicePath);
         }
 
-        // Merge PlacesModel entries: MTP phones, any UDisks drives lsblk didn't list, and active network mounts.
         std::set<std::string> activeNetworkUrls;
         for (int row = 0; row < m_places.count(); ++row) {
             const PlacesModel::Place& place = m_places.at(row);
@@ -388,7 +379,6 @@ private:
             }
         }
 
-        // 3: Saved network servers not currently mounted.
         for (const std::string& server : m_places.recentServers()) {
             if (activeNetworkUrls.contains(server))
                 continue;
@@ -452,7 +442,6 @@ private:
 
     void activateEntry(const drives::DriveEntry& entry)
     {
-        // Mounted local/MTP/network drive -> open only if valid non-trash path.
         if (entry.mounted && !entry.mountPoint.empty() && !entry.mountPoint.starts_with("trash:")) {
             if (m_owner->onOpen)
                 m_owner->onOpen(entry.mountPoint);
@@ -556,7 +545,7 @@ private:
 
     double measure(double width) const
     {
-        double y = 8;
+        double y = 4;
         for (size_t i = 0; i < m_groups.size(); ++i) {
             const Group& group = m_groups[i];
             if (i < 2 && group.cards.empty())
@@ -575,7 +564,7 @@ private:
 
     double place(double width, bool placeCards)
     {
-        double y = 8;
+        double y = 4;
         for (size_t i = 0; i < m_groups.size(); ++i) {
             Group& group = m_groups[i];
             const bool showHeader = (i == 2) || !group.cards.empty();
@@ -622,7 +611,7 @@ private:
         return y;
     }
 
-    ComputerWindow* m_owner;
+    ComputerView* m_owner;
     PlacesModel& m_places;
     std::function<void()> m_onAddNetwork;
     std::function<void(const std::string&, const std::string&)> m_onError;
@@ -634,83 +623,47 @@ private:
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
-class ComputerWindow::Root : public ui::View
+ComputerView::ComputerView(PlacesModel& places)
+    : m_places(places)
 {
-public:
-    Root(ComputerWindow* owner, PlacesModel& places,
-         std::function<void()> onAddNetwork,
-         std::function<void(const std::string&, const std::string&)> onError)
-    {
-        setName("computerRoot");
-        m_header = addChild<ui::WindowHeader>(kHeader);
-        m_title = addChild<ui::Label>(tr("Komputer"));
-        m_title->setFontSize(14);
-        m_title->setWeight(700);
-        m_title->setVerticallyCentered(true);
-        m_refresh = addChild<ui::Button>(tr("Muat Ulang"));
-        m_refresh->onClicked = [this] { m_list->refresh(); };
+    setName("computerView");
+    m_refresh = addChild<ui::Button>(tr("Muat Ulang"));
+    m_refresh->onClicked = [this] { refresh(); };
 
-        m_scroll = addChild<ui::ScrollView>();
-        m_list = m_scroll->setContent<DriveList>(owner, places, std::move(onAddNetwork), std::move(onError));
-        m_scroll->setVerticalBarPadding(0, kInset);
-        m_list->refresh();
-    }
-
-    DriveList& list() const { return *m_list; }
-
-protected:
-    void layout() override
-    {
-        const ui::RectF rect = localRect();
-        m_header->setGeometry({0, 0, rect.width, kHeader});
-        const ui::SizeF refreshHint = m_refresh->sizeHint();
-        const double refreshW = refreshHint.width + 16;
-        // Leave room for the window controls on the right side of WindowHeader.
-        const double controlsReserve = 96;
-        const double rightEdge = std::max(kInset + refreshW, rect.width - controlsReserve);
-        m_refresh->setGeometry({rightEdge - refreshW,
-                                centeredStart(kHeader, refreshHint.height), refreshW, refreshHint.height});
-        m_title->setGeometry({kInset, 0, std::max(0.0, rightEdge - refreshW - kInset - 12), kHeader});
-        m_scroll->setGeometry({0, kHeader, rect.width, std::max(0.0, rect.height - kHeader)});
-    }
-
-private:
-    ui::WindowHeader* m_header;
-    ui::Label* m_title;
-    ui::Button* m_refresh;
-    ui::ScrollView* m_scroll;
-    DriveList* m_list;
-};
-
-ComputerWindow::ComputerWindow(PlacesModel& places)
-    : m_window(std::make_unique<ui::Window>())
-    , m_places(places)
-{
-    m_window->setTitle(tr("Komputer"));
-    m_window->setMinimumSize({560, 420});
-    m_window->resize({820, 600});
-    m_window->setRestoresSize("computer");
-    m_window->setBackgroundColor(ui::ColorId::SecondBackground);
-    auto root = std::make_unique<Root>(
+    m_scroll = addChild<ui::ScrollView>();
+    m_list = m_scroll->setContent<DriveList>(
             this, places,
             [this] { openAddNetwork(); },
             [this](const std::string& title, const std::string& msg) { showError(title, msg); });
-    m_root = root.get();
-    m_window->setContentView(std::move(root));
-    m_window->onCloseRequested = [this] { close(); };
+    m_scroll->setVerticalBarPadding(0, kInset);
+    m_list->refresh();
 
-    m_subscriptions.push_back(places.changed.connect([this] { m_root->list().rebuildFromPlaces(); }));
-    m_subscriptions.push_back(places.recentServersChanged.connect([this] { m_root->list().rebuildFromPlaces(); }));
+    m_subscriptions.push_back(places.changed.connect([this] { m_list->rebuildFromPlaces(); }));
+    m_subscriptions.push_back(places.recentServersChanged.connect([this] { m_list->rebuildFromPlaces(); }));
 }
 
-ComputerWindow::~ComputerWindow()
+ComputerView::~ComputerView()
 {
     *m_alive = false;
 }
 
-void ComputerWindow::openAddNetwork()
+void ComputerView::setHeaderHeight(double height)
 {
-    m_connectDialog = std::make_unique<ConnectServerDialog>(m_window.get(), m_places);
+    if (m_headerHeight == height)
+        return;
+    m_headerHeight = height;
+    requestLayout();
+}
+
+void ComputerView::refresh()
+{
+    if (m_list)
+        m_list->refresh();
+}
+
+void ComputerView::openAddNetwork()
+{
+    m_connectDialog = std::make_unique<ConnectServerDialog>(window(), m_places);
     m_connectDialog->onDone = [this, alive = m_alive] {
         base::EventLoop::current()->post([this, alive] {
             if (*alive)
@@ -720,10 +673,10 @@ void ComputerWindow::openAddNetwork()
     m_connectDialog->show();
 }
 
-void ComputerWindow::showError(const std::string& title, const std::string& message)
+void ComputerView::showError(const std::string& title, const std::string& message)
 {
     std::fprintf(stderr, "bayu-filemanager: %s: %s\n", title.c_str(), message.c_str());
-    m_errorDialog = std::make_unique<ui::ConfirmDialog>(m_window.get(), title, message);
+    m_errorDialog = std::make_unique<ui::ConfirmDialog>(window(), title, message);
     m_errorDialog->setConfirmText(tr("Tutup"));
     m_errorDialog->setCancelVisible(false);
     m_errorDialog->onAccepted = [this, alive = m_alive] {
@@ -741,26 +694,22 @@ void ComputerWindow::showError(const std::string& title, const std::string& mess
     m_errorDialog->show();
 }
 
-void ComputerWindow::show()
+void ComputerView::layout()
 {
-    m_window->show();
+    const ui::RectF rect = localRect();
+    const double top = m_headerHeight;
+    const ui::SizeF refreshHint = m_refresh->sizeHint();
+    const double refreshW = refreshHint.width + 16;
+    m_refresh->setGeometry({std::max(kInset, rect.width - kInset - refreshW),
+                            top + centeredStart(kSubHeaderHeight, refreshHint.height),
+                            refreshW, refreshHint.height});
+    const double listTop = top + kSubHeaderHeight;
+    m_scroll->setGeometry({0, listTop, rect.width, std::max(0.0, rect.height - listTop)});
 }
 
-void ComputerWindow::refresh()
+void ComputerView::paint(ui::Painter& painter)
 {
-    if (m_root)
-        m_root->list().refresh();
-}
-
-void ComputerWindow::close()
-{
-    if (m_closed)
-        return;
-    m_closed = true;
-    base::EventLoop::current()->post([this, alive = m_alive] {
-        if (*alive && onClosed)
-            onClosed();
-    });
+    painter.fillRect(localRect(), ui::Theme::current().secondBackground);
 }
 
 } // namespace fm

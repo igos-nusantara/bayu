@@ -44,23 +44,26 @@ public:
     void openAsAdministrator(const std::string&) override {}
 };
 
-// This PC alone: the drive cards, which a live session fills from UDisks.
+// This PC alone: the embedded view, filled from lsblk by a live session.
 static int captureComputer(ui::Application& app, const std::string& output, double width, double height, double scale)
 {
     fm::Preferences::instance().setReadOnly(true);
     fm::PlacesModel places(false, "/tmp/bayu-capture-places.conf");
-    fm::ComputerWindow window(places);
+
+    ui::Window window;
+    auto view = std::make_unique<fm::ComputerView>(places);
+    window.setContentView(std::move(view));
+    window.setScale(scale);
+    window.resize({width, height});
     window.show();
-    window.window()->setScale(scale);
-    window.window()->resize({width, height});
-    window.window()->grab();
+    window.grab();
     base::Timer settle;
     settle.setSingleShot(true);
     settle.onTimeout = [&] { app.quit(); };
     settle.start(500ms);
     app.run();
-    window.window()->grab().savePng(output);
-    std::ofstream(output + ".txt") << window.window()->layoutDump();
+    window.grab().savePng(output);
+    std::ofstream(output + ".txt") << window.layoutDump();
     return 0;
 }
 
@@ -145,6 +148,23 @@ int main(int argc, char** argv)
         return captureDesktop(app, output, width, height, scale, select, lateWorkArea);
     if (folder == "computer")
         return captureComputer(app, output, width, height, scale);
+    if (folder == "computer-window") {
+        fm::Preferences::instance().setReadOnly(true);
+        Host host;
+        fm::FolderWindow window(&host, {"/", {}, {}, {}});
+        window.window().setScale(scale);
+        window.window().resize({width, height});
+        window.show();
+        window.showComputer();
+        base::Timer settle;
+        settle.setSingleShot(true);
+        settle.onTimeout = [&] { app.quit(); };
+        settle.start(600ms);
+        app.run();
+        window.window().grab().savePng(output);
+        std::ofstream(output + ".txt") << window.window().layoutDump();
+        return 0;
+    }
     fm::Preferences::instance().setReadOnly(true);
     fm::Preferences::instance().setViewMethod(list ? fm::Preferences::List : fm::Preferences::Grid);
 

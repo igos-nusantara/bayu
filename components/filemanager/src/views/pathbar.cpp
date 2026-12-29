@@ -492,6 +492,14 @@ void PathBar::updateUrl(const std::string& url)
 void PathBar::retranslate()
 {
     m_editor->setPlaceholder(tr("Search or Enter Path"));
+    if (m_url == "computer:///")
+        showComputerCrumb();
+}
+
+void PathBar::showComputerCrumb()
+{
+    m_url = "computer:///";
+    m_crumbs->setCrumbs({{tr("Komputer"), std::string("computer:///")}});
 }
 
 void PathBar::updateVisibility()
