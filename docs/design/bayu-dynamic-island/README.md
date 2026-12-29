@@ -1,0 +1,173 @@
+# Bayu Dynamic Island
+
+A design proposal for a floating, animated pill that shows live activity —
+Bayu's take on Apple's Dynamic Island (iPhone), adapted to the desktop.
+Status: **proposal, no code yet.** Mockups and screenshots follow once the
+direction is agreed.
+
+## What it is
+
+The status bar is always there; the island is not. It appears near the top
+centre of the screen only when something is happening — an Android app
+starting, a download running, a recording in progress — shows it as a small
+pill, expands into a card on hover or click, and disappears when the activity
+ends. One place, one activity at a time, no new surfaces to learn.
+
+```
+collapsed:        ( ⚡ Android starting… )
+
+expanded:   ┌──────────────────────────────────┐
+            │ ⚡  Android starting…        ✕   │
+            │     Downloading image  62%       │
+            │     ▓▓▓▓▓▓▓▓▓░░░░░░░░░░          │
+            │     [ Open ]   [ Stop ]          │
+            └──────────────────────────────────┘
+```
+
+## Goals
+
+1. Give live activity — progress, status, quick controls — a single, calm
+   place to live, instead of scattering it across toasts, the bar and menus.
+2. Reuse what the shell already has: StatusNotifierItem extensions, the
+   glass backdrop, `ui::Animation`, the theme's light/dark detection.
+3. Be extensible: any app can push an activity over D-Bus; Lapis Manager is
+   the reference exporter (Android images, Android app launches).
+
+## Non-goals (v1)
+
+- Not a replacement for the status bar, notifications or the control centre.
+- No always-on ambient display; the island is hidden when idle.
+- No custom theming beyond an accent colour and a density.
+
+## Behaviour
+
+### States
+
+| State | Shown when | Shape |
+|---|---|---|
+| Hidden | no activity | — |
+| Collapsed | an activity is active | pill, icon + one line of text |
+| Expanded | hover or click on the pill | card: title, subtitle, progress, up to 3 actions |
+| Morphing | collapsed ↔ expanded | ~200 ms ease-out, like the panel's 180 ms float |
+
+### One activity at a time
+
+Like Apple's island, only one activity owns it. Priority: recording > agent
+control > Android app launch > download progress > informational. The rest
+wait in a queue and take over when the current one ends.
+
+### Interaction
+
+- Hover or click the pill → expand.
+- Click an action → run it (`Open`, `Stop`, …) and keep the island if the
+  activity continues.
+- Escape, a click outside, or ~6 s without the pointer over it → collapse.
+- The collapsed pill's click expands; the expanded card's ✕ ends the
+  activity (or hides it until the next update, for external activities).
+
+### Placement
+
+Top centre of the primary output, below the status bar in the Dock layout;
+in the Panel layout (bar at the bottom) it stays top centre, so the position
+is the same in both layouts. The island floats: it reserves no work area,
+like the panel's floating state (`kFloatingBottom = 16`).
+
+## Triggers (v1)
+
+| Activity | Source | Signal |
+|---|---|---|
+| Android app launch | lapis / `ApplicationLauncher` | task windows, `org.bayu.AppRuntime` |
+| Android image download | Lapis Manager / Bayu Store | D-Bus `org.bayu.Island` |
+| Screen recording | `ScreenCapture` | `setRecording` |
+| Agent control | computer control | `setAgentControl` |
+| Any app's activity | any exporter | D-Bus `org.bayu.Island` |
+
+## Data model
+
+An activity carries:
+
+- `id` — the exporter's own string; updates with the same id replace in place.
+- `kind` — `status`, `progress` or `toggle`.
+- `icon` — a standard icon name.
+- `title`, `subtitle` — translatable strings.
+- `progress` — 0–100 for `kind = progress` (clamped, like the tray card's).
+- `accent` — `#RRGGBB`, optional; falls back to the theme accent.
+- `density` — `compact` or `comfortable`, the same property the tray summary
+  card reads (`x-bayu-tray-density`).
+- `actions` — up to 3 `{ label, icon, actionId }`.
+
+### D-Bus API — `org.bayu.Island` at `/Island`
+
+Following the shell's conventions (`org.bayu.Osd` at `/Osd`,
+`org.bayu.Launcher` at `/Launcher`, `org.bayu.Dock` at `/Dock`):
+
+- `Show(activity)` — show or raise the island with this activity.
+- `Update(activity)` — update it in place (same id).
+- `Hide(id)` — remove it; the next queued activity takes over.
+- Property `Active` — the current activity; `Expanded` — whether it is open.
+
+The tray summary card's `x-bayu-*` properties (accent, density, series) are
+a possible later bridge: tray items that carry summary data could appear in
+the island without a new exporter. v1 does not depend on it.
+
+## Visual design
+
+- **Shape**: a pill, fully rounded when collapsed (`height / 2`), 12–16 px
+  radius when expanded (`kFloatingRadius = 12` is the precedent).
+- **Surface**: glass blur (`render/glass.h`), light or dark by what the
+  wallpaper shows behind it, like the status bar's contents.
+- **Ink**: auto-contrast — near-black on light fills, white on dark ones,
+  the same rule as the tray card's `contrastInk`.
+- **Sizes**: collapsed 36 px high; expanded 360 px wide (`compact`: 300),
+  matching the tray card's `SummaryMetrics`.
+- **Motion**: position and size morph ~200 ms ease-out; with reduced motion
+  the states snap instead of animating.
+
+## Implementation plan (bayu-compositor)
+
+A new component under `src/shell/island/`:
+
+| File | Role |
+|---|---|
+| `island.h/.cpp` | the `Component`: owns the view, the activity queue, the `org.bayu.Island` service |
+| `island_view.h/.cpp` | the `ShellWindow` surface: pill/card painting, morph animation, hover and click |
+| `island_activity.h` | the activity model and its D-Bus parsing (pure, unit-testable) |
+| `island_style.h` | pure geometry and colour logic, like `summary_style.h` |
+
+Integration:
+
+- `CompositorShell::addComponent(std::make_unique<shell::Island>(...))` in
+  `core/compositor_shell.cpp`, like every other shell component.
+- Placement from `Shell::outputs()` and the work area.
+- Internal triggers hook the existing signals: `StatusBarWindow::setRecording`
+  and `setAgentControl` already exist; the island subscribes to them.
+- A "Dynamic Island" toggle in Settings > Desktop (the `settings` component),
+  on by default.
+
+## Testing
+
+- Unit tests for the pure logic: activity parsing, priority, geometry, the
+  percent clamp — the pattern `summary_style.h`'s tests already use.
+- A headless view test per activity kind against a fake exporter, like the
+  tray card's view test.
+- Pixel tests under `tests/shell/`.
+- Manual verification on a running IGOS 2026.1 session (`STAGE=out/stage
+  JOBS=4 ./build.sh`, install, screenshot) before the PR, as with the tray
+  summary card.
+
+## Rollout
+
+- On by default; the Settings > Desktop toggle turns it off.
+- Translated into the shell's twelve languages via the component's
+  `update-translations` target.
+- No new runtime dependencies: D-Bus and the existing toolkit.
+
+## Open questions
+
+1. **Panel layout position**: top centre in both layouts (proposed, for
+   consistency) or above the panel?
+2. **Overlap**: should the island hide while the launcher or control centre
+   is open, or float above them (proposed)?
+3. **Multi-output**: primary output only in v1 (proposed).
+4. **Naming**: "Island" in code, "Dynamic Island" in docs and marketing
+   (proposed).
