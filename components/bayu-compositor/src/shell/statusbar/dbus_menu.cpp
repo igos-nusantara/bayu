@@ -212,6 +212,10 @@ void DBusMenu::applyProperties(DBusMenuItem &item, const dbus::VariantMap &prope
             item.summaryValue = cappedLabel(value.value<std::string>());
         } else if (key == "x-bayu-summary-tone") {
             item.summaryTone = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-tray-accent") {
+            item.trayAccent = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-tray-density") {
+            item.trayDensity = cappedLabel(value.value<std::string>());
         } else if (key == "enabled") {
             item.enabled = value.value<bool>(true);
         } else if (key == "visible") {
@@ -244,6 +248,10 @@ void DBusMenu::resetProperty(DBusMenuItem &item, const std::string &key)
         item.summaryValue.clear();
     else if (key == "x-bayu-summary-tone")
         item.summaryTone.clear();
+    else if (key == "x-bayu-tray-accent")
+        item.trayAccent.clear();
+    else if (key == "x-bayu-tray-density")
+        item.trayDensity.clear();
     else if (key == "enabled")
         item.enabled = true;
     else if (key == "visible")

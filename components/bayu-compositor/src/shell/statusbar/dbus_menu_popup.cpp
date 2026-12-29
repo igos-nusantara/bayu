@@ -26,6 +26,54 @@ constexpr double summaryWidth = 360;
 constexpr double summaryRadius = 16;
 constexpr double summaryGap = 10;
 
+// Linear blend of two packed 0xRRGGBB colors; t is the weight of "to".
+inline uint32_t mixRgb(uint32_t from, uint32_t to, float t)
+{
+    auto channel = [](uint32_t a, uint32_t b, float weight) {
+        return static_cast<uint32_t>(static_cast<int>(a)
+            + (static_cast<int>(b) - static_cast<int>(a)) * weight);
+    };
+    return (channel((from >> 16) & 0xFFu, (to >> 16) & 0xFFu, t) << 16)
+        | (channel((from >> 8) & 0xFFu, (to >> 8) & 0xFFu, t) << 8)
+        | channel(from & 0xFFu, to & 0xFFu, t);
+}
+
+// Parses a "#RRGGBB" (or bare "RRGGBB") tray accent from the exporter;
+// empty or malformed values yield nullopt so the theme palette applies.
+inline std::optional<uint32_t> parseAccent(const std::string &accent)
+{
+    std::string hex = accent;
+    if (!hex.empty() && hex[0] == '#')
+        hex.erase(hex.begin());
+    if (hex.size() != 6)
+        return std::nullopt;
+    for (const char c : hex)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            return std::nullopt;
+    return static_cast<uint32_t>(std::stoul(hex, nullptr, 16));
+}
+
+// Geometry variants of the summary card, chosen by the root item's
+// "x-bayu-tray-density" property. An absent or unknown value keeps the
+// classic geometry above, so ordinary menus never change.
+struct SummaryMetrics
+{
+    double width = summaryWidth;
+    double gap = summaryGap;
+    double metricWidth = 103;
+};
+
+inline SummaryMetrics summaryMetricsFor(const std::string &density)
+{
+    SummaryMetrics metrics;
+    if (density == "compact") {
+        metrics.width = 300;
+        metrics.gap = 8;
+        metrics.metricWidth = 88;
+    }
+    return metrics;
+}
+
 class SummarySurface final : public ui::Column
 {
 protected:
@@ -46,13 +94,23 @@ protected:
 
 class MetricStrip final : public ui::Row
 {
+public:
+    explicit MetricStrip(std::optional<uint32_t> accent = std::nullopt)
+        : m_accent(accent) {}
+
 protected:
     void paint(ui::Painter &painter) override
     {
         const bool dark = ui::Theme::current().darkMode;
+        uint32_t surface = dark ? 0x35363A : 0xFCFCFE;
+        if (m_accent)
+            surface = mixRgb(surface, *m_accent, 0.07f);
         painter.fillRoundedRect(localRect(), 14,
-            ui::Color::rgb(dark ? 0x35363A : 0xFCFCFE), ui::Corners::Continuous);
+            ui::Color::rgb(surface), ui::Corners::Continuous);
     }
+
+private:
+    std::optional<uint32_t> m_accent;
 };
 
 class StatusPlate final : public ui::Row
@@ -107,6 +165,14 @@ class PrimaryAction final : public ui::Button
 public:
     using ui::Button::Button;
 
+    // Optional accent override: only the fill derives from the exporter's
+    // accent; hover/press tints and the theme text colors stay consistent.
+    void setAccent(std::optional<uint32_t> accent)
+    {
+        m_accent = accent;
+        requestPaint();
+    }
+
 protected:
     void paint(ui::Painter &painter) override
     {
@@ -116,8 +182,13 @@ protected:
         }
         const auto &theme = ui::Theme::current();
         const bool dark = theme.darkMode;
-        const uint32_t fill = m_pressed ? (dark ? 0x264465 : 0xAEC8F3)
+        uint32_t fill = m_pressed ? (dark ? 0x264465 : 0xAEC8F3)
             : m_hovered ? (dark ? 0x3A618C : 0xBAD2F8) : (dark ? 0x305378 : 0xCBDFFB);
+        if (m_accent) {
+            const uint32_t accent = *m_accent;
+            fill = m_pressed ? mixRgb(accent, 0x1A1A1Au, 0.22f)
+                : m_hovered ? mixRgb(accent, 0xFFFFFFu, 0.16f) : accent;
+        }
         painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::themeCorners()},
             ui::Color::rgb(fill), 1 / painter.scale(),
             hasVisibleFocus() ? theme.highlight : ui::Color{0, 0, 0, 0});
@@ -164,13 +235,22 @@ protected:
 private:
     bool m_hovered = false;
     bool m_pressed = false;
+    std::optional<uint32_t> m_accent;
 };
 
-ui::Label *addMetric(MetricStrip &strip, const DBusMenuItem &item)
+ui::Label *addMetric(MetricStrip &strip, const DBusMenuItem &item, double metricWidth = 103)
 {
     auto *column = strip.addChild<ui::Column>();
-    column->setLayoutHints({.preferredWidth = 103, .margins = {}});
+    column->setLayoutHints({.preferredWidth = metricWidth, .margins = {}});
     column->setSpacing(4);
+    if (!item.iconName.empty()) {
+        // The standard DBusMenu icon, shown above the caption for a modern
+        // card; exporters without one simply get the text-only cell.
+        auto *iconRow = column->addChild<ui::Row>();
+        iconRow->setSpacing(6);
+        iconRow->addChild<ui::ThemeIcon>(item.iconName, 16);
+        iconRow->addStretch();
+    }
     auto *caption = column->addChild<ui::Label>(item.summaryTitle);
     caption->setFontSize(12);
     caption->setElide(ui::Label::Elide::Right);
@@ -238,18 +318,21 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
         return false;
 
     close();
+    const auto &root = dbus->root();
+    const auto geom = summaryMetricsFor(root.trayDensity);
+    const auto accent = parseAccent(root.trayAccent);
     ui::PopupPlacement placement;
     placement.anchorRect = anchor;
     placement.offset = {0, 6};
     m_summaryWindow = ui::Window::createPopup(parent, placement, true);
     m_summaryWindow->setBackgroundColor(ui::ColorRecipe(ui::Color::fromArgb(0)));
     m_summaryWindow->setTranslucentSubpixelText(false);
-    m_summaryWindow->resize({summaryWidth, 180});
+    m_summaryWindow->resize({geom.width, 180});
     m_summaryWindow->setFitsContentHeight(true);
 
     auto card = std::make_unique<SummarySurface>();
     card->setMargins(ui::Margins::all(12));
-    card->setSpacing(summaryGap);
+    card->setSpacing(geom.gap);
     auto *heading = card->addChild<ui::Row>();
     heading->setLayoutHints({.fillWidth = true, .margins = {}});
     heading->setMargins({4, 4, 4, 0});
@@ -262,13 +345,13 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
     auto *badge = heading->addChild<StatusPlate>(*status);
     badge->setLayoutHints({.preferredWidth = 148, .margins = {}});
 
-    auto *strip = card->addChild<MetricStrip>();
+    auto *strip = card->addChild<MetricStrip>(accent);
     strip->setLayoutHints({.fillWidth = true, .margins = {}});
     strip->setMargins({14, 11, 8, 11});
     strip->setSpacing(3);
     std::vector<std::pair<int32_t, ui::Label *>> readings;
     for (const auto *metric : metrics)
-        readings.emplace_back(metric->id, addMetric(*strip, *metric));
+        readings.emplace_back(metric->id, addMetric(*strip, *metric, geom.metricWidth));
 
     auto *footer = card->addChild<ui::Row>();
     footer->setLayoutHints({.fillWidth = true, .margins = {}});
@@ -283,6 +366,7 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
         });
     };
     auto *open = footer->addChild<PrimaryAction>(plainLabel(primary->label));
+    open->setAccent(accent);
     open->setEnabled(primary->enabled);
     open->onClicked = [finish, id = primary->id] { finish(id); };
     footer->addStretch();

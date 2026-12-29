@@ -40,6 +40,10 @@ struct DBusMenuItem {
     std::string summaryTitle;
     std::string summaryValue;
     std::string summaryTone;
+    // Optional card styling, read from the menu's root item. Ordinary menus
+    // ignore these fields too: absent values keep the default look.
+    std::string trayAccent;
+    std::string trayDensity;
     bool enabled = true;
     bool visible = true;
     std::string iconName;
