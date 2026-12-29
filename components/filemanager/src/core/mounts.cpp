@@ -130,7 +130,8 @@ std::string MountsClient::normalizedAddress(const std::string& address)
     files::Url url(text);
     if (url.scheme() == "ssh")
         url.setScheme("sftp");
-    if (!url.isValid() || url.host().empty() || (url.scheme() != "smb" && url.scheme() != "sftp"))
+    if (!url.isValid() || url.host().empty()
+        || (url.scheme() != "smb" && url.scheme() != "sftp" && url.scheme() != "ftp" && url.scheme() != "nfs"))
         return {};
     return url.strippedTrailingSlash().toString();
 }

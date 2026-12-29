@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "dialogs/serverdialogs.h"
+#include "core/discovery.h"
 #include "model/places.h"
 #include "views/style.h"
 
@@ -63,13 +64,14 @@ protected:
         m_icon->setColor(theme.text);
         m_icon->setGeometry({8, centeredStart(height, 16), 16, 16});
         m_removeRect = {geometry().width - 4 - 24, centeredStart(height, 24), 24, 24};
-        m_remove->setVisible(isHovered());
+        m_remove->setVisible(m_removed && isHovered());
         m_remove->setColor(theme.text);
         m_remove->setOpacity(m_removeHovered ? 0.85 : 0.45);
         m_remove->setGeometry({m_removeRect.x + centeredStart(24, 14), m_removeRect.y + centeredStart(24, 14), 14, 14});
         const ui::SizeF hint = m_label->sizeHint();
+        const double rightEdge = m_removed ? m_removeRect.x - 4 : geometry().width - 8;
         m_label->setGeometry({8 + 16 + 8, centeredStart(height, hint.height),
-                              std::max(0.0, m_removeRect.x - 4 - 32), hint.height});
+                              std::max(0.0, rightEdge - 32), hint.height});
     }
 
     void paint(ui::Painter& painter) override
@@ -97,7 +99,7 @@ protected:
 
     void pointerPress(const ui::PointerEvent& event) override
     {
-        if (isHovered() && m_removeRect.contains(event.position)) {
+        if (m_removed && isHovered() && m_removeRect.contains(event.position)) {
             m_removed(m_address);
             return;
         }
@@ -126,13 +128,24 @@ public:
         // The dialog pads the sides and the bottom; the top takes 16 more.
         setPadding({0, 16, 0, 0});
         field = addChild<ui::TextField>();
-        // TRANSLATORS: example addresses; keep the two addresses as they are.
-        field->setPlaceholder(tr("smb://server/share or sftp://user@server"));
+        // TRANSLATORS: example addresses; keep the addresses as they are.
+        field->setPlaceholder(tr("smb://server/share, sftp://user@server or ftp://host"));
         field->setSelectByMouse(true);
         field->setInputPurpose(ui::TextPurpose::Url);
         field->setLayoutHints({.fillWidth = true});
         field->onAccepted = [this] { connectTo(field->text()); };
         field->onTextChanged = [this] { updateRows(); };
+
+        networkTitle = addChild<ui::Label>(tr("On This Network"));
+        networkTitle->setFontSize(12);
+        networkTitle->setColor(ui::ColorId::DisabledText);
+        ui::LayoutHints netTitleHints;
+        netTitleHints.margins.top = 4;
+        networkTitle->setLayoutHints(netTitleHints);
+        networkTitle->setVisible(false);
+        networkList = addChild<ui::Column>();
+        networkList->setLayoutHints({.fillWidth = true});
+        networkList->setVisible(false);
 
         recentTitle = addChild<ui::Label>(tr("Recent Servers"));
         recentTitle->setFontSize(12);
@@ -153,6 +166,36 @@ public:
         connect = actions->addChild<ui::DialogButton>(tr("Connect"), true);
         connect->onClicked = [this] { connectTo(field->text()); };
         rebuild();
+        discover();
+    }
+
+    ~Content() override { *m_alive = false; }
+
+    void discover()
+    {
+        discovery::discoverAsync([this, alive = m_alive](std::vector<discovery::Service> found) {
+            if (!*alive)
+                return;
+            auto gone = std::make_shared<std::vector<std::unique_ptr<View>>>();
+            while (!networkList->children().empty())
+                gone->push_back(networkList->takeChild(networkList->children().front().get()));
+            base::EventLoop::current()->post([gone] {});
+            for (const discovery::Service& service : found) {
+                const std::string label = service.name + "  (" + service.address + ")";
+                networkList->addChild<RecentServer>(
+                        label,
+                        [this, address = service.address](const std::string&, int clicks) {
+                            if (clicks == 2)
+                                connectTo(address);
+                            else
+                                field->setText(address);
+                        },
+                        nullptr);
+            }
+            networkTitle->setVisible(!found.empty());
+            networkList->setVisible(!found.empty());
+            requestLayout();
+        });
     }
 
     void rebuild()
@@ -202,12 +245,15 @@ public:
     }
 
     ui::TextField* field;
+    ui::Label* networkTitle;
+    ui::Column* networkList;
     ui::Label* recentTitle;
     ui::Column* recent;
     ui::DialogButton* connect;
 
 private:
     ConnectServerDialog* m_dialog;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 ConnectServerDialog::ConnectServerDialog(ui::Window* parent, PlacesModel& places)

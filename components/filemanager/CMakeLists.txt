@@ -27,6 +27,7 @@ pkg_check_modules(LibMtp REQUIRED IMPORTED_TARGET libmtp)
 pkg_check_modules(LibUdev REQUIRED IMPORTED_TARGET libudev)
 
 add_library(mountd-core STATIC
+    mountd/ftpbackend.cpp
     mountd/fusemount.cpp
     mountd/keyring.cpp
     mountd/localbackend.cpp
@@ -99,6 +100,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.bayu.FileOperations.service
 add_library(fm-core STATIC
     src/core/config.cpp
     src/core/dates.cpp
+    src/core/discovery.cpp
     src/core/fileitem.cpp
     src/core/launcher.cpp
     src/core/lister.cpp
