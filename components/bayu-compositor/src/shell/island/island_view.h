@@ -22,33 +22,34 @@ class Label;
 
 namespace bayu::shell {
 
-// Steps the island's three springs — width, height, radius — on the
-// window's frames, the way ui::Animation steps an eased one: it ticks only
-// while a spring moves and stops ticking at rest, so an idle island costs
-// nothing. The springs are the scroller's model (semi-implicit Euler,
-// frame-rate independent); the tuning is the island's (island_spring.h).
+// Steps the island's expansion on the window's frames, the way
+// ui::Animation steps an eased one: it ticks only while the spring moves
+// and stops ticking at rest, so an idle island costs nothing. One spring
+// for the whole morph keeps the shape cohesive — the view interpolates
+// width, height and radius from this single progress. The spring is the
+// scroller's model (semi-implicit Euler, frame-rate independent); the
+// tuning is the island's (island_spring.h).
 class IslandMorph : public ui::FrameClient
 {
 public:
     explicit IslandMorph(ui::Window *window);
 
-    // Springs to the geometry, from wherever the springs are.
-    void morphTo(const IslandGeometry &target);
-    // Jumps to the geometry with no animation.
-    void snap(const IslandGeometry &geometry);
-    IslandGeometry current() const;
+    // Springs the expansion progress toward 0 (collapsed pill) or 1
+    // (expanded card), from wherever the spring is.
+    void morphTo(double progress);
+    // Jumps to the progress with no animation.
+    void snap(double progress);
+    double progress() const { return m_progress.position(); }
 
-    // The geometry each tick, and once when the last spring rests.
-    std::function<void(const IslandGeometry &)> onUpdate;
+    // The progress each tick, and once when the spring rests.
+    std::function<void(double)> onUpdate;
     std::function<void()> onSettled;
 
 protected:
     void tick(uint64_t frameTimeNs) override;
 
 private:
-    IslandSpring m_width;
-    IslandSpring m_height;
-    IslandSpring m_radius;
+    IslandSpring m_progress;
     uint64_t m_lastNs = 0;
 };
 
@@ -100,6 +101,9 @@ public:
     bool expanded() const { return m_expanded; }
     // The geometry drawn now, during a morph.
     const IslandGeometry &drawnGeometry() const { return m_drawn; }
+    // Entrance/exit: presence 0 (hidden, small) to 1 (shown, full) — the
+    // island fades and scales in on show and out on hide.
+    void setPresence(double presence);
 
     // The island's decisions, out of the view.
     std::function<void(const IslandGeometry &)> onGeometryChanged;
@@ -116,13 +120,16 @@ protected:
 
 private:
     void rebuildContent();
-    void updateContentVisibility();
-    IslandGeometry targetGeometry() const;
+    void computeGeometry();
     void updateGeometry(bool animate);
 
     IslandActivity m_activity;
     bool m_expanded = false;
     IslandGeometry m_drawn;
+    // The morph's two ends, and where the morph is now (0 collapsed, 1 expanded).
+    IslandGeometry m_collapsedGeometry;
+    IslandGeometry m_expandedGeometry;
+    double m_morphProgress = 0;
     std::unique_ptr<IslandMorph> m_morph;
 
     // The content's views and what paint() needs from layout().
@@ -131,6 +138,10 @@ private:
     ui::Label *m_progress = nullptr;
     IslandActionView *m_close = nullptr;
     std::vector<IslandActionView *> m_actions;
+    // Measurements cached in rebuildContent, so layout() during a morph
+    // costs no text measuring.
+    ui::SizeF m_titleSize;
+    std::vector<double> m_actionWidths;
     ui::RectF m_iconRect;
     ui::RectF m_progressRect;
 };

@@ -17,10 +17,11 @@ namespace bayu::shell {
 class IslandSpring
 {
 public:
-    // The island's tuning: gently underdamped, one soft overshoot and
-    // settle (ζ ≈ 0.9 at ~14 Hz), like Apple's island without the bounce.
-    static constexpr double kFrequencyHz = 14.0;
-    static constexpr double kDamping = 0.9;
+    // The island's tuning: a gentle spring, ~0.3 s to settle with a soft
+    // overshoot (ζ ≈ 0.75 at ~3 Hz), the calm Apple-island feel rather than
+    // a snappy pop.
+    static constexpr double kFrequencyHz = 3.0;
+    static constexpr double kDamping = 0.75;
     // At rest within these of the target: snapped there, no more ticking.
     static constexpr double kSettleDistance = 0.5;
     static constexpr double kSettleVelocity = 2.0;

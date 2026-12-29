@@ -29,6 +29,23 @@ constexpr double kTitleCloseGap = 8;
 // The subtitle line's height and the percent label's width.
 constexpr double kSubtitleHeight = 16;
 constexpr double kPercentWidth = 44;
+// The entrance/exit scale: 0.85 at presence 0, 1 at presence 1.
+constexpr double kPresenceScaleMin = 0.85;
+
+ui::RectF lerpRect(const ui::RectF &a, const ui::RectF &b, double t)
+{
+    return ui::RectF{a.x + (b.x - a.x) * t,
+                     a.y + (b.y - a.y) * t,
+                     a.width + (b.width - a.width) * t,
+                     a.height + (b.height - a.height) * t};
+}
+
+IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, double t)
+{
+    return IslandGeometry{a.width + (b.width - a.width) * t,
+                          a.height + (b.height - a.height) * t,
+                          a.radius + (b.radius - a.radius) * t};
+}
 
 } // namespace
 
@@ -39,31 +56,22 @@ IslandMorph::IslandMorph(ui::Window *window)
 {
 }
 
-void IslandMorph::morphTo(const IslandGeometry &target)
+void IslandMorph::morphTo(double progress)
 {
-    m_width.setTarget(target.width);
-    m_height.setTarget(target.height);
-    m_radius.setTarget(target.radius);
+    m_progress.setTarget(progress);
     if (!isTicking()) {
-        // Re-anchored on the next tick, keeping the springs' places.
+        // Re-anchored on the next tick, keeping the spring's place.
         m_lastNs = 0;
         startTicking();
     }
 }
 
-void IslandMorph::snap(const IslandGeometry &geometry)
+void IslandMorph::snap(double progress)
 {
-    m_width.snap(geometry.width);
-    m_height.snap(geometry.height);
-    m_radius.snap(geometry.radius);
+    m_progress.snap(progress);
     stopTicking();
     if (onUpdate)
-        onUpdate(current());
-}
-
-IslandGeometry IslandMorph::current() const
-{
-    return IslandGeometry{m_width.position(), m_height.position(), m_radius.position()};
+        onUpdate(progress);
 }
 
 void IslandMorph::tick(uint64_t frameTimeNs)
@@ -74,12 +82,10 @@ void IslandMorph::tick(uint64_t frameTimeNs)
     }
     const double dt = double(frameTimeNs - m_lastNs) / 1e9;
     m_lastNs = frameTimeNs;
-    m_width.step(dt);
-    m_height.step(dt);
-    m_radius.step(dt);
+    m_progress.step(dt);
     if (onUpdate)
-        onUpdate(current());
-    if (m_width.atRest() && m_height.atRest() && m_radius.atRest()) {
+        onUpdate(m_progress.position());
+    if (m_progress.atRest()) {
         stopTicking();
         if (onSettled)
             onSettled();
@@ -96,6 +102,9 @@ IslandActionView::IslandActionView(std::string label)
     m_label->setTextAlignment(ui::Label::TextAlignment::Center);
     m_label->setVerticallyCentered(true);
     m_label->setElide(ui::Label::Elide::Right);
+    // The pill crossfades with the morph's opacity; a disabled fade would
+    // fight it.
+    m_label->setFadesWhenDisabled(false);
 }
 
 void IslandActionView::setLabel(std::string label)
@@ -148,6 +157,9 @@ void IslandActionView::pointerRelease(const ui::PointerEvent &)
 IslandView::IslandView()
 {
     setTracksHover(true);
+    // Content clips to the morphing card, so the expanded-only rows are
+    // revealed as the island grows instead of overflowing it.
+    setClipsChildren(true);
     m_title = addChild<ui::Label>();
     m_title->setWeight(600);
     m_title->setElide(ui::Label::Elide::Right);
@@ -175,7 +187,6 @@ void IslandView::setActivity(const IslandActivity &activity, bool animate)
 {
     m_activity = activity;
     rebuildContent();
-    updateContentVisibility();
     updateGeometry(animate);
 }
 
@@ -184,8 +195,16 @@ void IslandView::setExpanded(bool expanded, bool animate)
     if (expanded == m_expanded)
         return;
     m_expanded = expanded;
-    updateContentVisibility();
     updateGeometry(animate);
+}
+
+void IslandView::setPresence(double presence)
+{
+    presence = std::clamp(presence, 0.0, 1.0);
+    setOpacity(presence);
+    ui::Transform transform;
+    transform.scale = kPresenceScaleMin + (1.0 - kPresenceScaleMin) * presence;
+    setTransform(transform);
 }
 
 void IslandView::rebuildContent()
@@ -204,6 +223,7 @@ void IslandView::rebuildContent()
     const bool dark = ui::Theme::current().darkMode;
     const uint32_t fill = dark ? 0xF2F2F2u : 0x1A1A1Au;
     m_close->setFill(fill);
+    m_actionWidths.clear();
     for (size_t i = 0; i < m_actions.size(); ++i) {
         if (i < m_activity.actions.size()) {
             const IslandActivity::Action &action = m_activity.actions[i];
@@ -213,45 +233,46 @@ void IslandView::rebuildContent()
                 if (onActionTaken)
                     onActionTaken(id);
             };
+            m_actionWidths.push_back(m_actions[i]->preferredSize().width);
         } else {
             m_actions[i]->onTaken = nullptr;
+            m_actionWidths.push_back(0);
         }
     }
+    // Cache the measurements layout() needs every morph tick, so a morph
+    // costs no text measuring.
+    m_titleSize = m_title->preferredSize();
     requestPaint();
 }
 
-void IslandView::updateContentVisibility()
+void IslandView::computeGeometry()
 {
-    const bool expanded = m_expanded;
-    m_subtitle->setVisible(expanded && !m_activity.subtitle.empty());
-    m_progress->setVisible(expanded && m_activity.kind == IslandActivity::Kind::Progress);
-    m_close->setVisible(expanded);
-    for (size_t i = 0; i < m_actions.size(); ++i)
-        m_actions[i]->setVisible(expanded && i < m_activity.actions.size());
-}
-
-IslandGeometry IslandView::targetGeometry() const
-{
-    const double titleWidth = m_title->preferredSize().width;
-    return islandGeometryFor(m_activity, m_expanded, titleWidth);
+    const double titleWidth = m_titleSize.width;
+    m_collapsedGeometry = islandGeometryFor(m_activity, false, titleWidth);
+    m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth);
 }
 
 void IslandView::updateGeometry(bool animate)
 {
-    const IslandGeometry geometry = targetGeometry();
+    computeGeometry();
+    const double target = m_expanded ? 1.0 : 0.0;
     if (!animate || !window()) {
-        m_drawn = geometry;
+        m_morphProgress = target;
+        m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
         if (onGeometryChanged)
-            onGeometryChanged(geometry);
+            onGeometryChanged(m_drawn);
+        requestLayout();
         requestPaint();
         return;
     }
     if (!m_morph) {
         m_morph = std::make_unique<IslandMorph>(window());
-        m_morph->onUpdate = [this](const IslandGeometry &geometry) {
-            m_drawn = geometry;
+        m_morph->onUpdate = [this](double progress) {
+            m_morphProgress = progress;
+            m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, progress);
             if (onGeometryChanged)
-                onGeometryChanged(geometry);
+                onGeometryChanged(m_drawn);
+            requestLayout();
             requestPaint();
         };
         m_morph->onSettled = [this] {
@@ -259,68 +280,90 @@ void IslandView::updateGeometry(bool animate)
             requestPaint();
         };
     }
-    m_morph->morphTo(geometry);
+    m_morph->morphTo(target);
 }
 
 void IslandView::layout()
 {
     const ui::RectF rect = localRect();
+    const double p = m_morphProgress;
     const double pad = IslandMetrics::kPadding;
-    const ui::SizeF titleSize = m_title->preferredSize();
-    const double titleWidth = titleSize.width;
-    const double titleHeight = titleSize.height;
+    const double titleWidth = m_titleSize.width;
+    const double titleHeight = m_titleSize.height;
 
-    if (!m_expanded) {
-        // The pill: the icon and the title, centred as one.
-        const double iconSize = IslandMetrics::kCollapsedIconSize;
-        const double contentWidth = iconSize + kCollapsedGap + titleWidth;
-        const double startX = std::max(pad, (rect.width - contentWidth) / 2.0);
-        m_iconRect = ui::RectF{startX, (rect.height - iconSize) / 2.0, iconSize, iconSize};
-        m_title->setGeometry({startX + iconSize + kCollapsedGap,
-                              (rect.height - titleHeight) / 2.0,
-                              titleWidth,
-                              titleHeight});
-        m_progressRect = {};
-        return;
-    }
+    // The collapsed arrangement: icon and title, centred as one in the pill.
+    const double cIcon = IslandMetrics::kCollapsedIconSize;
+    const double cContentWidth = cIcon + kCollapsedGap + titleWidth;
+    const double cStartX = std::max(pad, (rect.width - cContentWidth) / 2.0);
+    const ui::RectF cIconRect{cStartX, (rect.height - cIcon) / 2.0, cIcon, cIcon};
+    const ui::RectF cTitleRect{cStartX + cIcon + kCollapsedGap,
+                               (rect.height - titleHeight) / 2.0,
+                               titleWidth,
+                               titleHeight};
 
-    // The card: the title row, the subtitle, the progress and the actions.
-    const double iconSize = IslandMetrics::kExpandedIconSize;
-    const double rowHeight = std::max({iconSize, titleHeight, kCloseSize});
+    // The expanded arrangement: title row, subtitle, progress, actions.
+    const double eIcon = IslandMetrics::kExpandedIconSize;
+    const double rowHeight = std::max({eIcon, titleHeight, kCloseSize});
     double y = pad;
-    m_iconRect = ui::RectF{pad, y + (rowHeight - iconSize) / 2.0, iconSize, iconSize};
-    m_close->setGeometry({rect.width - pad - kCloseSize,
-                          y + (rowHeight - kCloseSize) / 2.0,
-                          kCloseSize,
-                          kCloseSize});
-    m_title->setGeometry({pad + iconSize + kIconGap,
-                          y + (rowHeight - titleHeight) / 2.0,
-                          rect.width - 2 * pad - iconSize - kIconGap - kCloseSize - kTitleCloseGap,
-                          titleHeight});
+    const ui::RectF eIconRect{pad, y + (rowHeight - eIcon) / 2.0, eIcon, eIcon};
+    const ui::RectF eTitleRect{pad + eIcon + kIconGap,
+                               y + (rowHeight - titleHeight) / 2.0,
+                               rect.width - 2 * pad - eIcon - kIconGap - kCloseSize - kTitleCloseGap,
+                               titleHeight};
+    const ui::RectF eCloseRect{rect.width - pad - kCloseSize,
+                                y + (rowHeight - kCloseSize) / 2.0,
+                                kCloseSize,
+                                kCloseSize};
     y += rowHeight + IslandMetrics::kRowSpacing;
 
-    if (m_subtitle->isVisible()) {
-        m_subtitle->setGeometry({pad, y, rect.width - 2 * pad, kSubtitleHeight});
-        y += kSubtitleHeight + IslandMetrics::kRowSpacing;
-    }
-    if (m_progress->isVisible()) {
-        const double trackWidth = rect.width - 2 * pad - kPercentWidth - kActionGap;
-        m_progressRect = ui::RectF{pad,
-                                   y + (kSubtitleHeight - IslandMetrics::kProgressHeight) / 2.0,
-                                   trackWidth,
-                                   IslandMetrics::kProgressHeight};
-        m_progress->setGeometry({rect.width - pad - kPercentWidth, y, kPercentWidth, kSubtitleHeight});
-        y += kSubtitleHeight + IslandMetrics::kRowSpacing;
-    }
-    if (!m_actions.empty() && m_actions.front()->isVisible()) {
-        double x = pad;
-        for (IslandActionView *action : m_actions) {
-            if (!action->isVisible())
-                continue;
-            const double actionWidth = action->preferredSize().width;
-            action->setGeometry({x, y, actionWidth, IslandMetrics::kActionHeight});
-            x += actionWidth + kActionGap;
+    const ui::RectF eSubtitleRect{pad, y, rect.width - 2 * pad, kSubtitleHeight};
+    y += kSubtitleHeight + IslandMetrics::kRowSpacing;
+
+    const double trackWidth = rect.width - 2 * pad - kPercentWidth - kActionGap;
+    const ui::RectF eProgressRect{pad,
+                                  y + (kSubtitleHeight - IslandMetrics::kProgressHeight) / 2.0,
+                                  trackWidth,
+                                  IslandMetrics::kProgressHeight};
+    const ui::RectF ePercentRect{rect.width - pad - kPercentWidth, y, kPercentWidth, kSubtitleHeight};
+    y += kSubtitleHeight + IslandMetrics::kRowSpacing;
+
+    std::vector<ui::RectF> eActionRects;
+    double x = pad;
+    for (size_t i = 0; i < m_actions.size(); ++i) {
+        if (m_actionWidths[i] > 0) {
+            eActionRects.push_back(ui::RectF{x, y, m_actionWidths[i], IslandMetrics::kActionHeight});
+            x += m_actionWidths[i] + kActionGap;
         }
+    }
+
+    // The icon and the title glide between the two arrangements.
+    m_iconRect = lerpRect(cIconRect, eIconRect, p);
+    m_title->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
+
+    // The expanded-only content crossfades in with the morph.
+    const bool hasSubtitle = !m_activity.subtitle.empty();
+    m_subtitle->setVisible(hasSubtitle);
+    m_subtitle->setOpacity(hasSubtitle ? p : 0);
+    m_subtitle->setGeometry(eSubtitleRect);
+
+    const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
+    m_progress->setVisible(hasProgress);
+    m_progress->setOpacity(hasProgress ? p : 0);
+    m_progress->setGeometry(ePercentRect);
+    m_progressRect = hasProgress ? eProgressRect : ui::RectF{};
+
+    m_close->setVisible(true);
+    m_close->setOpacity(p);
+    m_close->setEnabled(p > 0.5);
+    m_close->setGeometry(eCloseRect);
+
+    for (size_t i = 0; i < m_actions.size(); ++i) {
+        const bool has = i < eActionRects.size();
+        m_actions[i]->setVisible(has);
+        m_actions[i]->setOpacity(has ? p : 0);
+        m_actions[i]->setEnabled(has && p > 0.5);
+        if (has)
+            m_actions[i]->setGeometry(eActionRects[i]);
     }
 }
 
@@ -332,8 +375,11 @@ void IslandView::paint(ui::Painter &painter)
     if (m_iconRect.width > 0)
         painter.fillEllipse(m_iconRect, icon);
 
-    // The progress track and its fill, when the card is open on a progress.
-    if (m_expanded && m_activity.kind == IslandActivity::Kind::Progress && m_progressRect.width > 0) {
+    // The progress track and its fill, when the card is open on a progress;
+    // they fade in with the morph.
+    if (m_activity.kind == IslandActivity::Kind::Progress && m_progressRect.width > 0 && m_morphProgress > 0.05) {
+        painter.save();
+        painter.multiplyOpacity(m_morphProgress);
         const ui::RoundedShape pill{IslandMetrics::kProgressHeight / 2, 0, ui::Corners::Circular};
         const ui::Color track = dark ? ui::Color::rgb(0xFFFFFF).withAlpha(0.25)
                                      : ui::Color::rgb(0x000000).withAlpha(0.12);
@@ -344,6 +390,7 @@ void IslandView::paint(ui::Painter &painter)
                                  m_progressRect.width * fill,
                                  m_progressRect.height};
         painter.drawRoundedRect(fillRect, pill, icon);
+        painter.restore();
     }
 }
 

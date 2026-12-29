@@ -19,6 +19,10 @@ namespace bayu::base::dbus {
 class Object;
 }
 
+namespace bayu::ui {
+class Animation;
+}
+
 namespace bayu::shell {
 
 class IslandView;
@@ -64,6 +68,9 @@ private:
     void applyGlass();
     void actionTaken(const std::string &id);
     void emitPropertiesChanged();
+    // Springs the island's presence (the view's opacity and scale) from
+    // `from` to `to`; an exit hides the window when it rests at 0.
+    void playPresence(double from, double to);
 
     Shell *m_shell;
     std::unique_ptr<ShellWindow> m_window;
@@ -75,6 +82,10 @@ private:
     // The geometry drawn now, as the view reports it.
     IslandGeometry m_geometry;
     base::Timer m_collapseTimer;
+    // The entrance/exit animation and its current ends.
+    std::unique_ptr<ui::Animation> m_presence;
+    double m_presenceFrom = 1;
+    double m_presenceTo = 1;
     std::unique_ptr<base::dbus::Object> m_service;
     std::vector<base::Subscription> m_subscriptions;
 };

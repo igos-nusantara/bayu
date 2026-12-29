@@ -124,17 +124,20 @@ the island without a new exporter. v1 does not depend on it.
 
 ## Animation and motion
 
-**Spring physics, not keyframes.** The morph between collapsed and expanded
-is driven by a small damped spring — the same model `ui::Scroller` already
-uses for its coast (`springFrequency = 18` Hz, semi-implicit Euler):
+**Spring physics, not keyframes.** One damped spring drives the whole morph
+between collapsed and expanded — the same model `ui::Scroller` already uses
+for its coast (semi-implicit Euler):
 
 ```
 x'' = -ω² (x - target) - 2ζω x'
 ```
 
-- ω from a frequency of ~14 Hz, damping ζ ≈ 0.9: gently underdamped, one
-  soft overshoot and settle — the alive feel of Apple's island without the
-  bounce.
+- The spring's value is the expansion progress, 0 (collapsed pill) to 1
+  (expanded card). Width, height and radius are interpolated from that one
+  progress, so the whole shape morphs as a single cohesive object — the
+  Apple-island feel — rather than three dimensions drifting apart.
+- ω from a frequency of ~3 Hz, damping ζ ≈ 0.75: a gentle spring, ~0.3 s to
+  settle with a soft overshoot — calm and alive, not a snappy pop.
 - Semi-implicit Euler stepped by the real frame delta (`FrameClient::tick`'s
   CLOCK_MONOTONIC time): stable and frame-rate independent. The delta is
   clamped (≤ 1/30 s) so a dropped frame cannot explode the spring, and
@@ -143,32 +146,43 @@ x'' = -ω² (x - target) - 2ζω x'
 - Rest criterion: |x − target| < 0.5 px and |v| < 2 px/s → snap to the
   target and stop ticking.
 
+**The content moves with it.** The icon and the title glide between the
+collapsed and expanded arrangements; the expanded-only rows (subtitle,
+progress, actions, close) crossfade in on the same progress, so nothing
+pops. The progress track fades in with the card.
+
+**Entrance and exit.** The island does not appear or vanish instantly: on
+show it fades and scales up from a small, hidden state (presence 0 → 1),
+and on hide it fades and scales back down (presence 1 → 0) before the
+window closes. That is a second, short eased animation (`ui::Animation`,
+OutCubic, ~300 ms), orthogonal to the morph.
+
 **Why it stays light:**
 
-- O(1) state — position and velocity per animating dimension, a handful of
+- O(1) state — one position and one velocity for the morph, a handful of
   flops per frame, no allocation while animating.
 - Driven by `FrameClient`: it ticks only on rendered frames, and only while
   the spring moves. At rest it stops ticking — zero CPU, no wakeups while
   the island is idle or settled.
 - The island is a small surface: damage-based repaint touches only the
   pill's pixels, not the screen.
-- One spring per dimension (width, height, radius), not per pixel.
-- The content crossfade is an alpha lerp on the same tick, not a second
-  animation.
+- Layout caches the text measurements, so a morph tick repositions without
+  re-measuring.
 
 **What moves:**
 
 | Transition | Motion |
 |---|---|
-| collapsed → expanded | width, height and radius spring (ζ ≈ 0.9); title, subtitle and actions fade in on the same tick |
-| expanded → collapsed | the same spring reversed; the content fades out |
+| collapsed → expanded | the progress spring; width, height and radius interpolate together; the expanded-only rows crossfade in on the same progress |
+| expanded → collapsed | the same spring reversed; the content crossfades out |
 | activity swap | the content crossfades in place; the pill springs to the new content's width |
-| show / hide | fade with a slight scale spring, ~150 ms |
+| show | fade + scale up (presence 0 → 1), ~300 ms |
+| hide | fade + scale down (presence 1 → 0), then the window closes |
 | reduced motion | every transition snaps to its target, nothing animates |
 
-**Tuning constants** live in `island_style.h` (pure, unit-tested):
-`kSpringFrequencyHz`, `kSpringDamping`, `kSettleDistance`,
-`kSettleVelocity`, `kMaxDeltaSeconds`.
+**Tuning constants** live in `island_spring.h` (pure, unit-tested):
+`kFrequencyHz`, `kDamping`, `kSettleDistance`, `kSettleVelocity`,
+`kMaxDeltaSeconds`, `kMaxSubstepSeconds`.
 
 ## Implementation plan (bayu-compositor)
 

@@ -14,6 +14,7 @@
 #include "shell/shell.h"
 #include "shell/shell_data.h"
 #include "shell/shell_window.h"
+#include "ui/animation.h"
 #include "ui/theme.h"
 
 namespace bayu::shell {
@@ -195,7 +196,8 @@ void Island::advanceQueue()
         m_queue.pop_front();
         return;
     }
-    m_window->hide();
+    // Nothing left: glide the island out, then hide it.
+    playPresence(1.0, 0.0);
 }
 
 void Island::present(IslandActivity activity)
@@ -208,6 +210,31 @@ void Island::present(IslandActivity activity)
     place();
     applyGlass();
     m_window->show();
+    // …and springs in: it fades and scales up from a small, hidden state.
+    playPresence(0.0, 1.0);
+}
+
+void Island::playPresence(double from, double to)
+{
+    m_presenceFrom = from;
+    m_presenceTo = to;
+    if (!m_presence) {
+        m_presence = std::make_unique<ui::Animation>(m_view->window());
+        m_presence->setDuration(std::chrono::milliseconds(300));
+        m_presence->setEasing(ui::Animation::Easing::OutCubic);
+        m_presence->onUpdate = [this](double t) {
+            m_view->setPresence(m_presenceFrom + (m_presenceTo - m_presenceFrom) * t);
+        };
+        m_presence->onFinished = [this] {
+            m_view->setPresence(m_presenceTo);
+            // An exit ends by hiding the window; an entrance leaves it shown.
+            if (m_presenceTo < 0.5)
+                m_window->hide();
+        };
+    }
+    m_view->setPresence(from);
+    m_presence->stop();
+    m_presence->start();
 }
 
 void Island::setExpanded(bool expanded)
