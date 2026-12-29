@@ -1,0 +1,84 @@
+// Copyright 2026 Reion Wong <reionwong@gmail.com>
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef BAYU_SHELL_ISLAND_ISLAND_H_
+#define BAYU_SHELL_ISLAND_ISLAND_H_
+
+#include <deque>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "base/signal.h"
+#include "shell/island/island_activity.h"
+#include "shell/island/island_style.h"
+#include "shell/shell.h"
+
+namespace bayu::base::dbus {
+class Object;
+}
+
+namespace bayu::shell {
+
+class IslandView;
+class ShellWindow;
+
+// The Dynamic Island: the pill and the card at the top centre of the
+// screen, showing one activity at a time. It serves org.bayu.Island at
+// /Island — Show, Update and Hide take an activity map, Active and
+// Expanded are properties, ActionTaken a signal — and the shell's own
+// triggers (a recording, an agent's control) feed it through setRecording
+// and setAgentControl, as they feed the status bar's stop buttons.
+class Island : public Component
+{
+public:
+    explicit Island(Shell *shell);
+    ~Island() override;
+
+    bool registerService();
+
+    // The internal triggers, as the status bar's stop buttons.
+    void setRecording(bool recording);
+    void setAgentControl(bool active);
+
+    // The activity API, also served on org.bayu.Island. An activity with
+    // the current one's id updates it in place; a lower-priority one while
+    // a higher one owns the island waits in the queue.
+    void showActivity(IslandActivity activity);
+    void updateActivity(IslandActivity activity);
+    void hideActivity(std::string id);
+
+    const IslandActivity &activity() const { return m_current; }
+    bool hasActivity() const { return !m_current.id.empty(); }
+    bool expanded() const { return m_expanded; }
+    void setExpanded(bool expanded);
+
+    ShellWindow *window() const { return m_window.get(); }
+    IslandView *view() const { return m_view; }
+
+private:
+    void present(IslandActivity activity);
+    void advanceQueue();
+    void place();
+    void applyGlass();
+    void actionTaken(const std::string &id);
+    void emitPropertiesChanged();
+
+    Shell *m_shell;
+    std::unique_ptr<ShellWindow> m_window;
+    IslandView *m_view = nullptr;
+    IslandActivity m_current;
+    // Waiting activities, the highest priority first.
+    std::deque<IslandActivity> m_queue;
+    bool m_expanded = false;
+    // The geometry drawn now, as the view reports it.
+    IslandGeometry m_geometry;
+    base::Timer m_collapseTimer;
+    std::unique_ptr<base::dbus::Object> m_service;
+    std::vector<base::Subscription> m_subscriptions;
+};
+
+} // namespace bayu::shell
+
+#endif // BAYU_SHELL_ISLAND_ISLAND_H_

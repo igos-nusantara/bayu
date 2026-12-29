@@ -63,6 +63,7 @@
 #include "shell/launcher/launcher_window.h"
 #include "shell/menubar/menu_bar_view.h"
 #include "shell/osd/osd.h"
+#include "shell/island/island.h"
 #include "shell/screenshot/screen_capture.h"
 #include "shell/screenshot/screen_grabber.h"
 #include "shell/secrets/secret_prompts.h"
@@ -673,6 +674,7 @@ void CompositorShell::initShell()
     });
     auto *osd = m_shell->addComponent(std::make_unique<shell::Osd>(
             m_shell.get(), shell::createSessionOsdLevels(environment.bus)));
+    auto *island = m_shell->addComponent(std::make_unique<shell::Island>(m_shell.get()));
     auto dock = std::make_unique<shell::Dock>(environment.bus, m_shell->tasks(), m_shell->launcher(),
                                               preferencesFile("shell"));
     shell::Dock *dockService = dock.get();
@@ -709,6 +711,9 @@ void CompositorShell::initShell()
         bar->onStopAgentControl = [this] { m_computerControl->stop(); };
         m_statusBarAgentControl = m_computerControl->activeChanged.connect(
                 [bar](bool active) { bar->setAgentControl(active); });
+        island->setAgentControl(m_computerControl->isActive());
+        m_shellSubscriptions.push_back(m_computerControl->activeChanged.connect(
+                [island](bool active) { island->setAgentControl(active); }));
     }
     bar->setMenuBar(std::make_unique<shell::MenuBarView>(m_shell.get(), bar->menuBarHost()));
     bar->setTiling(m_windowManager.tiling()->isActiveDeskTiled());
@@ -719,6 +724,9 @@ void CompositorShell::initShell()
     bar->onStopRecording = [screenshot] { screenshot->stopRecording(); };
     m_shellSubscriptions.push_back(screenshot->recordingChanged.connect(
             [bar, screenshot] { bar->setRecording(screenshot->isRecording()); }));
+    island->setRecording(screenshot->isRecording());
+    m_shellSubscriptions.push_back(screenshot->recordingChanged.connect(
+            [island, screenshot] { island->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
             shell::ControlCenter::create(m_shell.get(), bar->statusBar(), &notifications->notifications().settings()));
     bar->addPanels(controlCenter);
@@ -758,6 +766,7 @@ void CompositorShell::initShell()
     // A development instance must not take the session's services over.
     if (!m_options.noDrm) {
         osd->registerService();
+        island->registerService();
         dockService->registerService();
         clipboard->history().registerService();
         screenshot->registerService();

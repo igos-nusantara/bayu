@@ -27,6 +27,20 @@ target_link_libraries(bayu-shell-osd PUBLIC bayu-shell bayu-shell-statusbar
     Bayu::AudioClient)
 target_link_libraries(bayu-compositor PRIVATE bayu-shell-osd)
 
+# The Dynamic Island: org.bayu.Island and its pill and card.
+add_library(bayu-shell-island STATIC
+    src/shell/island/island.cpp
+    src/shell/island/island.h
+    src/shell/island/island_activity.cpp
+    src/shell/island/island_activity.h
+    src/shell/island/island_spring.h
+    src/shell/island/island_style.h
+    src/shell/island/island_view.cpp
+    src/shell/island/island_view.h
+)
+target_link_libraries(bayu-shell-island PUBLIC bayu-shell)
+target_link_libraries(bayu-compositor PRIVATE bayu-shell-island)
+
 # The dock: its view, window and input on the dock's backend.
 add_library(bayu-shell-dock-view STATIC
     src/shell/dock/dock_icon.cpp
