@@ -76,6 +76,16 @@ inline double parsePercent(const std::string &text)
     }
 }
 
+// The readable ink over a solid fill: near-black on light fills, white on
+// dark ones (perceived luminance, threshold 140 of 255).
+inline uint32_t contrastInk(uint32_t background)
+{
+    const double luminance = 0.299 * double((background >> 16) & 0xFFu)
+        + 0.587 * double((background >> 8) & 0xFFu)
+        + 0.114 * double(background & 0xFFu);
+    return luminance >= 140 ? 0x1A1A1Au : 0xFFFFFFu;
+}
+
 // Geometry variants of the summary card, chosen by the root item's
 // "x-bayu-tray-density" property. An absent or unknown value keeps the
 // classic geometry, so ordinary menus never change.

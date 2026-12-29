@@ -282,12 +282,24 @@ class PrimaryAction final : public ui::Button
 public:
     using ui::Button::Button;
 
-    // Optional accent override: only the fill derives from the exporter's
-    // accent; hover/press tints and the theme text colors stay consistent.
+    // Optional accent override: the fill derives from the exporter's accent
+    // and the label takes the readable ink over it; hover/press tints stay
+    // derived from the accent as well.
     void setAccent(std::optional<uint32_t> accent)
     {
         m_accent = accent;
+        if (accent)
+            label().setColor(ui::ColorRecipe(ui::Color::rgb(contrastInk(*accent))));
         requestPaint();
+    }
+
+    void layout() override
+    {
+        ui::Button::layout();
+        // The base layout resets the label to the theme's ink; on an accent
+        // fill the readable ink follows the fill's luminance.
+        if (m_accent)
+            label().setColor(ui::ColorRecipe(ui::Color::rgb(contrastInk(*m_accent))));
     }
 
 protected:

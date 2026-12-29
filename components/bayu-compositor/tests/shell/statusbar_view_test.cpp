@@ -635,6 +635,16 @@ TEST(DBusMenuPopupTest, DensityPicksTheGeometry)
     EXPECT_DOUBLE_EQ(360, shell::summaryMetricsFor("roomy").width);
 }
 
+TEST(DBusMenuPopupTest, ContrastInkPicksReadableText)
+{
+    // The brand blue takes white text.
+    EXPECT_EQ(0xFFFFFFu, shell::contrastInk(0x3584E4u));
+    // Light and dark fills bracket the choice.
+    EXPECT_EQ(0x1A1A1Au, shell::contrastInk(0xFFF1D1u));
+    EXPECT_EQ(0xFFFFFFu, shell::contrastInk(0x000000u));
+    EXPECT_EQ(0x1A1A1Au, shell::contrastInk(0xFFFFFFu));
+}
+
 TEST_F(StatusBarViewTest, ASummaryCardWithTheNewRolesOpensAsACard)
 {
     ASSERT_TRUE(bar->statusBar().registerServices());

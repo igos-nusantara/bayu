@@ -27,6 +27,9 @@ public:
     std::function<void()> onClicked;
 
 protected:
+    // The button's label, for subclasses that restyle the text.
+    Label &label() const { return *m_label; }
+
     void layout() override;
     void paint(Painter& painter) override;
     void enabledChanged() override;
