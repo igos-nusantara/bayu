@@ -27,16 +27,29 @@ class ConnectServerDialog;
 class DriveList;
 class PlacesModel;
 
-// Embedded "Komputer" view rendered inside FolderWindow's content pane.
-// Shows Root (/), all internal mounted & unmounted partitions, portable/USB/MTP
-// devices, and Network Locations (active mounts + saved servers) with a
-// "+ Tambah Koneksi Jaringan" button. Errors never leave this view or reset
-// active paths to trash:/.
+// Embedded pages rendered inside FolderWindow's content pane.
+//
+// Page::Computer ("computer:///") is this machine: Perangkat & Drive,
+// Perangkat Portabel, and Berbagi File Jaringan.
+// Page::Network ("network:///") is other machines: the servers bayu-mountd
+// serves and the saved ones, with "+ Tambah Koneksi Jaringan".
+// The two are separate routes: the page decides what is built, and the
+// sidebar's selection and the path bar's crumb follow it. Errors never leave
+// this view or reset active paths to trash:/.
 class ComputerView : public ui::View
 {
 public:
+    enum class Page {
+        Computer,
+        Network,
+    };
+
     explicit ComputerView(PlacesModel& places);
     ~ComputerView() override;
+
+    // The page shown: the drives, or the network locations.
+    void setPage(Page page);
+    Page page() const { return m_page; }
 
     ComputerView(const ComputerView&) = delete;
     ComputerView& operator=(const ComputerView&) = delete;
@@ -56,10 +69,12 @@ protected:
     void paint(ui::Painter& painter) override;
 
 private:
+    void buildList();
     void askPrivatePassword();
     void showError(const std::string& title, const std::string& message);
 
     PlacesModel& m_places;
+    Page m_page = Page::Computer;
     ui::Button* m_refresh = nullptr;
     ui::ScrollView* m_scroll = nullptr;
     DriveList* m_list = nullptr;

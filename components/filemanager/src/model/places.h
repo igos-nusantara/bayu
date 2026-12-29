@@ -87,6 +87,9 @@ public:
     bool dropInto(const std::vector<std::string>& urls, int row, uint32_t action);
     void removeFavorite(int row);
 
+    // Asks the mounts again: servers come and go while the page is open.
+    void reloadMounts() { syncMounts(); }
+
     // A locked disk asks for its passphrase through passphraseRequested.
     void requestSetup(int row);
     void requestEject(int row);

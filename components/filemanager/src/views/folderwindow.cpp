@@ -551,7 +551,7 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
     m_toast = std::make_unique<ui::Toast>(m_window.get());
 
     m_back->onClicked = [this] {
-        if (m_computerShown) {
+        if (m_placePage != PlacePage::None) {
             leaveComputer();
             return;
         }
@@ -559,8 +559,8 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
             page->goBack();
     };
     m_forward->onClicked = [this] {
-        if (!m_computerShown && m_forwardToComputer) {
-            showComputer();
+        if (m_placePage == PlacePage::None && m_forwardPlacePage != PlacePage::None) {
+            showPlacePage(m_forwardPlacePage);
             return;
         }
         if (FolderPage* page = currentPage())
@@ -570,12 +570,12 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
     m_options->onClicked = [this] { showOptionsMenu(); };
 
     m_pathBar->onItemClicked = [this](const std::string& path) {
-        hideComputer();
+        hidePlacePage();
         if (FolderPage* page = currentPage())
             page->openUrl(path);
     };
     m_pathBar->onEditorAccepted = [this](const std::string& path) {
-        hideComputer();
+        hidePlacePage();
         if (FolderPage* page = currentPage())
             page->openUrl(path);
     };
@@ -597,7 +597,7 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
             return;
         }
         if (FolderPage* page = currentPage()) {
-            hideComputer();
+            hidePlacePage();
             page->openUrl(path);
         }
     };
@@ -606,16 +606,10 @@ FolderWindow::FolderWindow(FileManagerHost* host, const FolderPage::Start& start
         if (FolderPage* page = currentPage())
             page->model().openInNewWindow(path);
     };
-    m_sidebar->onComputerClicked = [this] {
-        showComputer();
-        m_sidebar->updateSelection(kComputerUrl);
-    };
-    m_sidebar->onNetworkClicked = [this] {
-        showComputer();
-        m_sidebar->updateSelection(kNetworkUrl);
-    };
+    m_sidebar->onComputerClicked = [this] { showComputer(); };
+    m_sidebar->onNetworkClicked = [this] { showNetwork(); };
     m_sidebar->onAddNetworkClicked = [this] {
-        showComputer();
+        showNetwork();
         if (m_computer)
             m_computer->startAddNetwork();
     };
@@ -728,12 +722,24 @@ void FolderWindow::addShortcuts()
 
 void FolderWindow::openTab(const std::string& url)
 {
-    hideComputer();
+    hidePlacePage();
     openTabSelecting({url, {}, {}, {}});
 }
 
 void FolderWindow::showComputer()
 {
+    showPlacePage(PlacePage::Computer);
+}
+
+void FolderWindow::showNetwork()
+{
+    showPlacePage(PlacePage::Network);
+}
+
+void FolderWindow::showPlacePage(PlacePage page)
+{
+    if (page == PlacePage::None)
+        return;
     if (!m_computer) {
         m_computer = m_root->pages->addChild<ComputerView>(m_sidebar->places());
         m_computer->onOpen = [this](const std::string& path) {
@@ -742,7 +748,7 @@ void FolderWindow::showComputer()
             FolderPage* page = currentPage();
             if (!page)
                 return;
-            m_computerShown = false;
+            m_placePage = PlacePage::None;
             page->openUrl(path);
         };
         m_computer->onOpenInNewTab = [this](const std::string& path) {
@@ -753,37 +759,39 @@ void FolderWindow::showComputer()
         m_computer->onOpenInNewWindow = [this](const std::string& path) {
             if (path.empty() || path.starts_with("trash:"))
                 return;
-            if (FolderPage* page = currentPage())
-                page->model().openInNewWindow(path);
+            if (FolderPage* current = currentPage())
+                current->model().openInNewWindow(path);
         };
     }
-    if (!m_computerShown) {
-        if (FolderPage* page = currentPage())
-            m_computerReturnUrl = page->currentUrl();
-        m_forwardToComputer = false;
+    if (m_placePage == PlacePage::None) {
+        if (FolderPage* current = currentPage())
+            m_computerReturnUrl = current->currentUrl();
+        m_forwardPlacePage = PlacePage::None;
     }
-    m_computerShown = true;
+    m_placePage = page;
+    m_computer->setPage(page == PlacePage::Network ? ComputerView::Page::Network : ComputerView::Page::Computer);
     syncNavigation();
 }
 
-void FolderWindow::hideComputer()
+void FolderWindow::hidePlacePage()
 {
-    if (!m_computerShown)
+    if (m_placePage == PlacePage::None)
         return;
-    m_computerShown = false;
-    m_forwardToComputer = false;
+    m_placePage = PlacePage::None;
+    m_forwardPlacePage = PlacePage::None;
     syncNavigation();
 }
 
-// Back from Komputer: the folder it was opened from.
+// Back from Komputer or Jaringan: the folder it was opened from.
 void FolderWindow::leaveComputer()
 {
-    if (!m_computerShown) {
+    if (m_placePage == PlacePage::None) {
         showComputer();
         return;
     }
-    m_computerShown = false;
-    m_forwardToComputer = true;
+    const PlacePage left = m_placePage;
+    m_placePage = PlacePage::None;
+    m_forwardPlacePage = left;
     FolderPage* page = currentPage();
     if (page && !m_computerReturnUrl.empty())
         page->openUrl(m_computerReturnUrl);
@@ -800,10 +808,10 @@ void FolderWindow::openTabSelecting(const FolderPage::Start& start, int index)
     Tab tab {raw, {}};
     tab.subscriptions.push_back(raw->currentUrlChanged.connect([this, raw] {
         if (currentPage() == raw) {
-            // A folder opened from elsewhere leaves the Computer view.
-            if (m_computerShown) {
-                m_computerShown = false;
-                m_forwardToComputer = false;
+            // A folder opened from elsewhere leaves the place page.
+            if (m_placePage != PlacePage::None) {
+                m_placePage = PlacePage::None;
+                m_forwardPlacePage = PlacePage::None;
             }
             syncNavigation();
         }
@@ -980,7 +988,7 @@ void FolderWindow::setCurrentTab(int index)
     if (index < 0 || index >= int(m_tabs.size()) || index == m_currentTab)
         return;
     m_currentTab = index;
-    hideComputer();
+    hidePlacePage();
     syncNavigation();
     if (FolderPage* page = currentPage())
         page->activatePreview();
@@ -1009,15 +1017,20 @@ void FolderWindow::syncNavigation()
     if (!page)
         return;
     for (const Tab& tab : m_tabs)
-        tab.page->setVisible(!m_computerShown && tab.page == page);
+        tab.page->setVisible(m_placePage == PlacePage::None && tab.page == page);
     if (m_computer)
-        m_computer->setVisible(m_computerShown);
+        m_computer->setVisible(m_placePage != PlacePage::None);
     m_pathBar->setFolderModel(&page->model());
     if (!m_archiveDialog)
         m_archiveDialog = std::make_unique<ArchiveProgressDialog>();
     m_archiveDialog->setModel(&page->model(), m_window.get());
     m_pathBar->closeEditor();
-    if (m_computerShown) {
+    // Each page is its own route: its own row in the sidebar and its own
+    // crumb in the path bar.
+    if (m_placePage == PlacePage::Network) {
+        m_sidebar->updateSelection(kNetworkUrl);
+        m_pathBar->showNetworkCrumb();
+    } else if (m_placePage == PlacePage::Computer) {
         m_sidebar->updateSelection(kComputerUrl);
         m_pathBar->showComputerCrumb();
     } else {
@@ -1026,7 +1039,7 @@ void FolderWindow::syncNavigation()
     }
     updateTabBar();
     updateHeader();
-    if (!m_computerShown)
+    if (m_placePage == PlacePage::None)
         page->focusView();
 }
 
@@ -1052,9 +1065,9 @@ void FolderWindow::updateHeader()
     if (!page)
         return;
     FolderModel& model = page->model();
-    if (m_computerShown) {
+    if (m_placePage != PlacePage::None) {
         m_back->setEnabled(!m_computerReturnUrl.empty());
-        m_forward->setEnabled(m_forwardToComputer);
+        m_forward->setEnabled(m_forwardPlacePage != PlacePage::None);
         m_root->tabsShown = m_tabs.size() > 1 || m_incoming || m_detaching;
         m_root->scopeShown = false;
         m_root->trashShown = false;
@@ -1067,7 +1080,7 @@ void FolderWindow::updateHeader()
         return;
     }
     m_back->setEnabled(model.canGoBack());
-    m_forward->setEnabled(model.canGoForward() || m_forwardToComputer);
+    m_forward->setEnabled(model.canGoForward() || m_forwardPlacePage != PlacePage::None);
 
     // A tab being dragged out or in keeps the bar up even with one tab, so
     // it can be dragged back.

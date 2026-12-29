@@ -148,14 +148,17 @@ int main(int argc, char** argv)
         return captureDesktop(app, output, width, height, scale, select, lateWorkArea);
     if (folder == "computer")
         return captureComputer(app, output, width, height, scale);
-    if (folder == "computer-window") {
+    if (folder == "computer-window" || folder == "network-window") {
         fm::Preferences::instance().setReadOnly(true);
         Host host;
         fm::FolderWindow window(&host, {"/", {}, {}, {}});
         window.window().setScale(scale);
         window.window().resize({width, height});
         window.show();
-        window.showComputer();
+        if (folder == "network-window")
+            window.showNetwork();
+        else
+            window.showComputer();
         base::Timer settle;
         settle.setSingleShot(true);
         settle.onTimeout = [&] { app.quit(); };

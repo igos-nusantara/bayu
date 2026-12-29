@@ -418,16 +418,18 @@ private:
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
-// Sections: Perangkat & Drive, Perangkat Portabel, Lokasi Jaringan, Berbagi.
+// One page's sections: Perangkat & Drive and Perangkat Portabel and
+// Berbagi File Jaringan for this machine, or the network locations alone.
 class DriveList : public ui::View
 {
 public:
-    DriveList(ComputerView* owner, PlacesModel& places,
+    DriveList(ComputerView* owner, PlacesModel& places, ComputerView::Page page,
               std::function<void()> onAddNetwork,
               std::function<void()> onAddPassword,
               std::function<void(const std::string&, const std::string&)> onError)
         : m_owner(owner)
         , m_places(places)
+        , m_page(page)
         , m_onAddNetwork(std::move(onAddNetwork))
         , m_onAddPassword(std::move(onAddPassword))
         , m_onError(std::move(onError))
@@ -444,6 +446,10 @@ public:
     void refresh()
     {
         rebuild(m_lastLocalDrives);
+        // Only this machine's page lists its disks; the network page is
+        // places and saved servers alone, which need no lsblk.
+        if (m_page != ComputerView::Page::Computer)
+            return;
         drives::listLocalDrivesAsync([this, alive = m_alive](std::vector<drives::DriveEntry> localDrives) {
             if (!*alive)
                 return;
@@ -467,6 +473,10 @@ private:
         ui::Button* action = nullptr;
         ui::Label* emptyHint = nullptr;
         std::vector<DriveCard*> cards;
+        // This group is the sharing panel's row, not a card grid.
+        bool sharing = false;
+        // Drives and portables hide their header while they have no cards.
+        bool headerNeedsCards = false;
     };
 
     void clearChildrenDeferred()
@@ -477,47 +487,83 @@ private:
         base::EventLoop::current()->post([gone] {});
     }
 
+    // The sections each page has: this machine's disks and shares, or the
+    // network locations alone. Group indices are positions in m_groups.
+    struct Section
+    {
+        enum Kind { Drives, Portables, Network, Sharing };
+        Kind kind;
+        const char* title;
+    };
+
+    std::vector<Section> sectionsForPage() const
+    {
+        if (m_page == ComputerView::Page::Network)
+            return {{Section::Network, tr("Lokasi Jaringan")}};
+        return {
+            {Section::Drives, tr("Perangkat & Drive")},
+            {Section::Portables, tr("Perangkat Portabel")},
+            {Section::Sharing, tr("Berbagi File Jaringan")},
+        };
+    }
+
     void rebuild(const std::vector<drives::DriveEntry>& localDrives)
     {
         m_jobs.clear();
         clearChildrenDeferred();
         m_sharing = nullptr;
+        m_sections = sectionsForPage();
         m_groups.clear();
-        m_groups.resize(4);
+        m_groups.resize(m_sections.size());
         m_cards.clear();
 
-        const char* titles[4] = {
-            tr("Perangkat & Drive"),
-            tr("Perangkat Portabel"),
-            tr("Lokasi Jaringan"),
-            tr("Berbagi File Jaringan"),
-        };
-        for (int i = 0; i < 4; ++i) {
-            auto* label = addChild<ui::Label>(titles[i]);
+        for (size_t i = 0; i < m_sections.size(); ++i) {
+            auto* label = addChild<ui::Label>(m_sections[i].title);
             label->setFontSize(12);
             label->setWeight(700);
             label->setColor(ui::ColorId::DisabledText);
             label->setVerticallyCentered(true);
             m_groups[i].header = label;
+            m_groups[i].headerNeedsCards = m_sections[i].kind == Section::Drives
+                    || m_sections[i].kind == Section::Portables;
+            m_groups[i].sharing = m_sections[i].kind == Section::Sharing;
         }
-        auto* addNet = addChild<ui::Button>(tr("+ Tambah Koneksi Jaringan"));
-        addNet->onClicked = [this] {
-            if (m_onAddNetwork)
-                m_onAddNetwork();
+
+        const auto sectionIndex = [this](Section::Kind kind) -> int {
+            for (size_t i = 0; i < m_sections.size(); ++i) {
+                if (m_sections[i].kind == kind)
+                    return int(i);
+            }
+            return -1;
         };
-        m_groups[2].action = addNet;
+        const int drivesIdx = sectionIndex(Section::Drives);
+        const int portablesIdx = sectionIndex(Section::Portables);
+        const int networkIdx = sectionIndex(Section::Network);
+        const int sharingIdx = sectionIndex(Section::Sharing);
+
+        if (networkIdx >= 0) {
+            auto* addNet = addChild<ui::Button>(tr("+ Tambah Koneksi Jaringan"));
+            addNet->onClicked = [this] {
+                if (m_onAddNetwork)
+                    m_onAddNetwork();
+            };
+            m_groups[size_t(networkIdx)].action = addNet;
+        }
 
         // The sharing section's own row, which talks to bayu-share-admin.
-        m_sharing = addChild<SharingPanel>(
-                m_owner, m_onAddPassword, m_onError);
+        if (sharingIdx >= 0) {
+            m_sharing = addChild<SharingPanel>(m_owner, m_onAddPassword, m_onError);
+            m_groups[size_t(sharingIdx)].sharing = true;
+        }
 
         std::set<std::string> seenMounts;
 
         for (const drives::DriveEntry& entry : localDrives) {
-            const int groupIdx = entry.portable ? 1 : 0;
-            addCard(groupIdx, entry);
             if (!entry.mountPoint.empty())
                 seenMounts.insert(entry.mountPoint);
+            if (m_page != ComputerView::Page::Computer)
+                continue;
+            addCard(entry.portable ? portablesIdx : drivesIdx, entry);
         }
 
         std::set<std::string> activeNetworkUrls;
@@ -548,32 +594,35 @@ private:
 
             if (isNetwork) {
                 activeNetworkUrls.insert(place.udi);
-                addCard(2, entry);
-            } else {
-                addCard(isMtp ? 1 : 0, entry);
+                if (networkIdx >= 0)
+                    addCard(networkIdx, entry);
+            } else if (m_page == ComputerView::Page::Computer) {
+                addCard(isMtp ? portablesIdx : drivesIdx, entry);
             }
         }
 
-        for (const std::string& server : m_places.recentServers()) {
-            if (activeNetworkUrls.contains(server))
-                continue;
-            drives::DriveEntry entry;
-            entry.id = server;
-            entry.udi = server;
-            entry.name = hostLabelForNetwork(server);
-            entry.mountPoint = {};
-            entry.iconName = "folder-remote";
-            entry.mounted = false;
-            entry.network = true;
-            entry.canEject = false;
-            addCard(2, entry);
-        }
+        if (networkIdx >= 0) {
+            for (const std::string& server : m_places.recentServers()) {
+                if (activeNetworkUrls.contains(server))
+                    continue;
+                drives::DriveEntry entry;
+                entry.id = server;
+                entry.udi = server;
+                entry.name = hostLabelForNetwork(server);
+                entry.mountPoint = {};
+                entry.iconName = "folder-remote";
+                entry.mounted = false;
+                entry.network = true;
+                entry.canEject = false;
+                addCard(networkIdx, entry);
+            }
 
-        if (m_groups[2].cards.empty()) {
-            auto* hint = addChild<ui::Label>(tr("Belum ada lokasi jaringan tersimpan."));
-            hint->setFontSize(12);
-            hint->setColor(ui::ColorId::DisabledText);
-            m_groups[2].emptyHint = hint;
+            if (m_groups[size_t(networkIdx)].cards.empty()) {
+                auto* hint = addChild<ui::Label>(tr("Belum ada lokasi jaringan tersimpan."));
+                hint->setFontSize(12);
+                hint->setColor(ui::ColorId::DisabledText);
+                m_groups[size_t(networkIdx)].emptyHint = hint;
+            }
         }
 
         if (m_sharing)
@@ -736,10 +785,10 @@ private:
         double y = 4;
         for (size_t i = 0; i < m_groups.size(); ++i) {
             const Group& group = m_groups[i];
-            if (i < 2 && group.cards.empty())
+            if (group.headerNeedsCards && group.cards.empty())
                 continue;
             y += kGroupHeaderHeight;
-            if (i == 3) {
+            if (group.sharing) {
                 y += kSharingHeight + kGroupGap;
                 continue;
             }
@@ -759,7 +808,7 @@ private:
         double y = 4;
         for (size_t i = 0; i < m_groups.size(); ++i) {
             Group& group = m_groups[i];
-            const bool showHeader = (i >= 2) || !group.cards.empty();
+            const bool showHeader = !group.headerNeedsCards || !group.cards.empty();
             if (group.header)
                 group.header->setVisible(showHeader);
             if (group.action)
@@ -781,7 +830,7 @@ private:
             }
             y += kGroupHeaderHeight;
 
-            if (i == 3) {
+            if (group.sharing) {
                 if (placeCards && m_sharing)
                     m_sharing->setGeometry({kInset, y, std::max(0.0, width - kInset * 2), kSharingHeight});
                 y += kSharingHeight + kGroupGap;
@@ -812,10 +861,12 @@ private:
 
     ComputerView* m_owner;
     PlacesModel& m_places;
+    ComputerView::Page m_page = ComputerView::Page::Computer;
     std::function<void()> m_onAddNetwork;
     std::function<void()> m_onAddPassword;
     std::function<void(const std::string&, const std::string&)> m_onError;
     std::vector<drives::DriveEntry> m_lastLocalDrives;
+    std::vector<Section> m_sections;
     std::vector<Group> m_groups;
     std::vector<DriveCard*> m_cards;
     SharingPanel* m_sharing = nullptr;
@@ -978,16 +1029,39 @@ ComputerView::ComputerView(PlacesModel& places)
     m_refresh->onClicked = [this] { refresh(); };
 
     m_scroll = addChild<ui::ScrollView>();
+    m_scroll->setVerticalBarPadding(0, kInset);
+    buildList();
+
+    m_subscriptions.push_back(places.changed.connect([this] {
+        if (m_list)
+            m_list->rebuildFromPlaces();
+    }));
+    m_subscriptions.push_back(places.recentServersChanged.connect([this] {
+        if (m_list)
+            m_list->rebuildFromPlaces();
+    }));
+}
+
+// The list is made for the page, so switching pages replaces it rather than
+// hiding half its rows.
+void ComputerView::buildList()
+{
     m_list = m_scroll->setContent<DriveList>(
-            this, places,
+            this, m_places, m_page,
             [this] { startAddNetwork(); },
             [this] { askPrivatePassword(); },
             [this](const std::string& title, const std::string& msg) { showError(title, msg); });
-    m_scroll->setVerticalBarPadding(0, kInset);
     m_list->refresh();
+}
 
-    m_subscriptions.push_back(places.changed.connect([this] { m_list->rebuildFromPlaces(); }));
-    m_subscriptions.push_back(places.recentServersChanged.connect([this] { m_list->rebuildFromPlaces(); }));
+void ComputerView::setPage(Page page)
+{
+    if (m_page == page)
+        return;
+    m_page = page;
+    buildList();
+    requestLayout();
+    requestPaint();
 }
 
 ComputerView::~ComputerView()
@@ -1005,6 +1079,10 @@ void ComputerView::setHeaderHeight(double height)
 
 void ComputerView::refresh()
 {
+    // The network page lists what bayu-mountd has, so it asks the mounts
+    // again; the computer page reads lsblk.
+    if (m_page == Page::Network)
+        m_places.reloadMounts();
     if (m_list)
         m_list->refresh();
 }

@@ -91,8 +91,18 @@ public:
     static constexpr double kHeaderInset = 40;
     static constexpr double kTabBarHeight = 38;
 
+    // The pages that replace the folder view: This PC and the network
+    // locations. Neither is a folder; both keep the sidebar and the bars.
+    enum class PlacePage {
+        None,
+        Computer,
+        Network,
+    };
+
     // Shows This PC in the content pane, with the sidebar and bars kept.
     void showComputer();
+    // Shows the network locations in the same pane.
+    void showNetwork();
 
 private:
     friend class FolderWindowRoot;
@@ -106,8 +116,10 @@ private:
     void insertTab(Tab tab, int index);
     void detachTab(int index, ui::PointF position);
     void adoptTab(FolderWindow* source, int index);
-    // Leaves the Computer view for the folder click handlers below.
-    void hideComputer();
+    // Leaves the place page for the folder click handlers below.
+    void hidePlacePage();
+    // Both pages share one view and one history entry.
+    void showPlacePage(PlacePage page);
     void leaveComputer();
     void setIncoming(bool incoming);
     void showTabMenu(int index, ui::PointF position);
@@ -146,12 +158,13 @@ private:
     std::unique_ptr<ui::Menu> m_menu;
     std::unique_ptr<ui::Toast> m_toast;
     std::unique_ptr<class ArchiveProgressDialog> m_archiveDialog;
-    // This PC, embedded in the pages area, while it is shown.
+    // This PC or Jaringan, embedded in the pages area while it is shown.
     class ComputerView* m_computer = nullptr;
-    bool m_computerShown = false;
-    // The folder Komputer was opened from, for Back.
+    PlacePage m_placePage = PlacePage::None;
+    // The folder the place page was opened from, for Back.
     std::string m_computerReturnUrl;
-    bool m_forwardToComputer = false;
+    // Forward returns to the page that was last left, if any.
+    PlacePage m_forwardPlacePage = PlacePage::None;
     std::vector<base::Subscription> m_pageSubscriptions;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
