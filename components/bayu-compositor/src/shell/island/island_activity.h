@@ -1,0 +1,74 @@
+// Copyright 2026 Reion Wong <reionwong@gmail.com>
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef BAYU_SHELL_ISLAND_ISLAND_ACTIVITY_H_
+#define BAYU_SHELL_ISLAND_ISLAND_ACTIVITY_H_
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "base/dbus_types.h"
+
+namespace bayu::shell {
+
+// One thing the island can show: a recording, an Android launch, a
+// download, any app's progress. Built from the org.bayu.Island activity
+// map (a{sv}); the same fields the tray summary card's roles carry.
+struct IslandActivity
+{
+    enum class Kind {
+        Status,
+        Progress,
+        Toggle,
+    };
+
+    struct Action
+    {
+        std::string label;
+        std::string icon;
+        std::string id;
+    };
+
+    // The exporter's own string; an update with the same id replaces.
+    std::string id;
+    Kind kind = Kind::Status;
+    // A standard icon name, empty for none.
+    std::string icon;
+    std::string title;
+    std::string subtitle;
+    // 0..100 for Kind::Progress.
+    double progress = 0;
+    // Packed 0xRRGGBB, unset for the theme accent.
+    std::optional<uint32_t> accent;
+    // The compact density: the narrow card and the tighter metrics.
+    bool compact = false;
+    // Higher takes the island from a lower one; the internal triggers
+    // (recording, agent control) sit above any app's own.
+    int priority = 10;
+    // Up to three.
+    std::vector<Action> actions;
+
+    static constexpr size_t kMaxActions = 3;
+
+    // From the a{sv} map; false when it carries no id. Unknown keys are
+    // ignored, malformed values fall back (progress 0, accent unset,
+    // compact false, kind Status).
+    static bool fromVariantMap(const base::dbus::VariantMap &map, IslandActivity &out);
+
+    // The map back out, for the Active property.
+    base::dbus::VariantMap toVariantMap() const;
+
+    // Pure helpers, unit-tested without a bus.
+    static Kind kindFromString(const std::string &kind);
+    static std::optional<uint32_t> parseAccent(const std::string &accent);
+    static double clampPercent(double percent);
+};
+
+} // namespace bayu::shell
+
+#endif // BAYU_SHELL_ISLAND_ISLAND_ACTIVITY_H_

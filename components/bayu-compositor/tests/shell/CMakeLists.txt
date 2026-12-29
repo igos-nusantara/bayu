@@ -40,3 +40,4 @@ target_compile_definitions(controlcenter_test PRIVATE BAYU_SOURCE_DIR="${PROJECT
 bayu_add_shell_test(statusbar_view_test DBUS bayu-shell-statusbar-view)
 target_compile_definitions(statusbar_view_test PRIVATE BAYU_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 bayu_add_shell_test(menubar_test DBUS bayu-shell-menubar)
+bayu_add_shell_test(island_test bayu-shell-island)

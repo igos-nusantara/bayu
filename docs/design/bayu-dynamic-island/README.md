@@ -137,7 +137,9 @@ x'' = -ω² (x - target) - 2ζω x'
   bounce.
 - Semi-implicit Euler stepped by the real frame delta (`FrameClient::tick`'s
   CLOCK_MONOTONIC time): stable and frame-rate independent. The delta is
-  clamped (≤ 1/30 s) so a dropped frame cannot explode the spring.
+  clamped (≤ 1/30 s) so a dropped frame cannot explode the spring, and
+  split into substeps of ≤ 1/120 s so the integrator stays inside its
+  stability region at 30, 60 and 144 Hz alike.
 - Rest criterion: |x − target| < 0.5 px and |v| < 2 px/s → snap to the
   target and stop ticking.
 

@@ -1,0 +1,227 @@
+// Copyright 2026 Reion Wong <reionwong@gmail.com>
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#include "shell/island/island_activity.h"
+#include "shell/island/island_spring.h"
+#include "shell/island/island_style.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace bayu::shell;
+namespace dbus = bayu::base::dbus;
+
+// --- IslandSpring ---
+
+TEST(IslandSpringTest, settlesAtTheTargetFromAnyStartOffset)
+{
+    for (double start : {0.0, 120.0, -40.0, 360.0}) {
+        IslandSpring spring(start);
+        spring.setTarget(300.0);
+        int steps = 0;
+        while (!spring.atRest() && steps < 10000) {
+            spring.step(1.0 / 60.0);
+            ++steps;
+        }
+        EXPECT_TRUE(spring.atRest()) << "from " << start;
+        EXPECT_DOUBLE_EQ(spring.position(), 300.0);
+    }
+}
+
+TEST(IslandSpringTest, isFrameRateIndependent)
+{
+    // The same rest position at 30, 60 and 144 Hz.
+    for (double hz : {30.0, 60.0, 144.0}) {
+        IslandSpring spring(0.0);
+        spring.setTarget(200.0);
+        const double dt = 1.0 / hz;
+        int steps = 0;
+        while (!spring.atRest() && steps < 20000) {
+            spring.step(dt);
+            ++steps;
+        }
+        EXPECT_TRUE(spring.atRest()) << "at " << hz << " Hz";
+        EXPECT_DOUBLE_EQ(spring.position(), 200.0);
+    }
+}
+
+TEST(IslandSpringTest, aDroppedFrameClamps)
+{
+    IslandSpring spring(0.0);
+    spring.setTarget(100.0);
+    spring.step(10.0); // a stalled loop: one huge step
+    EXPECT_TRUE(std::isfinite(spring.position()));
+    EXPECT_TRUE(std::isfinite(spring.velocity()));
+    EXPECT_LE(std::abs(spring.position() - 100.0), 100.0);
+}
+
+TEST(IslandSpringTest, retargetsMidFlight)
+{
+    IslandSpring spring(0.0);
+    spring.setTarget(100.0);
+    spring.step(1.0 / 60.0);
+    spring.setTarget(50.0);
+    int steps = 0;
+    while (!spring.atRest() && steps < 10000) {
+        spring.step(1.0 / 60.0);
+        ++steps;
+    }
+    EXPECT_DOUBLE_EQ(spring.position(), 50.0);
+}
+
+TEST(IslandSpringTest, snapsWithoutAnimating)
+{
+    IslandSpring spring(0.0);
+    spring.snap(42.0);
+    EXPECT_TRUE(spring.atRest());
+    EXPECT_DOUBLE_EQ(spring.position(), 42.0);
+    EXPECT_DOUBLE_EQ(spring.velocity(), 0.0);
+}
+
+// --- IslandActivity ---
+
+TEST(IslandActivityTest, parsesAValidMap)
+{
+    dbus::VariantMap map;
+    map["id"] = dbus::Variant(std::string("android-launch"));
+    map["kind"] = dbus::Variant(std::string("progress"));
+    map["title"] = dbus::Variant(std::string("Starting Chrome"));
+    map["progress"] = dbus::Variant(62.0);
+    map["accent"] = dbus::Variant(std::string("#3584E4"));
+    map["density"] = dbus::Variant(std::string("compact"));
+
+    IslandActivity activity;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_EQ(activity.id, "android-launch");
+    EXPECT_EQ(activity.kind, IslandActivity::Kind::Progress);
+    EXPECT_EQ(activity.title, "Starting Chrome");
+    EXPECT_DOUBLE_EQ(activity.progress, 62.0);
+    EXPECT_EQ(activity.accent.value_or(0), 0x3584E4u);
+    EXPECT_TRUE(activity.compact);
+}
+
+TEST(IslandActivityTest, needsAnId)
+{
+    dbus::VariantMap map;
+    map["title"] = dbus::Variant(std::string("No id"));
+    IslandActivity activity;
+    EXPECT_FALSE(IslandActivity::fromVariantMap(map, activity));
+}
+
+TEST(IslandActivityTest, clampsProgress)
+{
+    dbus::VariantMap map;
+    map["id"] = dbus::Variant(std::string("x"));
+    map["progress"] = dbus::Variant(140.0);
+    IslandActivity activity;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_DOUBLE_EQ(activity.progress, 100.0);
+
+    map["progress"] = dbus::Variant(-20.0);
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_DOUBLE_EQ(activity.progress, 0.0);
+}
+
+TEST(IslandActivityTest, fallsBackOnMalformedValues)
+{
+    dbus::VariantMap map;
+    map["id"] = dbus::Variant(std::string("x"));
+    map["kind"] = dbus::Variant(std::string("nonsense"));
+    map["accent"] = dbus::Variant(std::string("not-a-color"));
+    map["density"] = dbus::Variant(std::string("wide"));
+    IslandActivity activity;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_EQ(activity.kind, IslandActivity::Kind::Status);
+    EXPECT_FALSE(activity.accent.has_value());
+    EXPECT_FALSE(activity.compact);
+}
+
+TEST(IslandActivityTest, capsActions)
+{
+    dbus::VariantMap map;
+    map["id"] = dbus::Variant(std::string("x"));
+    std::vector<std::tuple<std::string, std::string, std::string>> actions;
+    for (int i = 0; i < 6; ++i)
+        actions.emplace_back("Action " + std::to_string(i), "", "a" + std::to_string(i));
+    map["actions"] = dbus::Variant(actions);
+    IslandActivity activity;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_EQ(activity.actions.size(), IslandActivity::kMaxActions);
+}
+
+TEST(IslandActivityTest, roundTripsThroughTheMap)
+{
+    IslandActivity activity;
+    activity.id = "download";
+    activity.kind = IslandActivity::Kind::Progress;
+    activity.title = "Downloading";
+    activity.subtitle = "Android images";
+    activity.progress = 62.0;
+    activity.accent = 0x3584E4u;
+    activity.compact = true;
+    activity.actions.push_back({"Open", "", "open"});
+
+    const dbus::VariantMap map = activity.toVariantMap();
+    IslandActivity parsed;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, parsed));
+    EXPECT_EQ(parsed.id, activity.id);
+    EXPECT_EQ(parsed.kind, activity.kind);
+    EXPECT_EQ(parsed.title, activity.title);
+    EXPECT_EQ(parsed.subtitle, activity.subtitle);
+    EXPECT_DOUBLE_EQ(parsed.progress, activity.progress);
+    EXPECT_EQ(parsed.accent.value_or(0), activity.accent.value_or(0));
+    EXPECT_EQ(parsed.compact, activity.compact);
+    ASSERT_EQ(parsed.actions.size(), 1u);
+    EXPECT_EQ(parsed.actions[0].label, "Open");
+    EXPECT_EQ(parsed.actions[0].id, "open");
+}
+
+// --- island_style ---
+
+TEST(IslandStyleTest, expandedHeightGrowsWithContent)
+{
+    IslandActivity status;
+    status.title = "Recording";
+    IslandActivity busy = status;
+    busy.kind = IslandActivity::Kind::Progress;
+    busy.subtitle = "Downloading";
+    busy.actions.push_back({"Open", "", "open"});
+
+    const double plain = islandExpandedHeight(status);
+    const double rich = islandExpandedHeight(busy);
+    EXPECT_LT(plain, rich);
+    EXPECT_GT(rich - plain, IslandMetrics::kRowSpacing);
+}
+
+TEST(IslandStyleTest, geometryForTheTwoStates)
+{
+    IslandActivity activity;
+    activity.title = "Hello";
+    const IslandGeometry pill = islandGeometryFor(activity, false, 80.0);
+    EXPECT_DOUBLE_EQ(pill.height, IslandMetrics::kCollapsedHeight);
+    EXPECT_DOUBLE_EQ(pill.radius, IslandMetrics::kCollapsedHeight / 2);
+
+    const IslandGeometry card = islandGeometryFor(activity, true, 80.0);
+    EXPECT_DOUBLE_EQ(card.width, IslandMetrics::kComfortableWidth);
+    EXPECT_DOUBLE_EQ(card.radius, IslandMetrics::kExpandedRadius);
+    EXPECT_DOUBLE_EQ(card.height, islandExpandedHeight(activity));
+}
+
+TEST(IslandStyleTest, compactNarrowsTheCard)
+{
+    IslandActivity activity;
+    activity.compact = true;
+    const IslandGeometry card = islandGeometryFor(activity, true, 80.0);
+    EXPECT_DOUBLE_EQ(card.width, IslandMetrics::kCompactWidth);
+    EXPECT_LT(card.width, IslandMetrics::kComfortableWidth);
+}
+
+TEST(IslandStyleTest, contrastInk)
+{
+    EXPECT_EQ(islandContrastInk(0xFFFFFFu), 0x1A1A1Au); // light fill: dark ink
+    EXPECT_EQ(islandContrastInk(0x1A1A1Au), 0xFFFFFFu); // dark fill: white ink
+}
+
+} // namespace
