@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace bayu::shell {
 
@@ -74,6 +75,47 @@ inline double parsePercent(const std::string &text)
     } catch (const std::exception &) {
         return 0;
     }
+}
+
+// Parses a comma-separated numeric series for a metric's sparkline
+// ("12.5,13.1,46.0"); malformed entries are skipped so a partial series
+// still draws. Plain "." decimals are expected.
+inline std::vector<double> parseSeries(const std::string &text)
+{
+    std::vector<double> values;
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && (text[i] == ',' || text[i] == ' '))
+            ++i;
+        if (i >= text.size())
+            break;
+        const size_t start = i;
+        bool seenDigit = false;
+        bool seenDot = false;
+        if (text[i] == '-' || text[i] == '+')
+            ++i;
+        while (i < text.size()) {
+            const char c = text[i];
+            if (std::isdigit(static_cast<unsigned char>(c)))
+                seenDigit = true;
+            else if (c == '.' && !seenDot)
+                seenDot = true;
+            else
+                break;
+            ++i;
+        }
+        if (seenDigit) {
+            try {
+                values.push_back(std::stod(text.substr(start, i - start)));
+            } catch (const std::exception &) {
+            }
+        } else {
+            // Skip the malformed run so the scan always advances.
+            while (i < text.size() && text[i] != ',')
+                ++i;
+        }
+    }
+    return values;
 }
 
 // The readable ink over a solid fill: near-black on light fills, white on

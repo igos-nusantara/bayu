@@ -230,6 +230,58 @@ private:
     std::optional<uint32_t> m_accent;
 };
 
+// A compact trend chart for a metric: a polyline of its series across the
+// cell width, scaled to the series' own min and max so the shape reads at
+// any load. Draws nothing until at least two points arrive.
+class Sparkline final : public ui::View
+{
+public:
+    explicit Sparkline(std::optional<uint32_t> accent = std::nullopt)
+        : m_accent(accent) {}
+
+    void setSeries(std::vector<double> values)
+    {
+        m_values = std::move(values);
+        requestPaint();
+    }
+
+    ui::SizeF sizeHint() const override { return {120, 24}; }
+
+protected:
+    void paint(ui::Painter &painter) override
+    {
+        if (m_values.size() < 2)
+            return;
+        const bool dark = ui::Theme::current().darkMode;
+        const ui::RectF rect = localRect();
+        double lo = m_values[0];
+        double hi = m_values[0];
+        for (const double v : m_values) {
+            lo = std::min(lo, v);
+            hi = std::max(hi, v);
+        }
+        if (hi - lo < 1e-6)
+            hi = lo + 1;  // a flat series: centre the line
+        const double inset = 2;
+        const double span = rect.height - 2 * inset;
+        const auto y = [&](double v) {
+            return rect.bottom() - inset - ((v - lo) / (hi - lo)) * span;
+        };
+        const auto x = [&](size_t i) {
+            return rect.x + double(i) / double(m_values.size() - 1) * rect.width;
+        };
+        const ui::Color ink = m_accent
+            ? ui::Color::rgb(*m_accent)
+            : ui::Color::rgb(dark ? 0x62A0EA : 0x3584E4);
+        for (size_t i = 1; i < m_values.size(); ++i)
+            painter.drawLine({x(i - 1), y(m_values[i - 1])}, {x(i), y(m_values[i])}, ink, 1.5);
+    }
+
+private:
+    std::vector<double> m_values;
+    std::optional<uint32_t> m_accent;
+};
+
 class StatusPlate final : public ui::Row
 {
 public:
@@ -368,9 +420,12 @@ private:
 };
 
 // One metric cell, laid out as the design shows: the exporter's icon at the
-// left, its caption over the live value at the right. Returns the value
-// label so a live update can reach it.
-ui::Label *addMetric(ui::Row &row, const DBusMenuItem &item, double metricWidth = 103)
+// left, its caption over the live value at the right, and a sparkline under
+// the value when the exporter sent a series. Returns the value label and
+// the sparkline (null when the metric has no series).
+std::pair<ui::Label *, Sparkline *> addMetric(ui::Row &row, const DBusMenuItem &item,
+                                              double metricWidth = 103,
+                                              std::optional<uint32_t> accent = std::nullopt)
 {
     auto *cell = row.addChild<ui::Row>();
     cell->setLayoutHints({.fillWidth = true, .preferredWidth = metricWidth, .margins = {}});
@@ -390,7 +445,13 @@ ui::Label *addMetric(ui::Row &row, const DBusMenuItem &item, double metricWidth 
     value->setWeight(650);
     value->setFontFeatures({{"tnum", 1}});
     value->setElide(ui::Label::Elide::Right);
-    return value;
+    Sparkline *sparkline = nullptr;
+    if (!item.summarySeries.empty()) {
+        sparkline = text->addChild<Sparkline>(accent);
+        sparkline->setLayoutHints({.fillWidth = true, .margins = {}});
+        sparkline->setSeries(parseSeries(item.summarySeries));
+    }
+    return {value, sparkline};
 }
 
 } // namespace
@@ -493,11 +554,16 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
     strip->setLayoutHints({.fillWidth = true, .margins = {}});
     strip->setMargins({14, 11, 8, 11});
     std::vector<std::pair<int32_t, ui::Label *>> readings;
+    std::vector<std::pair<int32_t, Sparkline *>> seriesViews;
     const size_t perRow = metrics.size() == 4 ? 2 : metrics.size();
     for (size_t i = 0; i < metrics.size(); i += perRow) {
         auto *row = strip->addRow();
-        for (size_t j = i; j < std::min(i + perRow, metrics.size()); ++j)
-            readings.emplace_back(metrics[j]->id, addMetric(*row, *metrics[j], geom.metricWidth));
+        for (size_t j = i; j < std::min(i + perRow, metrics.size()); ++j) {
+            auto [value, sparkline] = addMetric(*row, *metrics[j], geom.metricWidth, accent);
+            readings.emplace_back(metrics[j]->id, value);
+            if (sparkline)
+                seriesViews.emplace_back(metrics[j]->id, sparkline);
+        }
     }
 
     // A chosen row activates the exporter and closes the card; the toggle
@@ -569,8 +635,8 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
 
     m_summaryUpdates = dbus->itemChanged.connect(
         [state = m_state, badge, statusId = status->id, readings = std::move(readings),
-         progressViews = std::move(progressViews), toggleViews = std::move(toggleViews),
-         contentViews = std::move(contentViews)](int32_t id) {
+         seriesViews = std::move(seriesViews), progressViews = std::move(progressViews),
+         toggleViews = std::move(toggleViews), contentViews = std::move(contentViews)](int32_t id) {
             const auto *updated = state->dbus ? state->dbus->item(id) : nullptr;
             if (!updated)
                 return;
@@ -579,6 +645,10 @@ bool DBusMenuPopup::popupSummary(ui::Window *parent, const ui::RectF &anchor)
             for (const auto &[metricId, view] : readings) {
                 if (id == metricId)
                     view->setText(updated->summaryValue);
+            }
+            for (const auto &[seriesId, view] : seriesViews) {
+                if (id == seriesId)
+                    view->setSeries(parseSeries(updated->summarySeries));
             }
             for (const auto &[progressId, view] : progressViews) {
                 if (id == progressId)

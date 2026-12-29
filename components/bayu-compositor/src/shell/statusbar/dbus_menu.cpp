@@ -212,6 +212,8 @@ void DBusMenu::applyProperties(DBusMenuItem &item, const dbus::VariantMap &prope
             item.summaryValue = cappedLabel(value.value<std::string>());
         } else if (key == "x-bayu-summary-tone") {
             item.summaryTone = cappedLabel(value.value<std::string>());
+        } else if (key == "x-bayu-summary-series") {
+            item.summarySeries = cappedLabel(value.value<std::string>());
         } else if (key == "x-bayu-tray-accent") {
             item.trayAccent = cappedLabel(value.value<std::string>());
         } else if (key == "x-bayu-tray-density") {
@@ -248,6 +250,8 @@ void DBusMenu::resetProperty(DBusMenuItem &item, const std::string &key)
         item.summaryValue.clear();
     else if (key == "x-bayu-summary-tone")
         item.summaryTone.clear();
+    else if (key == "x-bayu-summary-series")
+        item.summarySeries.clear();
     else if (key == "x-bayu-tray-accent")
         item.trayAccent.clear();
     else if (key == "x-bayu-tray-density")

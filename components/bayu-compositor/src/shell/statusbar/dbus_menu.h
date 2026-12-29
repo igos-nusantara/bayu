@@ -40,6 +40,8 @@ struct DBusMenuItem {
     std::string summaryTitle;
     std::string summaryValue;
     std::string summaryTone;
+    // A comma-separated numeric series for a metric's sparkline (optional).
+    std::string summarySeries;
     // Optional card styling, read from the menu's root item. Ordinary menus
     // ignore these fields too: absent values keep the default look.
     std::string trayAccent;

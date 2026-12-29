@@ -645,6 +645,22 @@ TEST(DBusMenuPopupTest, ContrastInkPicksReadableText)
     EXPECT_EQ(0x1A1A1Au, shell::contrastInk(0xFFFFFFu));
 }
 
+TEST(DBusMenuPopupTest, SeriesParsingSkipsMalformedEntries)
+{
+    const auto series = shell::parseSeries("12.5,13.1,46.0");
+    ASSERT_EQ(3u, series.size());
+    EXPECT_DOUBLE_EQ(12.5, series[0]);
+    EXPECT_DOUBLE_EQ(13.1, series[1]);
+    EXPECT_DOUBLE_EQ(46.0, series[2]);
+    // Malformed entries are skipped, a partial series still draws.
+    const auto messy = shell::parseSeries("10,,abc,20.5,-3");
+    ASSERT_EQ(3u, messy.size());
+    EXPECT_DOUBLE_EQ(10, messy[0]);
+    EXPECT_DOUBLE_EQ(20.5, messy[1]);
+    EXPECT_DOUBLE_EQ(-3, messy[2]);
+    EXPECT_TRUE(shell::parseSeries("").empty());
+}
+
 TEST_F(StatusBarViewTest, ASummaryCardWithTheNewRolesOpensAsACard)
 {
     ASSERT_TRUE(bar->statusBar().registerServices());
@@ -665,7 +681,8 @@ TEST_F(StatusBarViewTest, ASummaryCardWithTheNewRolesOpensAsACard)
          test::layout(2, {{"x-bayu-summary-role", dbus::Variant(std::string("metric"))},
                           {"x-bayu-summary-title", dbus::Variant(std::string("CPU"))},
                           {"x-bayu-summary-value", dbus::Variant(std::string("23%"))},
-                          {"icon-name", dbus::Variant(std::string("cpu-symbolic"))}}),
+                          {"icon-name", dbus::Variant(std::string("cpu-symbolic"))},
+                          {"x-bayu-summary-series", dbus::Variant(std::string("20,23,28,23,21"))}}),
          test::layout(3, {{"x-bayu-summary-role", dbus::Variant(std::string("metric"))},
                           {"x-bayu-summary-title", dbus::Variant(std::string("RAM"))},
                           {"x-bayu-summary-value", dbus::Variant(std::string("2,8 GiB"))}}),
