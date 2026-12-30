@@ -325,6 +325,15 @@ public:
         });
         for (const char *method : {"Play", "Pause", "PlayPause", "Next", "Previous", "Stop"})
             player.addMethod(method, [this, method] { calls.push_back(method); });
+        player.addMethod("Seek", [this](int64_t offset) {
+            calls.push_back("Seek");
+            seekValues.push_back(offset);
+        });
+        player.addMethod("SetPosition", [this](dbus::ObjectPath trackId, int64_t position) {
+            calls.push_back("SetPosition");
+            seekTrackIds.push_back(trackId.path);
+            seekPositions.push_back(position);
+        });
         EXPECT_TRUE(root.publish());
         EXPECT_TRUE(player.publish());
         EXPECT_TRUE(bus->requestName("org.mpris.MediaPlayer2." + name));
@@ -343,6 +352,9 @@ public:
     int positionQueries = 0;
     dbus::VariantMap metadata;
     std::vector<std::string> calls;
+    std::vector<int64_t> seekValues;
+    std::vector<std::string> seekTrackIds;
+    std::vector<int64_t> seekPositions;
 };
 
 } // namespace
@@ -386,6 +398,51 @@ TEST(MprisTest, QueriesPositionWhilePlayingAndReadsTrackLength)
     music.positionMicros = 61000000;
     ASSERT_TRUE(test::runUntil([&] { return manager.current()->position() == 61.0; },
                                std::chrono::milliseconds(2500)));
+}
+
+TEST(MprisTest, SeeksAbsolutelyWithSetPositionWhenTrackIdIsKnown)
+{
+    test::DBusTestClient busClient;
+    FakePlayer music(busClient.connection.get(), "music");
+    music.metadata = {{"mpris:trackid", dbus::Variant(dbus::ObjectPath{"/org/music/track/1"})},
+                      {"mpris:length", dbus::Variant(int64_t(180000000))}};
+    music.positionMicros = 10000000;
+
+    shell::MprisManager manager(sessionBus());
+    ASSERT_TRUE(test::runUntil([&] { return manager.current() && manager.current()->isReady(); }));
+    ASSERT_TRUE(test::runUntil([&] { return manager.current()->position() == 10.0; }));
+
+    // MPRIS Seek(Offset) is relative; with a track id the seek must be the
+    // absolute SetPosition(TrackId, Position), not a relative Seek.
+    manager.current()->seek(42.0);
+    ASSERT_TRUE(test::runUntil([&] { return !music.calls.empty(); }));
+    EXPECT_EQ(music.calls, (std::vector<std::string>{"SetPosition"}));
+    ASSERT_EQ(music.seekTrackIds.size(), 1u);
+    EXPECT_EQ(music.seekTrackIds[0], "/org/music/track/1");
+    ASSERT_EQ(music.seekPositions.size(), 1u);
+    EXPECT_EQ(music.seekPositions[0], int64_t(42000000));
+    EXPECT_DOUBLE_EQ(manager.current()->position(), 42.0);
+}
+
+TEST(MprisTest, SeeksRelativelyWithoutATrackId)
+{
+    test::DBusTestClient busClient;
+    FakePlayer music(busClient.connection.get(), "music");
+    music.metadata = {{"mpris:length", dbus::Variant(int64_t(180000000))}};
+    music.positionMicros = 10000000;
+
+    shell::MprisManager manager(sessionBus());
+    ASSERT_TRUE(test::runUntil([&] { return manager.current() && manager.current()->isReady(); }));
+    ASSERT_TRUE(test::runUntil([&] { return manager.current()->position() == 10.0; }));
+
+    // Without mpris:trackid SetPosition is not available, so the fallback
+    // sends Seek with the delta from the current position (25 - 10 = 15 s).
+    manager.current()->seek(25.0);
+    ASSERT_TRUE(test::runUntil([&] { return !music.calls.empty(); }));
+    EXPECT_EQ(music.calls, (std::vector<std::string>{"Seek"}));
+    ASSERT_EQ(music.seekValues.size(), 1u);
+    EXPECT_EQ(music.seekValues[0], int64_t(15000000));
+    EXPECT_DOUBLE_EQ(manager.current()->position(), 25.0);
 }
 
 TEST(MprisTest, ShowsThePlayerThatLastStartedPlaying)

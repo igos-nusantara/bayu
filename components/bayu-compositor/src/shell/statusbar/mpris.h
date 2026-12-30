@@ -67,7 +67,9 @@ public:
     void playPause();
     void next();
     void previous();
-    // Seeks to `seconds` from the track's start (the Seek method).
+    // Seeks to `seconds` from the track's start. Prefers the absolute
+    // SetPosition(TrackId, Position) when mpris:trackid is known; otherwise
+    // falls back to a relative Seek(Offset) from the current position.
     void seek(double seconds);
 
     // Any property changed.
@@ -94,6 +96,9 @@ private:
     base::dbus::VariantMap m_playerProperties;
     base::dbus::VariantMap m_metadata;
     base::Timer m_positionPoll;
+    // Bumped on every seek so an in-flight Position query sent before the
+    // seek cannot overwrite the optimistic position with a stale reply.
+    uint64_t m_seekEpoch = 0;
     bool m_rootReady = false;
     bool m_playerReady = false;
 };

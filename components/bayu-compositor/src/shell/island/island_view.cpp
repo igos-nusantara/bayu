@@ -236,6 +236,12 @@ void IslandActionView::setToggleIcon(ToggleIcon icon)
     requestPaint();
 }
 
+void IslandActionView::setChevron(int direction)
+{
+    m_chevron = direction < 0 ? -1 : (direction > 0 ? 1 : 0);
+    requestPaint();
+}
+
 ui::SizeF IslandActionView::labelSize() const
 {
     return m_label->preferredSize();
@@ -440,6 +446,20 @@ void IslandActionView::paint(ui::Painter &painter)
                                   side, side},
                         ui::Color::rgb(0xFFFFFFu));
     }
+    // The hub's month navigation chevrons: crisp round-capped strokes, bright
+    // on hover/press so the 24 px target reads as a button.
+    if (m_chevron != 0) {
+        const double cx = rect.x + rect.width / 2.0;
+        const double cy = rect.y + rect.height / 2.0;
+        const double dir = m_chevron < 0 ? -1.0 : 1.0;
+        ui::Path chevron;
+        chevron.moveTo(cx - dir * 2.2, cy - 4.2);
+        chevron.lineTo(cx + dir * 2.2, cy);
+        chevron.lineTo(cx - dir * 2.2, cy + 4.2);
+        const ui::Color ink = isHovered() || m_pressed ? ui::Color::rgb(0xFFFFFFu)
+                                                       : ui::Color::rgb(0xCBD5E1u);
+        painter.fillPath(chevron.stroked(1.6, ui::LineCap::Round, ui::LineJoin::Round), ink);
+    }
 }
 
 void IslandActionView::pointerPress(const ui::PointerEvent &)
@@ -553,6 +573,7 @@ IslandView::IslandView()
     m_hubMonth->setVisible(false);
     m_hubCalPrev = addChild<IslandActionView>();
     m_hubCalPrev->setCircular(true, 24);
+    m_hubCalPrev->setChevron(-1);
     m_hubCalPrev->setVisible(false);
     m_hubCalPrev->onTaken = [this] {
         if (onCalendarPrev)
@@ -560,6 +581,7 @@ IslandView::IslandView()
     };
     m_hubCalNext = addChild<IslandActionView>();
     m_hubCalNext->setCircular(true, 24);
+    m_hubCalNext->setChevron(1);
     m_hubCalNext->setVisible(false);
     m_hubCalNext->onTaken = [this] {
         if (onCalendarNext)
@@ -705,6 +727,8 @@ void IslandView::updateScrubber(double position, double length)
     if (length > 0) {
         m_progressRemaining->setText("-" + islandFormatTime(length - position));
         m_progressRemaining->setVisible(true);
+    } else {
+        m_progressRemaining->setVisible(false);
     }
     requestPaint();
 }
@@ -959,9 +983,12 @@ void IslandView::layoutIdleHub(double p)
         d->setVisible(true);
     m_hubFooter->setVisible(true);
     m_hubNotifHeader->setVisible(true);
-    m_hubClearAll->setVisible(true);
+    m_hubClearAll->setVisible(!m_hubData.notifications.empty());
     for (size_t i = 0; i < m_hubNotifRows.size(); ++i) {
-        const bool has = i < m_hubData.notifications.size() && !m_hubNotifTitles[i]->text().empty();
+        // Show a row whenever the notification exists, even if its summary is
+        // empty (body/time still carry information) rather than silently
+        // dropping it while the count says it is there.
+        const bool has = i < m_hubData.notifications.size();
         m_hubNotifRows[i]->setVisible(has);
         // The icon shows when it resolved to a source; otherwise paint() draws
         // the vector-bell fallback, so the left edge is never blank.
@@ -1425,7 +1452,9 @@ void IslandView::layout()
         // The badge count label, over the amber disc paint() draws at the
         // bell's top-right; it fades out as the island expands.
         if (m_hubBadgeLabel) {
-            if (isClock && m_unreadCount > 0) {
+            // While Do Not Disturb is on the bell is replaced by the moon, so
+            // the count label must not linger over it as a stray artifact.
+            if (isClock && m_unreadCount > 0 && !m_dndActive) {
                 const double bellY = (rect.height - 13) / 2.0;
                 m_hubBadgeLabel->setGeometry({cTitleRect.x + cTitleRect.width + 7 + 10, bellY - 5, 14, 14});
                 m_hubBadgeLabel->setVisible(true);
@@ -2056,6 +2085,8 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
     if (onScrubber(event)) {
         m_seeking = true;
         m_lastSeekFraction = -1;
+        seekAt(event);
+        return;
     } else if (m_expanded && m_visualizerRect.width > 0 && inRect(m_visualizerRect, event.position)) {
         // The waveform is a decorative visualizer, not a scrubber: dragging
         // over it must neither seek nor collapse the card.
@@ -2077,7 +2108,6 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
     } else if (onPressed) {
         onPressed();
     }
-    seekAt(event);
 }
 
 void IslandView::pointerRelease(const ui::PointerEvent &event)
@@ -2110,6 +2140,8 @@ bool IslandView::onScrubber(const ui::PointerEvent &event) const
 
 void IslandView::seekAt(const ui::PointerEvent &event)
 {
+    if (m_progressRect.width <= 0)
+        return;
     const double fraction = std::clamp((event.position.x - m_progressRect.x) / m_progressRect.width, 0.0, 1.0);
     if (std::abs(fraction - m_lastSeekFraction) < 0.001)
         return;

@@ -743,7 +743,7 @@ void CompositorShell::initShell()
         for (const shell::Notification &notification : notifications->notifications().history().notifications()) {
             shell::IslandHubNotification row;
             row.appIcon = notification.appIcon;
-            row.title = notification.summary;
+            row.title = notification.summary.empty() ? notification.appName : notification.summary;
             row.body = notification.body;
             if (notification.created)
                 row.timeText = base::Locale::system().toString(
@@ -757,7 +757,9 @@ void CompositorShell::initShell()
         notifications->notifications().history().remove({row});
     };
     island->hubClearNotifications = [notifications] { notifications->notifications().history().clearAll(); };
-    island->nightLightActive = [this] { return m_nightLight && m_nightLight->strength() > 0.0; };
+    // Report the requested state (target) rather than the animated strength:
+    // toggling starts a 600 ms fade, and the hub's toggle must light at once.
+    island->nightLightActive = [this] { return m_nightLight && m_nightLight->target() > 0.0; };
     island->setNightLight = [this](bool on) {
         if (m_nightLight)
             m_nightLight->animateTo(on ? 1.0 : 0.0, std::chrono::milliseconds(600));

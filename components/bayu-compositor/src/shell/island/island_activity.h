@@ -43,6 +43,8 @@ struct IslandActivity
         std::string label;
         std::string icon;
         std::string id;
+
+        bool operator==(const Action &) const = default;
     };
 
     // The exporter's own string; an update with the same id replaces.
@@ -76,6 +78,8 @@ struct IslandActivity
     int priority = 10;
     // Up to three.
     std::vector<Action> actions;
+
+    bool operator==(const IslandActivity &) const = default;
 
     static constexpr size_t kMaxActions = 3;
 

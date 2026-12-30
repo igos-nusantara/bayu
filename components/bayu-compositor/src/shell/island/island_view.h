@@ -127,6 +127,10 @@ public:
     // its text instead of breaking words mid-string.
     ui::SizeF labelSize() const;
 
+    // A circular button's vector chevron: -1 points left, +1 points right
+    // (0 draws none). Used by the idle hub's month navigation.
+    void setChevron(int direction);
+
     // Taken on release; the island decides what it means.
     std::function<void()> onTaken;
 
@@ -155,6 +159,7 @@ private:
     Style m_style = Style::Pill;
     bool m_active = false;
     ToggleIcon m_toggleIcon = ToggleIcon::None;
+    int m_chevron = 0;
 };
 
 // Steps the media visualizer while the activity wants continuous frames: it

@@ -110,10 +110,15 @@ void MprisPlayer::refreshPosition()
     // Position is not sent in PropertiesChanged; ask for it directly. The
     // reply only updates the cache (no `changed`): consumers poll it on their
     // own cadence, and a scrubber tick must not rebuild the whole media card.
+    const uint64_t epoch = m_seekEpoch;
     m_calls.track([&](std::function<void()> finished) {
-        return m_player.getPropertyAsync("Position", [this, finished](const dbus::Reply &reply) {
-            if (const auto value = reply.value<dbus::Variant>())
-                m_playerProperties["Position"] = *value;
+        return m_player.getPropertyAsync("Position", [this, epoch, finished](const dbus::Reply &reply) {
+            // A reply requested before the user seeked is stale; applying it
+            // would bounce the scrubber back behind the seek target.
+            if (epoch == m_seekEpoch) {
+                if (const auto value = reply.value<dbus::Variant>())
+                    m_playerProperties["Position"] = *value;
+            }
             finished();
         });
     });
@@ -264,11 +269,27 @@ void MprisPlayer::seek(double seconds)
 {
     if (!canControl())
         return;
-    const int64_t microseconds = int64_t(std::max(0.0, seconds) * 1e6);
-    m_player.send("Seek", microseconds);
+    const int64_t target = int64_t(std::max(0.0, seconds) * 1e6);
+    const int64_t current = int64_t(std::max(0.0, position()) * 1e6);
+    // MPRIS `Seek(Offset)` seeks *by* an offset relative to the current
+    // position, not to an absolute timestamp. Use the absolute
+    // SetPosition(TrackId, Position) when the player exposes the track id;
+    // fall back to a relative Seek offset when it does not.
+    std::string trackPath;
+    if (const auto it = m_metadata.find("mpris:trackid"); it != m_metadata.end()) {
+        if (const auto path = it->second.get<dbus::ObjectPath>())
+            trackPath = path->path;
+        else if (const auto text = it->second.get<std::string>())
+            trackPath = *text;
+    }
+    if (!trackPath.empty() && trackPath.front() == '/')
+        m_player.send("SetPosition", dbus::ObjectPath{trackPath}, target);
+    else
+        m_player.send("Seek", target - current);
+    ++m_seekEpoch;
     // Optimistic cache: the next periodic Position query confirms the seek,
     // while consumers see the requested position right away.
-    m_playerProperties["Position"] = dbus::Variant(microseconds);
+    m_playerProperties["Position"] = dbus::Variant(target);
 }
 
 static bool playing(const MprisPlayer &player)

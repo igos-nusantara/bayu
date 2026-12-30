@@ -191,9 +191,9 @@ private:
     base::Subscription m_servicesSub;
     // The last media state mirrored, so an unchanged one is not rebuilt.
     MediaState m_lastMedia;
-    // Whether the privacy indicator was showing last, so an unchanged one is
-    // not rebuilt.
-    bool m_lastPrivacyActive = false;
+    // The privacy indicator's last subtitle (empty when hidden), so an
+    // unchanged one is not rebuilt while adding the second sensor updates it.
+    std::string m_lastPrivacySubtitle;
 };
 
 } // namespace bayu::shell

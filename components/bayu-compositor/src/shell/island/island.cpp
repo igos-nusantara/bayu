@@ -94,8 +94,11 @@ static IslandActivity makeClockActivity()
 static IslandActivity makeTimerActivity(int64_t remainingMs)
 {
     constexpr int64_t kTotalMs = 25 * 60 * 1000;
-    const int64_t minutes = (remainingMs + 59999) / 60000;
-    const int64_t seconds = (remainingMs % 60000 + 999) / 1000;
+    // Round the total up once, then split: rounding minutes and seconds
+    // separately produced values like "25:60" and an off-by-one minute.
+    const int64_t totalSeconds = std::max<int64_t>(0, (remainingMs + 999) / 1000);
+    const int64_t minutes = totalSeconds / 60;
+    const int64_t seconds = totalSeconds % 60;
     IslandActivity activity;
     activity.id = "timer";
     activity.kind = IslandActivity::Kind::Progress;
@@ -250,7 +253,7 @@ Island::Island(Shell *shell, std::string settingsPath)
     // The local timer activity's countdown: it starts at 25 minutes and ticks
     // down, hiding itself when it rests at zero.
     m_timerTick.setSingleShot(false);
-    m_timerTick.setInterval(std::chrono::seconds(30));
+    m_timerTick.setInterval(std::chrono::seconds(1));
     m_timerTick.onTimeout = [this] {
         const int64_t remainingMs = m_timerEndMs - nowEpochMs();
         if (remainingMs <= 0) {
@@ -461,7 +464,19 @@ void Island::onServicesChanged()
     // Media: mirror the MPRIS state as a media activity. `changed` also fires
     // for volume, Wi-Fi and the rest, so an unchanged media state is skipped.
     const MediaState media = m_services->media();
-    if (media != m_lastMedia) {
+    // While the same track is shown, the poll's estimator owns the displayed
+    // position: other service changes (volume, brightness, DND) also trigger
+    // this handler, and rebuilding the card from the player's last polled
+    // Position would nudge the scrubber backwards by up to a second.
+    const bool sameTrack = media.hasPlayer && m_lastMedia.hasPlayer
+            && media.identity == m_lastMedia.identity && media.title == m_lastMedia.title
+            && media.artist == m_lastMedia.artist && media.artUrl == m_lastMedia.artUrl
+            && media.length == m_lastMedia.length;
+    const bool keepDisplayedPosition = sameTrack && m_lastPolledPosition >= 0;
+    MediaState compared = media;
+    if (keepDisplayedPosition)
+        compared.position = m_lastMedia.position;
+    if (compared != m_lastMedia) {
         m_lastMedia = media;
         if (!media.hasPlayer) {
             hideActivity("media");
@@ -474,9 +489,10 @@ void Island::onServicesChanged()
             // track length. Without a length, the track shows empty.
             activity.kind = IslandActivity::Kind::Progress;
             activity.length = std::max(0.0, media.length);
+            const double shownPosition = keepDisplayedPosition ? m_lastPolledPosition : media.position;
             activity.position = media.length > 0
-                    ? std::clamp(media.position, 0.0, media.length)
-                    : std::max(0.0, media.position);
+                    ? std::clamp(shownPosition, 0.0, media.length)
+                    : std::max(0.0, shownPosition);
             activity.progress = activity.length > 0
                     ? IslandActivity::clampPercent(activity.position / activity.length * 100.0)
                     : 0.0;
@@ -502,19 +518,26 @@ void Island::onServicesChanged()
 
     // Privacy: a microphone or camera active shows the micro-dot indicator,
     // which takes the bar's rank-3 slot.
-    const bool privacyActive = m_services->cameraEnabled() || m_services->microphoneEnabled();
-    if (privacyActive != m_lastPrivacyActive) {
-        m_lastPrivacyActive = privacyActive;
-        if (privacyActive) {
-            const bool camera = m_services->cameraEnabled();
-            const bool mic = m_services->microphoneEnabled();
+    const bool camera = m_services->cameraEnabled();
+    const bool mic = m_services->microphoneEnabled();
+    // Compare the subtitle, not just the on/off flag, so starting the second
+    // sensor while the first already runs updates "Camera is active" to
+    // "Camera and microphone are active".
+    std::string privacySubtitle;
+    if (camera && mic)
+        privacySubtitle = tr("Camera and microphone are active");
+    else if (camera)
+        privacySubtitle = tr("Camera is active");
+    else if (mic)
+        privacySubtitle = tr("Microphone is active");
+    if (privacySubtitle != m_lastPrivacySubtitle) {
+        m_lastPrivacySubtitle = privacySubtitle;
+        if (!privacySubtitle.empty()) {
             IslandActivity activity;
             activity.id = "privacy";
             activity.category = IslandActivity::Category::CriticalAlert;
             activity.title = tr("Privacy");
-            activity.subtitle = camera && mic
-                ? tr("Camera and microphone are active")
-                : (camera ? tr("Camera is active") : tr("Microphone is active"));
+            activity.subtitle = privacySubtitle;
             // Below media (35) and recording (40), above the generic default.
             activity.priority = 25;
             updateActivity(std::move(activity));
@@ -523,11 +546,8 @@ void Island::onServicesChanged()
         }
     }
 
-    // The idle hub mirrors the services live: DND, the audio outputs and the
-    // battery row.
-    if (m_expanded && m_view->expansion() == IslandExpansion::IdleHub)
-        refreshHubData();
-    // The collapsed pill's bell badge and DND moon.
+    // The collapsed pill's bell badge and DND moon (which also refreshes the
+    // open idle hub's notification stack/toggles).
     refreshIdleBadge();
 }
 
@@ -661,6 +681,11 @@ void Island::refreshIdleBadge()
         unread = int(hubNotifications().size());
     const bool dnd = m_services && m_services->doNotDisturb();
     m_view->setIdleBadge(unread, dnd);
+    // The hub's notification stack (and DND toggle) mirrors the same source,
+    // so a notification arriving/leaving while the hub is open updates it
+    // live instead of waiting for the next reopen.
+    if (m_expanded && m_view->expansion() == IslandExpansion::IdleHub)
+        refreshHubData();
 }
 
 void Island::refreshHubData()
