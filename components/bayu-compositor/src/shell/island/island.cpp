@@ -499,6 +499,10 @@ void Island::updateActivity(IslandActivity activity)
 
 void Island::hideActivity(std::string id)
 {
+    // The idle clock is the baseline activity and must stay persistent: it
+    // cannot be dismissed by Close, the D-Bus Hide method or an app.
+    if (id == "clock")
+        return;
     auto it = std::find_if(m_activities.begin(), m_activities.end(),
                            [&id](const IslandActivity &a) { return a.id == id; });
     if (it == m_activities.end())
@@ -515,12 +519,19 @@ void Island::hideActivity(std::string id)
 void Island::refreshSlots()
 {
     m_slots = islandArbitrate(m_activities);
-    // The focused activity if it is still registered, else the primary.
+    // The focused activity (a secondary bubble opened from the bar) applies
+    // only while expanded and only while it is still registered; otherwise
+    // focus is dropped so the primary owns the pill and the actions again.
+    if (m_focusedId.empty() || !m_expanded) {
+        m_focusedId.clear();
+    }
     const IslandActivity *focused = nullptr;
     if (!m_focusedId.empty()) {
         for (const auto &a : m_activities)
             if (a.id == m_focusedId)
                 focused = &a;
+        if (!focused)
+            m_focusedId.clear();
     }
     if (!focused)
         focused = m_slots.primary;
@@ -674,6 +685,13 @@ void Island::setExpanded(bool expanded)
         return;
     m_expanded = expanded;
     if (!expanded) {
+        // Collapsing drops any secondary-bubble focus, so the collapsed pill
+        // and the next expansion show the primary activity again.
+        m_focusedId.clear();
+        if (m_slots.primary && m_current.id != m_slots.primary->id) {
+            m_current = *m_slots.primary;
+            m_view->setActivity(m_current, true);
+        }
         // Collapsing resets the expansion mode, so the next expansion shows
         // the primary card by default — unless a slot callback picks another.
         m_view->setExpansion(IslandExpansion::Card);
@@ -766,7 +784,9 @@ void Island::actionTaken(const std::string &id)
     if (m_current.id.empty())
         return;
     if (id == "close") {
-        hideActivity(m_current.id);
+        // The clock is the persistent baseline; its close action is ignored.
+        if (m_current.id != "clock")
+            hideActivity(m_current.id);
         return;
     }
     // The media controls drive the session's media service; its `changed`

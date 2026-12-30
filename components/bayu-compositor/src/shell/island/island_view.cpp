@@ -1627,9 +1627,11 @@ void IslandView::layout()
     m_visualizerRect = mediaCard ? visualizerRect : ui::RectF{};
     m_audioRect = mediaCard ? eAudioRect : ui::RectF{};
 
-    m_close->setVisible(true);
+    // The close button belongs to the card only: hidden and inert in the
+    // drawer and idle hub, so no invisible hit target sits at their corner.
+    m_close->setVisible(!drawer && !idleHub);
     m_close->setOpacity(cardFade);
-    m_close->setEnabled(!drawer && p > 0.5);
+    m_close->setEnabled(!drawer && !idleHub && p > 0.5);
     m_close->setGeometry(eCloseRect);
 
     for (size_t i = 0; i < m_actions.size(); ++i) {
