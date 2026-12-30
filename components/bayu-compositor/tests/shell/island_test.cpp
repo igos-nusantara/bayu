@@ -6,6 +6,14 @@
 #include "shell/island/island_calendar.h"
 #include "shell/island/island_spring.h"
 #include "shell/island/island_style.h"
+#include "shell/island/island_view.h"
+#include "ui/application.h"
+#include "ui/event.h"
+#include "ui/view.h"
+
+#include <algorithm>
+#include <functional>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
@@ -13,6 +21,9 @@ namespace {
 
 using namespace bayu::shell;
 namespace dbus = bayu::base::dbus;
+namespace ui = bayu::ui;
+using bayu::ui::PointF;
+using bayu::ui::PointerEvent;
 
 // --- IslandSpring ---
 
@@ -711,4 +722,249 @@ TEST(IslandHubTest, timerSitsBetweenTheClockAndPrivacy)
     EXPECT_TRUE(slots.overflow.empty());
 }
 
+// --- IslandView pointer routing -------------------------------------------
+//
+// These drive the real IslandView hit-testing and pointer handlers without a
+// compositor: the media card's controls and scrubber must be reachable at
+// their laid-out centres, carry the right action ids, and a scrubber press
+// must seek rather than collapse the card.
+
+namespace {
+
+// Exposes the protected pointer handlers the way Window calls them.
+class PointerIslandView : public IslandView
+{
+public:
+    void pressAt(PointF p)
+    {
+        PointerEvent event;
+        event.position = p;
+        pointerPress(event);
+    }
+    void releaseAt(PointF p)
+    {
+        PointerEvent event;
+        event.position = p;
+        pointerRelease(event);
+    }
+    void moveAt(PointF p)
+    {
+        PointerEvent event;
+        event.position = p;
+        pointerMove(event);
+    }
+    // View::layoutTree() is private; the protected IslandView::layout() is
+    // what positions the action and scrubber rects, so expose it directly.
+    void layoutNow() { layout(); }
+};
+
+// The view needs a ui::Application for text measurement; Embedded reuses the
+// test main's event loop and never opens a display or bus. Intentionally
+// leaked, like the compositor's own toolkit::application().
+ui::Application &testApplication()
+{
+    static char arg0[] = "island_test";
+    static char *argv[] = {arg0, nullptr};
+    static auto *application = new ui::Application(1, argv, ui::Application::Platform::Embedded);
+    return *application;
+}
+
+IslandActivity testMediaActivity(bool playing)
+{
+    IslandActivity media;
+    media.id = "media";
+    media.category = IslandActivity::Category::Media;
+    media.kind = IslandActivity::Kind::Progress;
+    media.title = "HAMA QOLBI";
+    media.subtitle = "HMA Al Anwar";
+    media.length = 421.461;
+    media.position = 120.0;
+    media.progress = IslandActivity::clampPercent(120.0 / 421.461 * 100.0);
+    media.wantsFrames = playing;
+    media.priority = 35;
+    media.actions = {
+        {"\xE2\x8F\xAE", "media-skip-backward-symbolic", "media-previous"},
+        {playing ? "\xE2\x8F\xB8" : "\xE2\x96\xB6",
+         playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic",
+         playing ? "media-pause" : "media-play"},
+        {"\xE2\x8F\xAD", "media-skip-forward-symbolic", "media-next"},
+    };
+    return media;
+}
+
+std::vector<const IslandActionView *> actionViews(const ui::View *root)
+{
+    std::vector<const IslandActionView *> result;
+    std::function<void(const ui::View *)> walk = [&](const ui::View *view) {
+        if (const auto *action = dynamic_cast<const IslandActionView *>(view))
+            result.push_back(action);
+        for (const auto &child : view->children())
+            walk(child.get());
+    };
+    walk(root);
+    return result;
+}
+
+// Lays the view out at the settled expanded media-card size.
+void settleExpandedMedia(PointerIslandView &view, bool playing = true)
+{
+    view.setActivity(testMediaActivity(playing), false);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, IslandMetrics::kExpandedWidth, IslandMetrics::kExpandedHeight});
+    view.layoutNow();
+}
+
 } // namespace
+
+TEST(IslandPointerTest, MediaControlsAreHitTargetsAndCarryActionIds)
+{
+    testApplication();
+    PointerIslandView view;
+    settleExpandedMedia(view, true);
+
+    std::vector<std::string> taken;
+    view.onActionTaken = [&](const std::string &id) { taken.push_back(id); };
+
+    std::vector<const IslandActionView *> live;
+    for (const auto *action : actionViews(&view)) {
+        if (action->isVisible() && action->isEnabled() && action->geometry().width > 0)
+            live.push_back(action);
+    }
+    // Close + previous + play/pause + next.
+    ASSERT_EQ(live.size(), 4u);
+
+    // The controls are the only accepting child views (labels do not take
+    // pointer input), so their hit zones must be disjoint and their centres
+    // inside the card: no two buttons overlap and no button lands outside the
+    // surface where the input region would clip it.
+    const auto contains = [](const ui::RectF &r, PointF p) {
+        return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+    };
+    for (const auto *action : live) {
+        const ui::RectF &r = action->geometry();
+        const PointF centre{r.x + r.width / 2.0, r.y + r.height / 2.0};
+        EXPECT_TRUE(contains(r, centre));
+        EXPECT_GE(r.x, 0.0);
+        EXPECT_GE(r.y, 0.0);
+        EXPECT_LE(r.x + r.width, IslandMetrics::kExpandedWidth);
+        EXPECT_LE(r.y + r.height, IslandMetrics::kExpandedHeight);
+        for (const auto *other : live) {
+            if (other == action)
+                continue;
+            EXPECT_FALSE(contains(other->geometry(), centre))
+                    << "control centres overlap at " << centre.x << "," << centre.y;
+        }
+    }
+
+    // Release each control the way IslandActionView does; the wired ids must
+    // reach the Island callback, with the middle button pausing a playing track.
+    for (const auto *action : live) {
+        if (action->onTaken)
+            action->onTaken();
+    }
+    EXPECT_NE(std::find(taken.begin(), taken.end(), "close"), taken.end());
+    EXPECT_NE(std::find(taken.begin(), taken.end(), "media-previous"), taken.end());
+    EXPECT_NE(std::find(taken.begin(), taken.end(), "media-next"), taken.end());
+    EXPECT_NE(std::find(taken.begin(), taken.end(), "media-pause"), taken.end());
+    EXPECT_EQ(std::find(taken.begin(), taken.end(), "media-play"), taken.end());
+}
+
+TEST(IslandPointerTest, PausedTrackWiresThePlayAction)
+{
+    testApplication();
+    PointerIslandView view;
+    settleExpandedMedia(view, false);
+
+    std::vector<std::string> taken;
+    view.onActionTaken = [&](const std::string &id) { taken.push_back(id); };
+
+    for (const auto *action : actionViews(&view)) {
+        if (action->isVisible() && action->isEnabled() && action->geometry().width > 0 && action->onTaken)
+            action->onTaken();
+    }
+    EXPECT_NE(std::find(taken.begin(), taken.end(), "media-play"), taken.end());
+    EXPECT_EQ(std::find(taken.begin(), taken.end(), "media-pause"), taken.end());
+}
+
+TEST(IslandPointerTest, ScrubberPressSeeksWithoutCollapsingTheCard)
+{
+    testApplication();
+    PointerIslandView view;
+    settleExpandedMedia(view, true);
+
+    bool collapsed = false;
+    double seekFraction = -1.0;
+    view.onPressed = [&] { collapsed = true; };
+    view.onSeek = [&](double fraction) { seekFraction = fraction; };
+
+    const ui::RectF bar = view.scrubberRect();
+    ASSERT_GT(bar.width, 100.0);
+    ASSERT_GT(bar.height, 0.0);
+
+    // A press at 30 % seeks immediately and must not toggle the card.
+    view.pressAt({bar.x + bar.width * 0.30, bar.y + bar.height / 2.0});
+    EXPECT_NEAR(seekFraction, 0.30, 0.01);
+    EXPECT_FALSE(collapsed);
+
+    // Dragging to 70 % follows the pointer.
+    view.moveAt({bar.x + bar.width * 0.70, bar.y + bar.height / 2.0});
+    EXPECT_NEAR(seekFraction, 0.70, 0.01);
+
+    // Releasing on the bar keeps the card open.
+    view.releaseAt({bar.x + bar.width * 0.70, bar.y + bar.height / 2.0});
+    EXPECT_FALSE(collapsed);
+}
+
+TEST(IslandPointerTest, VisualizerIsInertAndCardBackgroundCollapses)
+{
+    testApplication();
+    PointerIslandView view;
+    settleExpandedMedia(view, true);
+
+    bool collapsed = false;
+    double seekFraction = -1.0;
+    view.onPressed = [&] { collapsed = true; };
+    view.onSeek = [&](double fraction) { seekFraction = fraction; };
+
+    // The waveform zone (column 2) neither seeks nor collapses.
+    const ui::RectF visualizer = view.visualizerRect();
+    ASSERT_GT(visualizer.width, 50.0);
+    view.pressAt({visualizer.x + visualizer.width / 2.0, visualizer.y + visualizer.height / 2.0});
+    EXPECT_EQ(seekFraction, -1.0);
+    EXPECT_FALSE(collapsed);
+
+    // Empty card background (column 3, below the controls) toggles collapse.
+    view.pressAt({450.0, 126.0});
+    EXPECT_TRUE(collapsed);
+}
+
+TEST(IslandPointerTest, CollapsedPillPressExpandsAndNeverSeeks)
+{
+    testApplication();
+    PointerIslandView view;
+    settleExpandedMedia(view, true);
+    view.setExpanded(false, false);
+    view.setGeometry(ui::RectF{0, 0, IslandMetrics::kMaxCollapsedWidth, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    bool expanded = false;
+    double seekFraction = -1.0;
+    view.onPressed = [&] { expanded = true; };
+    view.onSeek = [&](double fraction) { seekFraction = fraction; };
+
+    view.pressAt({120.0, 13.0});
+    EXPECT_TRUE(expanded);
+    EXPECT_EQ(seekFraction, -1.0);
+}
+
+} // namespace
+// island_view.cpp asks the control-centre style helper for icon file paths;
+// the pointer-routing tests do not load SVG, so satisfy that one symbol
+// hermetically at global scope (the tests' own namespace is anonymous)
+// instead of linking the whole control-centre library.
+namespace bayu::shell::panel {
+std::string artwork(std::string_view /*name*/, bool /*white*/)
+{
+    return {};
+}
+} // namespace bayu::shell::panel

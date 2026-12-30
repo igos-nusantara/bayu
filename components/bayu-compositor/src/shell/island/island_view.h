@@ -267,6 +267,11 @@ public:
     // geometry to it instead of snapping.
     void setActivity(const IslandActivity &activity, bool animate);
     const IslandActivity &activity() const { return m_activity; }
+    // The current scrubber track rect in view coordinates (empty when the
+    // activity has no scrubber). Lets tests and automation target the bar.
+    ui::RectF scrubberRect() const { return m_progressRect; }
+    // The media visualizer's hit zone, so tests can prove it stays inert.
+    ui::RectF visualizerRect() const { return m_visualizerRect; }
     // Advances a media card's scrubber and timestamps in place — the light
     // per-second update while a track plays, without rebuilding the content
     // (MPRIS Position ticks do not otherwise reach the island).

@@ -120,6 +120,10 @@ private:
     // spring-interpolated shape, so clicks outside it fall through.
     void updateInputRegion();
     void actionTaken(const std::string &id);
+    // Flips the media card's play/pause control immediately after a click,
+    // before the player's PropertiesChanged round-trip, and rebinds the next
+    // click to the opposite command. Preserves the polled scrubber position.
+    void applyOptimisticPlayback(bool playing);
     // Regenerates the mirrored activities from the services' current state.
     void onServicesChanged();
     void emitPropertiesChanged();
@@ -161,6 +165,11 @@ private:
     base::Timer m_clockTimer;
     // Advances a playing track's scrubber between MPRIS property changes.
     base::Timer m_mediaPoll;
+    // Defers the optimistic play/pause card rebuild until the click's pointer
+    // release stack has fully unwound, so rebuilding the action callbacks
+    // never reassigns the std::function currently executing that click.
+    base::Timer m_playbackOptimisticTimer;
+    bool m_playbackOptimisticValue = false;
     // The scrubber's position tracking: the last accepted real Position and
     // when it was accepted, plus the position last pushed to the view. Between
     // the player's periodic Position queries the scrubber advances from

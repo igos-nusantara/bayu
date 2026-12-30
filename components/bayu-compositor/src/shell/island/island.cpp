@@ -154,8 +154,13 @@ Island::Island(Shell *shell, std::string settingsPath)
                 setExpanded(true);
             return;
         }
-        // Expanded: the collapse counts from the last hover change.
-        m_collapseTimer.start();
+        // Expanded: stay open for as long as the pointer is over the card —
+        // reading a long title, moving to a control or scrubbing must never
+        // hit the 6 s collapse. Arm the delay only once the pointer leaves.
+        if (hovered)
+            m_collapseTimer.stop();
+        else
+            m_collapseTimer.start();
     };
     m_view->onPressed = [this] { setExpanded(!m_expanded); };
     m_view->onActionTaken = [this](const std::string &id) { actionTaken(id); };
@@ -194,6 +199,14 @@ Island::Island(Shell *shell, std::string settingsPath)
     m_collapseTimer.setSingleShot(true);
     m_collapseTimer.setInterval(kCollapseDelay);
     m_collapseTimer.onTimeout = [this] { setExpanded(false); };
+
+    // The optimistic playback rebuild runs on a fresh event-loop turn, after
+    // the pointer release that requested it has finished.
+    m_playbackOptimisticTimer.setSingleShot(true);
+    m_playbackOptimisticTimer.setInterval(std::chrono::milliseconds(0));
+    m_playbackOptimisticTimer.onTimeout = [this] {
+        applyOptimisticPlayback(m_playbackOptimisticValue);
+    };
 
     m_subscriptions.push_back(m_shell->outputsChanged.connect([this] {
         if (m_window->isShown())
@@ -476,7 +489,15 @@ void Island::onServicesChanged()
     MediaState compared = media;
     if (keepDisplayedPosition)
         compared.position = m_lastMedia.position;
-    if (compared != m_lastMedia) {
+    // Close removes the media activity while m_lastMedia still describes the
+    // same track; without this the "unchanged" comparison skips the rebuild
+    // forever and the card cannot return on a later track/status change. A
+    // live player whose activity is missing therefore always re-syncs.
+    const bool mediaRegistered = std::any_of(
+            m_activities.begin(), m_activities.end(),
+            [](const IslandActivity &activity) { return activity.id == "media"; });
+    const bool mediaMissing = media.hasPlayer && !mediaRegistered;
+    if (compared != m_lastMedia || mediaMissing) {
         m_lastMedia = media;
         if (!media.hasPlayer) {
             hideActivity("media");
@@ -785,10 +806,17 @@ void Island::setExpanded(bool expanded)
         refreshHubData();
     }
     m_view->setExpanded(expanded, true);
-    if (expanded)
-        m_collapseTimer.start();
-    else
+    if (expanded) {
+        // The expansion is pointer-driven, so the pointer is normally still
+        // over the card: keep it open until it leaves (the hover handler arms
+        // the delay then). A non-pointer expansion starts the delay at once.
+        if (m_view->isHovered())
+            m_collapseTimer.stop();
+        else
+            m_collapseTimer.start();
+    } else {
         m_collapseTimer.stop();
+    }
     emitPropertiesChanged();
 }
 
@@ -873,17 +901,59 @@ void Island::actionTaken(const std::string &id)
     // The media controls drive the session's media service; its `changed`
     // comes back through onServicesChanged and refreshes the pill.
     if (m_services && m_current.id == "media") {
-        if (id == "media-previous")
+        if (id == "media-previous") {
             m_services->mediaPrevious();
-        else if (id == "media-play")
+        } else if (id == "media-play") {
             m_services->mediaPlay();
-        else if (id == "media-pause")
+            // Reflect the intent on the next event-loop turn; some players
+            // (notably a Flatpak Chromium over its D-Bus proxy) emit the status
+            // change late, and without this the button keeps the old command
+            // and a second click sends Pause again instead of resuming.
+            m_playbackOptimisticValue = true;
+            m_playbackOptimisticTimer.start();
+        } else if (id == "media-pause") {
             m_services->mediaPause();
-        else if (id == "media-next")
+            m_playbackOptimisticValue = false;
+            m_playbackOptimisticTimer.start();
+        } else if (id == "media-next") {
             m_services->mediaNext();
+        }
     }
     if (m_service)
         m_service->emitSignal("ActionTaken", m_current.id, id);
+}
+
+void Island::applyOptimisticPlayback(bool playing)
+{
+    // Keep the scrubber where the 1 s estimator/poll has advanced it in the
+    // view; the registry copy still holds the position from the last rebuild.
+    const double livePosition = m_view->activity().position;
+    for (IslandActivity &activity : m_activities) {
+        if (activity.id != "media")
+            continue;
+        activity.wantsFrames = playing;
+        // The middle action is the play/pause toggle (previous, toggle, next).
+        for (size_t i = 0; i < activity.actions.size(); ++i) {
+            IslandActivity::Action &action = activity.actions[i];
+            if (action.id != "media-play" && action.id != "media-pause")
+                continue;
+            action.id = playing ? "media-pause" : "media-play";
+            action.icon = playing ? "media-playback-pause-symbolic"
+                                  : "media-playback-start-symbolic";
+            action.label = playing ? "\xE2\x8F\xB8" : "\xE2\x96\xB6";
+            break;
+        }
+        activity.position = activity.length > 0
+                ? std::clamp(livePosition, 0.0, activity.length)
+                : std::max(0.0, livePosition);
+        activity.progress = activity.length > 0
+                ? IslandActivity::clampPercent(activity.position / activity.length * 100.0)
+                : 0.0;
+        break;
+    }
+    // Rebuild the card from the mutated activity so the toggle's bound
+    // callback carries the new command id for the very next click.
+    refreshSlots();
 }
 
 void Island::emitPropertiesChanged()

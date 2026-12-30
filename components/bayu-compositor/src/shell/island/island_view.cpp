@@ -2106,7 +2106,13 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
         if (onOverflowTaken)
             onOverflowTaken();
     } else if (onPressed) {
-        onPressed();
+        // While the expanded card is still morphing open, its controls are
+        // faded out and disabled; a press that lands between them must not
+        // toggle the card shut before the user can reach a button. Once open,
+        // a background press collapses it as usual.
+        const bool stillOpening = m_expanded && m_morphProgress < 0.5;
+        if (!stillOpening)
+            onPressed();
     }
 }
 
