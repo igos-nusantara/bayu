@@ -6,10 +6,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
+#include "shell/island/island_calendar.h"
+
 #include "base/i18n.h"
+#include "base/locale.h"
 #include "base/url.h"
 #include "shell/controlcenter/panel_style.h"
 #include "ui/image_view.h"
@@ -342,6 +346,118 @@ IslandView::IslandView()
         row->setVisible(false);
         m_drawerRows.push_back(row);
     }
+    // The idle hub's views (State 02): a mini calendar, a notification stack
+    // and quick toggles + a battery row. Created once, hidden until the hub
+    // is laid out; their text is filled by setIdleHubData.
+    m_hubMonth = addChild<ui::Label>();
+    m_hubMonth->setFontSize(12);
+    m_hubMonth->setWeight(700);
+    m_hubMonth->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_hubMonth->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+    m_hubMonth->setVisible(false);
+    m_hubCalPrev = addChild<IslandActionView>("‹");
+    m_hubCalPrev->setFill(0x141826u);
+    m_hubCalPrev->setVisible(false);
+    m_hubCalPrev->onTaken = [this] {
+        if (onCalendarPrev)
+            onCalendarPrev();
+    };
+    m_hubCalNext = addChild<IslandActionView>("›");
+    m_hubCalNext->setFill(0x141826u);
+    m_hubCalNext->setVisible(false);
+    m_hubCalNext->onTaken = [this] {
+        if (onCalendarNext)
+            onCalendarNext();
+    };
+    for (int i = 0; i < 7; ++i) { // weekday headers
+        ui::Label *wd = addChild<ui::Label>();
+        wd->setFontSize(10);
+        wd->setWeight(600);
+        wd->setTextAlignment(ui::Label::TextAlignment::Center);
+        wd->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+        wd->setVisible(false);
+        m_hubWeekdays.push_back(wd);
+    }
+    for (int i = 0; i < 42; ++i) { // date cells
+        ui::Label *d = addChild<ui::Label>();
+        d->setFontSize(11);
+        d->setTextAlignment(ui::Label::TextAlignment::Center);
+        d->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
+        d->setVisible(false);
+        m_hubDates.push_back(d);
+    }
+    m_hubFooter = addChild<ui::Label>();
+    m_hubFooter->setFontSize(11);
+    m_hubFooter->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubFooter->setVisible(false);
+    m_hubNotifHeader = addChild<ui::Label>();
+    m_hubNotifHeader->setFontSize(10);
+    m_hubNotifHeader->setWeight(600);
+    m_hubNotifHeader->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubNotifHeader->setVisible(false);
+    // The quick controls' header, styled like the notification stack's.
+    m_hubQuickHeader = addChild<ui::Label>();
+    m_hubQuickHeader->setFontSize(10);
+    m_hubQuickHeader->setWeight(600);
+    m_hubQuickHeader->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubQuickHeader->setVisible(false);
+    m_hubClearAll = addChild<IslandActionView>();
+    m_hubClearAll->setFill(0x141826u);
+    m_hubClearAll->setVisible(false);
+    m_hubClearAll->onTaken = [this] {
+        if (onNotificationTaken)
+            onNotificationTaken("clear");
+    };
+    for (int i = 0; i < 4; ++i) { // notification rows: a clickable pill with
+                                  // the app icon, title, time and body over it
+        IslandActionView *row = addChild<IslandActionView>();
+        row->setFill(0x141826u);
+        row->setVisible(false);
+        const std::string id = std::to_string(i);
+        row->onTaken = [this, id] {
+            if (onNotificationTaken)
+                onNotificationTaken(id);
+        };
+        m_hubNotifRows.push_back(row);
+        ui::ImageView *icon = addChild<ui::ImageView>();
+        icon->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
+        icon->setCornerRadius(6);
+        icon->setVisible(false);
+        m_hubNotifIcons.push_back(icon);
+        ui::Label *title = addChild<ui::Label>();
+        title->setFontSize(12);
+        title->setWeight(600);
+        title->setElide(ui::Label::Elide::Right);
+        title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+        title->setVisible(false);
+        m_hubNotifTitles.push_back(title);
+        ui::Label *time = addChild<ui::Label>();
+        time->setFontSize(11);
+        time->setTextAlignment(ui::Label::TextAlignment::Right);
+        time->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+        time->setVisible(false);
+        m_hubNotifTimes.push_back(time);
+        ui::Label *body = addChild<ui::Label>();
+        body->setFontSize(11);
+        body->setElide(ui::Label::Elide::Right);
+        body->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+        body->setVisible(false);
+        m_hubNotifBodies.push_back(body);
+    }
+    m_hubNotifEmpty = addChild<ui::Label>();
+    m_hubNotifEmpty->setFontSize(12);
+    m_hubNotifEmpty->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_hubNotifEmpty->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubNotifEmpty->setVisible(false);
+    for (int i = 0; i < 4; ++i) { // quick toggles
+        IslandActionView *toggle = addChild<IslandActionView>();
+        toggle->setVisible(false);
+        m_hubToggles.push_back(toggle);
+    }
+    m_hubBattery = addChild<ui::Label>();
+    m_hubBattery->setFontSize(11);
+    m_hubBattery->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+    m_hubBattery->setVisible(false);
     // An empty activity snaps to the pill's minimum, so the first frame is
     // never zero-sized.
     updateGeometry(false);
@@ -431,6 +547,225 @@ void IslandView::setSlots(const IslandSlots &slots)
         }
     }
     updateGeometry(true);
+}
+
+void IslandView::setIdleBadge(int unreadCount, bool dndActive)
+{
+    if (unreadCount == m_unreadCount && dndActive == m_dndActive)
+        return;
+    m_unreadCount = unreadCount;
+    m_dndActive = dndActive;
+    requestPaint();
+}
+
+void IslandView::setIdleHubData(const IslandIdleHubData &data)
+{
+    m_hubData = data;
+    const base::Locale &loc = base::Locale::system();
+
+    // Column 1 — the mini calendar: the month header and the weekday headers.
+    std::string month = loc.monthName(data.calMonth, base::Locale::FormatType::Long);
+    for (char &c : month)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    m_hubMonth->setText(month + " " + std::to_string(data.calYear));
+    for (int i = 0; i < 7; ++i) {
+        // The grid is Sunday-first; dayName is 1-based with Sunday = 7.
+        const int dayIndex = (i == 0) ? 7 : i;
+        m_hubWeekdays[i]->setText(loc.standaloneDayName(dayIndex, base::Locale::FormatType::Narrow));
+    }
+    const int64_t nowSec = std::chrono::duration_cast<std::chrono::seconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
+    m_hubFooter->setText(tr("Today: ") +
+                         loc.toString(base::DateTime::fromSecondsSinceEpoch(nowSec),
+                                      base::Locale::FormatType::Short));
+
+    // Column 2 — the notification stack.
+    m_hubNotifHeader->setText(std::string(tr("Notifications")) + " (" + std::to_string(data.unreadCount) + ")");
+    m_hubClearAll->setLabel(tr("Clear all"));
+    const size_t shown = std::min(m_hubNotifTitles.size(), data.notifications.size());
+    for (size_t i = 0; i < m_hubNotifTitles.size(); ++i) {
+        const bool has = i < shown;
+        m_hubNotifRows[i]->setVisible(has);
+        m_hubNotifIcons[i]->setVisible(has && !data.notifications[i].appIcon.empty());
+        m_hubNotifTitles[i]->setVisible(has);
+        m_hubNotifTimes[i]->setVisible(has);
+        m_hubNotifBodies[i]->setVisible(has && !data.notifications[i].body.empty());
+        if (has) {
+            m_hubNotifTitles[i]->setText(data.notifications[i].title);
+            m_hubNotifTimes[i]->setText(data.notifications[i].timeText);
+            m_hubNotifBodies[i]->setText(data.notifications[i].body);
+            if (!data.notifications[i].appIcon.empty()) {
+                // The icon is an icon name or a local file; only a resolvable
+                // path is set, so a bare icon name leaves the row's tint blank.
+                std::string icon = data.notifications[i].appIcon;
+                if (base::url::isLocalFile(icon))
+                    icon = base::url::toLocalFile(icon).value_or(icon);
+                else if (!icon.starts_with("/"))
+                    icon.clear();
+                m_hubNotifIcons[i]->setSource(icon);
+            }
+        }
+    }
+    m_hubNotifEmpty->setText(tr("No notifications"));
+    m_hubNotifEmpty->setVisible(data.notifications.empty());
+
+    // Column 3 — the quick toggles and the battery row. The two stateful
+    // toggles light up while their feature is on; the two momentary ones keep
+    // the resting fill. Each label is a tr() literal so xgettext extracts it
+    // (a raw array passed through tr(variable) would be invisible to it).
+    m_hubQuickHeader->setText(tr("Quick controls"));
+    static const char *const kToggleIds[] = {"dnd", "nightlight", "timer", "audio"};
+    const bool toggleStates[] = {data.doNotDisturb, data.nightLight, false, false};
+    for (size_t i = 0; i < m_hubToggles.size() && i < 4; ++i) {
+        const char *label = nullptr;
+        switch (i) {
+        case 0:
+            label = tr("Do Not Disturb");
+            break;
+        case 1:
+            label = tr("Night Light");
+            break;
+        case 2:
+            label = tr("Start timer");
+            break;
+        default:
+            label = tr("Audio output");
+            break;
+        }
+        m_hubToggles[i]->setLabel(label);
+        m_hubToggles[i]->setFill(toggleStates[i] ? 0x2E4A66u : 0x141826u);
+        const std::string id = kToggleIds[i];
+        m_hubToggles[i]->onTaken = [this, id] {
+            if (onHubToggle)
+                onHubToggle(id);
+        };
+    }
+    std::string battery = std::string(tr("Battery")) + ": " + std::to_string(data.batteryPercent) + "%";
+    if (!data.batteryStatus.empty())
+        battery += " (" + data.batteryStatus + ")";
+    m_hubBattery->setText(battery);
+
+    requestLayout();
+    requestPaint();
+}
+
+void IslandView::layoutIdleHub(double p)
+{
+    const ui::RectF rect = localRect();
+    const double pad = IslandMetrics::kContentPaddingH;
+    const double padV = IslandMetrics::kContentPaddingV;
+    const double contentW = rect.width - 2 * pad;
+    const double gap = IslandMetrics::kIdleHubColGap;
+    // Three columns (32 / 38 / 30) of the width left after the two gaps.
+    const double availW = contentW - 2 * gap;
+    const double col1W = availW * IslandMetrics::kIdleHubCol1;
+    const double col2W = availW * IslandMetrics::kIdleHubCol2;
+    const double col3W = availW - col1W - col2W;
+    const double col1X = pad;
+    const double col2X = pad + col1W + gap;
+    const double col3X = col2X + col2W + gap;
+    const double topY = padV;
+
+    // Show the hub's views; the card/drawer views fade out (cardFade = 0).
+    m_hubMonth->setVisible(true);
+    m_hubCalPrev->setVisible(true);
+    m_hubCalNext->setVisible(true);
+    for (ui::Label *wd : m_hubWeekdays)
+        wd->setVisible(true);
+    for (ui::Label *d : m_hubDates)
+        d->setVisible(true);
+    m_hubFooter->setVisible(true);
+    m_hubNotifHeader->setVisible(true);
+    m_hubClearAll->setVisible(true);
+    for (size_t i = 0; i < m_hubNotifRows.size(); ++i) {
+        const bool has = i < m_hubData.notifications.size() && !m_hubNotifTitles[i]->text().empty();
+        m_hubNotifRows[i]->setVisible(has);
+        m_hubNotifIcons[i]->setVisible(has && !m_hubData.notifications[i].appIcon.empty());
+        m_hubNotifTitles[i]->setVisible(has);
+        m_hubNotifTimes[i]->setVisible(has);
+        m_hubNotifBodies[i]->setVisible(has && !m_hubData.notifications[i].body.empty());
+    }
+    m_hubNotifEmpty->setVisible(m_hubData.notifications.empty());
+    for (IslandActionView *tg : m_hubToggles)
+        tg->setVisible(true);
+    m_hubBattery->setVisible(true);
+
+    // Column 1 — the calendar: a header row (< month >), the weekday row, the
+    // 6×7 date grid, and the footer.
+    const double headerH = 22;
+    const double navW = 24;
+    m_hubCalPrev->setGeometry({col1X, topY, navW, headerH});
+    m_hubCalNext->setGeometry({col1X + col1W - navW, topY, navW, headerH});
+    m_hubMonth->setGeometry({col1X + navW, topY, col1W - 2 * navW, headerH});
+
+    const double weekdayY = topY + headerH + 6;
+    const double cellW = col1W / 7.0;
+    const double cellH = 24;
+    for (int i = 0; i < 7; ++i)
+        m_hubWeekdays[i]->setGeometry({col1X + i * cellW, weekdayY, cellW, 16});
+
+    const auto grid = islandCalendarMonth(m_hubData.calYear, m_hubData.calMonth, m_hubData.todayYear,
+                                          m_hubData.todayMonth, m_hubData.todayDay);
+    const double gridY = weekdayY + 18;
+    m_hubTodayCell = -1;
+    for (int i = 0; i < 42; ++i) {
+        const int row = i / 7;
+        const int col = i % 7;
+        const IslandCalendarDay &day = grid.days[i];
+        m_hubDates[i]->setGeometry({col1X + col * cellW, gridY + row * cellH, cellW, cellH});
+        m_hubDates[i]->setText(day.isBlank() ? std::string() : std::to_string(day.day));
+        // Today: a cyan -> violet glowing pill behind the number (painted in
+        // paint()), bold cyan ink; the rest the muted body colour.
+        m_hubDates[i]->setColor(ui::ColorRecipe(day.isToday
+                                                    ? ui::Color::rgb(0xFFFFFFu)
+                                                    : ui::Color::rgb(0xD8D8D8u)));
+        m_hubDates[i]->setWeight(day.isToday ? 700 : 400);
+        if (day.isToday)
+            m_hubTodayCell = i;
+    }
+    m_hubFooter->setGeometry({col1X, gridY + 6 * cellH + 6, col1W, 16});
+
+    // Column 2 — the notifications: a header row, the rows, or the empty
+    // state. Each row is a clickable pill: the app icon at its left, the bold
+    // title with the timestamp's short time at its right, the body preview
+    // below.
+    m_hubNotifHeader->setGeometry({col2X, topY, col2W * 0.6, 16});
+    m_hubClearAll->setGeometry({col2X + col2W - 90, topY - 3, 90, 22});
+    const double rowY = topY + 26;
+    const double rowH = 42;
+    const double rowGap = 4;
+    for (size_t i = 0; i < m_hubNotifRows.size(); ++i) {
+        if (!m_hubNotifRows[i]->isVisible())
+            continue;
+        const double y = rowY + i * (rowH + rowGap);
+        m_hubNotifRows[i]->setGeometry({col2X, y, col2W, rowH});
+        // The icon: 24x24, vertically centred in the row.
+        m_hubNotifIcons[i]->setGeometry({col2X + 8, y + (rowH - 24) / 2.0, 24, 24});
+        // The title (left, leaving room for the icon and the time) and the
+        // time (right); the body preview under the title.
+        m_hubNotifTitles[i]->setGeometry({col2X + 38, y + 6, col2W - 38 - 46, 16});
+        m_hubNotifTimes[i]->setGeometry({col2X + col2W - 44, y + 6, 40, 16});
+        m_hubNotifBodies[i]->setGeometry({col2X + 38, y + 23, col2W - 38 - 8, 14});
+    }
+    m_hubNotifEmpty->setGeometry({col2X, rowY + 20, col2W, 20});
+
+    // Column 3 — the quick controls header, the quick toggles (2×2) and the
+    // battery row.
+    m_hubQuickHeader->setVisible(true);
+    m_hubQuickHeader->setGeometry({col3X, topY, col3W, 16});
+    const double toggleW = (col3W - 8) / 2.0;
+    const double toggleH = 40;
+    const double togglesY = topY + 24;
+    for (size_t i = 0; i < m_hubToggles.size() && i < 4; ++i) {
+        const int tx = i % 2;
+        const int ty = i / 2;
+        m_hubToggles[i]->setGeometry({col3X + tx * (toggleW + 8), togglesY + ty * (toggleH + 8), toggleW, toggleH});
+    }
+    m_hubBattery->setGeometry({col3X, rect.height - padV - 16, col3W, 16});
+
+    // The header labels' tracked-uppercase styling.
+    m_hubNotifHeader->setWeight(600);
 }
 
 void IslandView::setPresence(double presence)
@@ -574,6 +909,10 @@ void IslandView::computeGeometry()
     int shown = 0;
     if (m_slots.primary) {
         barWidth += IslandMetrics::kCollapsedIconSize + kCollapsedGap + titleWidth + 2 * pad;
+        // The idle clock's bell (or the DND moon) sits just past its title,
+        // with its glowing badge; reserve its width so the pill never clips.
+        if (m_slots.primary->id == "clock")
+            barWidth += 22;
         ++shown;
     }
     if (m_slots.secondary && m_secondarySize.width > 0) {
@@ -592,9 +931,13 @@ void IslandView::computeGeometry()
         barWidth += gap * (shown - 1);
     m_collapsedGeometry = IslandGeometry{std::max(barWidth, IslandMetrics::kMinCollapsedWidth),
                                          IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight / 2};
-    // Expanded: the focused card, or the Quick Status Drawer.
+    // Expanded: the focused card, the idle hub, or the Quick Status Drawer.
     if (m_expansion == IslandExpansion::Drawer) {
         m_expandedGeometry = islandDrawerGeometry(m_slots);
+    } else if (m_expansion == IslandExpansion::IdleHub) {
+        // The idle hub: the wide calendar / notifications / quick-controls card.
+        m_expandedGeometry = IslandGeometry{IslandMetrics::kIdleHubWidth, IslandMetrics::kIdleHubHeight,
+                                            IslandMetrics::kExpandedBottomRadius};
     } else if (m_expansion == IslandExpansion::Compact) {
         // The compact card: the narrow, stacked layout. The stacked height
         // formula applies even to media activities, which the rich card gives
@@ -811,13 +1154,16 @@ void IslandView::layout()
     // takes the icon's place, resizing with the morph. On the drawer they fade
     // out as the stacked rows fade in.
     const bool drawer = m_expansion == IslandExpansion::Drawer;
-    const double cardFade = drawer ? 0 : p;
+    const bool idleHub = m_expansion == IslandExpansion::IdleHub;
+    // The card's own views fade out for the drawer and the idle hub, which
+    // replace them with their own content.
+    const double cardFade = (drawer || idleHub) ? 0 : p;
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
     m_art->setSourceSize({m_iconRect.width, m_iconRect.height});
-    m_art->setOpacity(drawer ? 1 - p : 1);
+    m_art->setOpacity((drawer || idleHub) ? 1 - p : 1);
     m_title->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
-    m_title->setOpacity(drawer ? 1 - p : 1);
+    m_title->setOpacity((drawer || idleHub) ? 1 - p : 1);
 
     // The expanded-only content crossfades in with the morph.
     m_eyebrow->setVisible(hasEyebrow);
@@ -867,6 +1213,35 @@ void IslandView::layout()
                                           rect.width - 2 * IslandMetrics::kPadding, kDrawerRowHeight - 8});
             ry += kDrawerRowHeight;
         }
+    }
+
+    // The idle hub: lay out its three columns when it is the expansion mode;
+    // otherwise hide its views so they never linger over the card or drawer.
+    if (idleHub) {
+        layoutIdleHub(p);
+    } else {
+        for (ui::Label *v : {m_hubMonth, m_hubFooter, m_hubNotifHeader, m_hubQuickHeader, m_hubNotifEmpty,
+                             m_hubBattery})
+            v->setVisible(false);
+        for (ui::Label *v : m_hubWeekdays)
+            v->setVisible(false);
+        for (ui::Label *v : m_hubDates)
+            v->setVisible(false);
+        for (ui::Label *v : m_hubNotifTitles)
+            v->setVisible(false);
+        for (ui::Label *v : m_hubNotifTimes)
+            v->setVisible(false);
+        for (ui::Label *v : m_hubNotifBodies)
+            v->setVisible(false);
+        for (IslandActionView *v : m_hubNotifRows)
+            v->setVisible(false);
+        for (ui::ImageView *v : m_hubNotifIcons)
+            v->setVisible(false);
+        m_hubCalPrev->setVisible(false);
+        m_hubCalNext->setVisible(false);
+        m_hubClearAll->setVisible(false);
+        for (IslandActionView *v : m_hubToggles)
+            v->setVisible(false);
     }
 
     // The collapsed bar's secondary bubble, privacy dot and overflow cluster
@@ -919,6 +1294,35 @@ void IslandView::paint(ui::Painter &painter)
                     {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.40)}};
     painter.fillPath(ring, border);
 
+    // The idle hub's furniture: a hairline down each column seam, and the
+    // today cell's cyan -> violet glowing pill behind its number. Both fade
+    // in with the morph, so the pill never sits on the collapsed bar.
+    if (m_expansion == IslandExpansion::IdleHub && m_morphProgress > 0.5) {
+        const double hubFade = (m_morphProgress - 0.5) * 2.0;
+        const double contentW = bounds.width - 2 * IslandMetrics::kContentPaddingH;
+        const double availW = contentW - 2 * IslandMetrics::kIdleHubColGap;
+        const double col1W = availW * IslandMetrics::kIdleHubCol1;
+        const double col2W = availW * IslandMetrics::kIdleHubCol2;
+        const double seamY = IslandMetrics::kContentPaddingV;
+        const double seamH = bounds.height - 2 * IslandMetrics::kContentPaddingV;
+        const double seam1 = IslandMetrics::kContentPaddingH + col1W + IslandMetrics::kIdleHubColGap / 2.0;
+        const double seam2 = seam1 + IslandMetrics::kIdleHubColGap + col2W;
+        for (double seamX : {seam1, seam2}) {
+            painter.fillRoundedRect(ui::RectF{seamX - 0.5, seamY, 1, seamH}, 0.5,
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.08 * hubFade));
+        }
+        if (m_hubTodayCell >= 0 && m_hubTodayCell < 42) {
+            const ui::RectF cell = m_hubDates[size_t(m_hubTodayCell)]->geometry();
+            const ui::RectF pill{cell.x + 3, cell.y + 2, cell.width - 6, cell.height - 4};
+            ui::LinearGradient glow;
+            glow.start = {pill.x, pill.y};
+            glow.end = {pill.x + pill.width, pill.y + pill.height};
+            glow.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(hubFade)},
+                          {1.0, ui::Color::rgb(0x9B6BFFu).withAlpha(hubFade)}};
+            painter.fillRoundedRect(pill, pill.height / 2, glow);
+        }
+    }
+
     // The collapsed bar's secondary bubble and privacy micro-dot, drawn behind
     // their views; they fade out as the expanded card fades in.
     const double barFade = 1 - m_morphProgress;
@@ -933,6 +1337,33 @@ void IslandView::paint(ui::Painter &painter)
             const ui::Color dot = ui::Color::rgb(0x4ADE80u); // green: mic/camera
             painter.drawShadow(m_privacyRect, m_privacyRect.width / 2, 4, dot.withAlpha(0.45 * barFade));
             painter.fillEllipse(m_privacyRect, dot.withAlpha(0.95 * barFade));
+        }
+        // The idle pill's notification furniture (State 01): the bell with its
+        // compact glowing unread badge, or the crescent moon while Do Not
+        // Disturb is on. It sits just past the clock's title.
+        if (m_slots.primary && m_slots.primary->id == "clock") {
+            const ui::RectF title = m_title->geometry();
+            const double side = 13;
+            const double bx = title.x + title.width + 7;
+            const double by = (bounds.height - side) / 2.0;
+            if (m_dndActive) {
+                // The crescent moon: a disc with an offset disc cut out.
+                ui::Path moon;
+                moon.setFillRule(ui::Path::FillRule::EvenOdd);
+                moon.addEllipse(ui::RectF{bx, by, side, side});
+                moon.addEllipse(ui::RectF{bx + side * 0.35, by - side * 0.25, side, side});
+                painter.fillPath(moon, ui::Color::rgb(0xCBD5E1u).withAlpha(0.92 * barFade));
+            } else {
+                painter.drawSvg(panel::artwork("bell-symbolic", true), ui::RectF{bx, by, side, side},
+                                ui::Color::rgb(0xFFFFFFu).withAlpha(0.85 * barFade));
+                if (m_unreadCount > 0) {
+                    // The compact glowing unread badge at the bell's crown.
+                    const ui::RectF badge{bx + side - 4, by - 3, 8, 8};
+                    painter.drawShadow(badge, badge.width / 2, 3,
+                                       ui::Color::rgb(0x5CE1E6u).withAlpha(0.55 * barFade));
+                    painter.fillEllipse(badge, ui::Color::rgb(0x5CE1E6u).withAlpha(0.95 * barFade));
+                }
+            }
         }
     }
 

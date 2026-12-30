@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 11:10+0700\n"
+"POT-Creation-Date: 2026-12-30 13:26+0700\n"
 "PO-Revision-Date: 2026-10-25 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -117,6 +117,7 @@ msgid "Dark Mode"
 msgstr "ダークモード"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "おやすみモード"
 
@@ -220,7 +221,7 @@ msgstr "バランス"
 msgid "Performance"
 msgstr "パフォーマンス"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "バッテリー"
 
@@ -323,6 +324,26 @@ msgstr "閉じる"
 msgid "Empty Trash"
 msgstr "ゴミ箱を空にする"
 
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "タイマー"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "残り分数"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "充電中"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "放電中"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "満充電"
+
 #: src/shell/island/island.cpp
 msgid "Recording screen"
 msgstr "画面を記録中"
@@ -359,6 +380,38 @@ msgstr "カメラがオンです"
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
 msgstr "マイクがオンです"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "今日: "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "通知"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "すべて消去"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "通知はありません"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "クイックコントロール"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "ナイトライト"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "タイマー開始"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "オーディオ出力"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"
@@ -551,10 +604,6 @@ msgstr "クリップボード"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "その他の場所…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "タイマー"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -872,6 +921,3 @@ msgstr "スクリーンショット;画面収録;撮影;収録;screenshot;screen
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Wi-Fi 設定"
-
-#~ msgid "Start"
-#~ msgstr "スタート"

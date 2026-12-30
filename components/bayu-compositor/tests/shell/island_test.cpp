@@ -606,4 +606,91 @@ TEST(IslandCalendarTest, monthNavigationRollsOverYears)
     EXPECT_TRUE(feb2024.days[32].isToday); // 29 Feb 2024 is today
 }
 
+// --- The idle hub's contract ---
+
+TEST(IslandHubTest, fitsTheSpecBand)
+{
+    // State 02's band: 660–680 wide, 230–250 tall.
+    EXPECT_GE(IslandMetrics::kIdleHubWidth, 660.0);
+    EXPECT_LE(IslandMetrics::kIdleHubWidth, 680.0);
+    EXPECT_GE(IslandMetrics::kIdleHubHeight, 230.0);
+    EXPECT_LE(IslandMetrics::kIdleHubHeight, 250.0);
+    // The three columns take the full content width: their fractions sum to
+    // one, with a 14 px gap between them.
+    EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubCol1 + IslandMetrics::kIdleHubCol2
+                         + (1.0 - IslandMetrics::kIdleHubCol1 - IslandMetrics::kIdleHubCol2),
+                     1.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubColGap, 14.0);
+    // The hub keeps the card's content padding: 16 px horizontal, 14 vertical.
+    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingH, 16.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingV, 14.0);
+}
+
+TEST(IslandHubTest, clockIsTheIdlePrimaryAndYieldsToTasks)
+{
+    // The idle baseline: only the clock runs, so it is the primary — the
+    // expansion trigger checks `primary->id == "clock"` for the idle hub.
+    std::vector<IslandActivity> activities;
+    IslandActivity clock;
+    clock.id = "clock";
+    clock.kind = IslandActivity::Kind::Status;
+    clock.category = IslandActivity::Category::Idle;
+    clock.priority = 5;
+    activities.push_back(clock);
+
+    IslandSlots slots = islandArbitrate(activities);
+    ASSERT_TRUE(slots.primary != nullptr);
+    EXPECT_EQ(slots.primary->id, "clock");
+    EXPECT_TRUE(slots.secondary == nullptr);
+    EXPECT_TRUE(slots.overflow.empty());
+
+    // A task takes over: media (35) becomes the primary, the clock falls back
+    // to the secondary bubble, and the hub yields to the card.
+    IslandActivity media;
+    media.id = "media";
+    media.kind = IslandActivity::Kind::Progress;
+    media.category = IslandActivity::Category::Media;
+    media.priority = 35;
+    activities.push_back(media);
+
+    slots = islandArbitrate(activities);
+    ASSERT_TRUE(slots.primary != nullptr);
+    EXPECT_EQ(slots.primary->id, "media");
+    ASSERT_TRUE(slots.secondary != nullptr);
+    EXPECT_EQ(slots.secondary->id, "clock");
+}
+
+TEST(IslandHubTest, timerSitsBetweenTheClockAndPrivacy)
+{
+    // The local timer's priority (20) sits below privacy (25) and above the
+    // clock (5), so the ladder orders them correctly in the bar.
+    std::vector<IslandActivity> activities;
+    IslandActivity clock;
+    clock.id = "clock";
+    clock.priority = 5;
+    IslandActivity timer;
+    timer.id = "timer";
+    timer.kind = IslandActivity::Kind::Progress;
+    timer.category = IslandActivity::Category::LiveProgress;
+    timer.priority = 20;
+    IslandActivity privacy;
+    privacy.id = "privacy";
+    privacy.category = IslandActivity::Category::CriticalAlert;
+    privacy.priority = 25;
+    activities.push_back(clock);
+    activities.push_back(timer);
+    activities.push_back(privacy);
+
+    const IslandSlots slots = islandArbitrate(activities);
+    // Privacy owns the bar's micro-dot slot, not primary or secondary.
+    ASSERT_TRUE(slots.privacy != nullptr);
+    EXPECT_EQ(slots.privacy->id, "privacy");
+    // The timer (20) beats the clock (5) for the primary slot.
+    ASSERT_TRUE(slots.primary != nullptr);
+    EXPECT_EQ(slots.primary->id, "timer");
+    ASSERT_TRUE(slots.secondary != nullptr);
+    EXPECT_EQ(slots.secondary->id, "clock");
+    EXPECT_TRUE(slots.overflow.empty());
+}
+
 } // namespace

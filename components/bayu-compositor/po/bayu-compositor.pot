@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 11:10+0700\n"
+"POT-Creation-Date: 2026-12-30 13:26+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -118,6 +118,7 @@ msgid "Dark Mode"
 msgstr ""
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr ""
 
@@ -221,7 +222,7 @@ msgstr ""
 msgid "Performance"
 msgstr ""
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr ""
 
@@ -324,6 +325,26 @@ msgstr ""
 msgid "Empty Trash"
 msgstr ""
 
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr ""
+
 #: src/shell/island/island.cpp
 msgid "Recording screen"
 msgstr ""
@@ -358,6 +379,38 @@ msgstr ""
 
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr ""
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
 msgstr ""
 
 #: src/shell/island/island_view.cpp
@@ -553,10 +606,6 @@ msgstr ""
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
-msgstr ""
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
 msgstr ""
 
 #: src/shell/screenshot/capture_toolbar.cpp

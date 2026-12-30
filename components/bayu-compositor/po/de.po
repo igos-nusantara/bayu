@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 11:10+0700\n"
+"POT-Creation-Date: 2026-12-30 13:26+0700\n"
 "PO-Revision-Date: 2026-10-25 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -117,6 +117,7 @@ msgid "Dark Mode"
 msgstr "Dunkelmodus"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "Nicht stören"
 
@@ -220,7 +221,7 @@ msgstr "Ausgewogen"
 msgid "Performance"
 msgstr "Leistung"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "Akku"
 
@@ -323,6 +324,26 @@ msgstr "Schließen"
 msgid "Empty Trash"
 msgstr "Papierkorb leeren"
 
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "Timer"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "Minuten übrig"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "Wird geladen"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "Entlädt"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "Voll geladen"
+
 #: src/shell/island/island.cpp
 msgid "Recording screen"
 msgstr "Bildschirm wird aufgenommen"
@@ -359,6 +380,38 @@ msgstr "Kamera ist aktiv"
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
 msgstr "Mikrofon ist aktiv"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "Heute: "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "Alle löschen"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "Keine Benachrichtigungen"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "Schnellsteuerung"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "Nachtlicht"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "Timer starten"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "Audioausgabe"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"
@@ -555,10 +608,6 @@ msgstr "Zwischenablage"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "Anderer Ort …"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "Timer"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -882,6 +931,3 @@ msgstr "Bildschirmfoto;Bildschirmaufzeichnung;Aufnahme;Aufzeichnen;screenshot;sc
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "WLAN-Einstellungen"
-
-#~ msgid "Start"
-#~ msgstr "Start"

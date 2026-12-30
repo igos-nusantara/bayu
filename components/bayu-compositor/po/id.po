@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 11:10+0700\n"
+"POT-Creation-Date: 2026-12-30 13:26+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -116,6 +116,7 @@ msgid "Dark Mode"
 msgstr "Mode Gelap"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "Jangan Ganggu"
 
@@ -219,7 +220,7 @@ msgstr "Seimbang"
 msgid "Performance"
 msgstr "Performa"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "Baterai"
 
@@ -322,6 +323,26 @@ msgstr "Tutup"
 msgid "Empty Trash"
 msgstr "Kosongkan Tempat Sampah"
 
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "Pengatur Waktu"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "Menit tersisa"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "Mengisi"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "Memakai baterai"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "Terisi penuh"
+
 #: src/shell/island/island.cpp
 msgid "Recording screen"
 msgstr "Merekam layar"
@@ -358,6 +379,38 @@ msgstr "Kamera aktif"
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
 msgstr "Mikrofon aktif"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "Hari ini: "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "Notifikasi"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "Hapus Semua"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "Tidak Ada Notifikasi"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "Kontrol Cepat"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "Lampu Malam"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "Mulai Timer"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "Keluaran Audio"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"
@@ -550,10 +603,6 @@ msgstr "Papan Klip"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "Lokasi Lain…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "Pengatur Waktu"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -871,6 +920,3 @@ msgstr "tangkapan layar;perekaman layar;tangkap;rekam;screenshot;screen recordin
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Pengaturan Wi-Fi"
-
-#~ msgid "Start"
-#~ msgstr "Mulai"

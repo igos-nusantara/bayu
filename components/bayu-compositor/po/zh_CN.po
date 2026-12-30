@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 11:10+0700\n"
+"POT-Creation-Date: 2026-12-30 13:26+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0800\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -116,6 +116,7 @@ msgid "Dark Mode"
 msgstr "深色模式"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "勿扰模式"
 
@@ -219,7 +220,7 @@ msgstr "平衡"
 msgid "Performance"
 msgstr "性能"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "电池"
 
@@ -322,6 +323,26 @@ msgstr "关闭"
 msgid "Empty Trash"
 msgstr "清空回收站"
 
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "定时器"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "剩余分钟"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "充电中"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "放电中"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "已充满"
+
 #: src/shell/island/island.cpp
 msgid "Recording screen"
 msgstr "正在录屏"
@@ -358,6 +379,38 @@ msgstr "摄像头已开启"
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
 msgstr "麦克风已开启"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "今天： "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "通知"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "全部清除"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "没有通知"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "快速控制"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "夜间模式"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "开始计时"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "音频输出"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"
@@ -550,10 +603,6 @@ msgstr "剪贴板"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "其他位置…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "定时器"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -871,6 +920,3 @@ msgstr "screenshot;screen recording;capture;record;截屏;截图;屏幕录制;�
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Wi-Fi 设置"
-
-#~ msgid "Start"
-#~ msgstr "开始"

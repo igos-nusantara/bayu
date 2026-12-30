@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 11:10+0700\n"
+"POT-Creation-Date: 2026-12-30 13:26+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -116,6 +116,7 @@ msgid "Dark Mode"
 msgstr "다크 모드"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "방해 금지"
 
@@ -219,7 +220,7 @@ msgstr "균형"
 msgid "Performance"
 msgstr "고성능"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "배터리"
 
@@ -322,6 +323,26 @@ msgstr "닫기"
 msgid "Empty Trash"
 msgstr "휴지통 비우기"
 
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "타이머"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "남은 분"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "충전 중"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "방전 중"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "완전 충전됨"
+
 #: src/shell/island/island.cpp
 msgid "Recording screen"
 msgstr "화면 기록 중"
@@ -358,6 +379,38 @@ msgstr "카메라 사용 중"
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
 msgstr "마이크 사용 중"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "오늘: "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "알림"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "모두 지우기"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "알림 없음"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "빠른 제어"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "나이트 라이트"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "타이머 시작"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "오디오 출력"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"
@@ -550,10 +603,6 @@ msgstr "클립보드"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "다른 위치…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "타이머"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -871,6 +920,3 @@ msgstr "스크린샷;화면 녹화;캡처;녹화;screenshot;screen recording;cap
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Wi-Fi 설정"
-
-#~ msgid "Start"
-#~ msgstr "시작"

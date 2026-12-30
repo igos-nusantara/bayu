@@ -47,6 +47,16 @@ struct IslandMetrics
     static constexpr double kCompactWidth = 300;
     // The Quick Status Drawer's width, a narrow stacked list.
     static constexpr double kDrawerWidth = 360;
+    // The idle hub: the expanded calendar / notifications / quick-controls
+    // card shown when no live task is running. Within the spec's 660–680 ×
+    // 230–250 band; three explicit columns (32% / 38% / 30%) of the content.
+    static constexpr double kIdleHubWidth = 670;
+    static constexpr double kIdleHubHeight = 240;
+    // The idle hub's column split (fractions of the content width) and the
+    // gap between columns, with a 1 px hairline down each.
+    static constexpr double kIdleHubCol1 = 0.32;
+    static constexpr double kIdleHubCol2 = 0.38;
+    static constexpr double kIdleHubColGap = 14;
     // The collapsed bar's elastic gap between slots, spring-driven.
     static constexpr double kElasticGap = 5;
     // The non-media row layout's padding and spacing.

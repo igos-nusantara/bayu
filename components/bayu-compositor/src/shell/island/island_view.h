@@ -166,12 +166,59 @@ private:
     uint64_t m_lastNs = 0;
 };
 
+// One notification row of the idle hub's stack: the sending app's icon, its
+// title and body preview, and a short time ("12:15").
+struct IslandHubNotification
+{
+    std::string appIcon; // an icon name or a local file
+    std::string title;
+    std::string body;
+    std::string timeText;
+};
+
+// A PipeWire audio output of the idle hub's quick controls.
+struct IslandHubAudioOutput
+{
+    uint32_t id = 0;
+    std::string name;
+    bool isDefault = false;
+};
+
+// The data the idle hub draws: the calendar's month and today, the
+// notification stack, and the quick-control states. The Island fills it from
+// the session's services; the view only renders it, so the hub stays pure
+// view data with no service dependency in the view.
+struct IslandIdleHubData
+{
+    // The calendar's displayed month (1-12) and today, for the highlight.
+    int calYear = 0;
+    int calMonth = 12;
+    int todayYear = 0;
+    int todayMonth = 0;
+    int todayDay = 0;
+
+    std::vector<IslandHubNotification> notifications;
+    int unreadCount = 0;
+
+    // The quick toggles' states.
+    bool doNotDisturb = false;
+    bool nightLight = false;
+    std::vector<IslandHubAudioOutput> audioOutputs;
+
+    // The bottom status row (UPower).
+    int batteryPercent = 0;
+    std::string batteryStatus; // e.g. "Mengisi" (charging)
+    bool onBattery = false;
+};
+
 // What the expanded island shows: the focused activity's rich card, a
-// compact card for the secondary activity, or the Quick Status Drawer
-// aggregating the overflow cluster's tasks.
+// compact card for the secondary activity, the idle hub (calendar,
+// notifications & quick controls) when nothing is running, or the Quick
+// Status Drawer aggregating the overflow cluster's tasks.
 enum class IslandExpansion {
     Card,    // the focused activity's rich card (the primary)
     Compact, // the focused secondary activity's compact card
+    IdleHub, // the idle hub: mini calendar, notification stack & quick toggles
     Drawer,  // the Quick Status Drawer (the overflow tasks)
 };
 
@@ -198,8 +245,10 @@ public:
     void setExpanded(bool expanded, bool animate);
     bool expanded() const { return m_expanded; }
     // What the expanded island shows; the Island sets it (a card for the
-    // primary or secondary slot, the drawer for the overflow cluster).
+    // primary or secondary slot, the drawer for the overflow cluster, the
+    // idle hub when nothing is running).
     void setExpansion(IslandExpansion expansion);
+    IslandExpansion expansion() const { return m_expansion; }
     // The geometry drawn now, during a morph.
     const IslandGeometry &drawnGeometry() const { return m_drawn; }
     // Entrance/exit: presence 0 (hidden, small) to 1 (shown, full) — the
@@ -217,6 +266,20 @@ public:
     // click: the former focuses a compact card, the latter opens the drawer.
     std::function<void()> onSecondaryTaken;
     std::function<void()> onOverflowTaken;
+
+    // The idle hub's data (calendar month, notification stack, quick-control
+    // states); the Island fills it from the session's services.
+    void setIdleHubData(const IslandIdleHubData &data);
+    const IslandIdleHubData &idleHubData() const { return m_hubData; }
+    // The collapsed idle pill's notification furniture: the unread count (the
+    // glowing badge on the bell) and whether Do Not Disturb is on (the bell
+    // becomes a crescent moon).
+    void setIdleBadge(int unreadCount, bool dndActive);
+    // The idle hub's interactions, out of the view:
+    std::function<void()> onCalendarPrev;   // "<" — the previous month
+    std::function<void()> onCalendarNext;   // ">" — the next month
+    std::function<void(const std::string &)> onHubToggle; // "dnd", "nightlight", "timer" or an audio id
+    std::function<void(const std::string &)> onNotificationTaken; // a row index, or "clear"
 
 protected:
     void paint(ui::Painter &painter) override;
@@ -239,6 +302,9 @@ private:
     void layoutBar(double p);
     // The Quick Status Drawer's layout: a stacked list of the overflow tasks.
     void layoutDrawer(double p);
+    // The idle hub's layout: the three columns (calendar, notifications,
+    // quick controls) within the expanded card.
+    void layoutIdleHub(double p);
 
     IslandActivity m_activity;
     IslandSlots m_slots;
@@ -277,6 +343,34 @@ private:
     ui::RectF m_overflowRect;
     // The Quick Status Drawer's stacked rows, one label per overflow task.
     std::vector<ui::Label *> m_drawerRows;
+    // The idle hub's data and views (State 02): a mini calendar, a
+    // notification stack and quick toggles + a battery row. Created once and
+    // re-laid-out per setIdleHubData / morph.
+    IslandIdleHubData m_hubData;
+    // The collapsed idle pill's badge state (State 01): the unread count and
+    // the Do Not Disturb flag.
+    int m_unreadCount = 0;
+    bool m_dndActive = false;
+    ui::Label *m_hubMonth = nullptr;             // "DESEMBER 2026"
+    IslandActionView *m_hubCalPrev = nullptr;    // "<"
+    IslandActionView *m_hubCalNext = nullptr;    // ">"
+    std::vector<ui::Label *> m_hubWeekdays;      // 7 single-letter headers
+    std::vector<ui::Label *> m_hubDates;         // 42 date cells
+    ui::Label *m_hubFooter = nullptr;            // "Hari ini: …"
+    ui::Label *m_hubNotifHeader = nullptr;       // "PEMBERITAHUAN (N)"
+    ui::Label *m_hubQuickHeader = nullptr;       // "KONTROL CEPAT"
+    IslandActionView *m_hubClearAll = nullptr;   // "Hapus Semua"
+    std::vector<ui::Label *> m_hubNotifTitles;   // row titles
+    std::vector<ui::Label *> m_hubNotifTimes;    // row times
+    ui::Label *m_hubNotifEmpty = nullptr;        // empty-state label
+    std::vector<IslandActionView *> m_hubToggles; // 4 quick toggles
+    ui::Label *m_hubBattery = nullptr;           // battery status row
+    // The notification rows: a clickable pill behind each row's icon, title,
+    // time and body preview; and the mini calendar's today cell's index.
+    std::vector<IslandActionView *> m_hubNotifRows;
+    std::vector<ui::Label *> m_hubNotifBodies;
+    std::vector<ui::ImageView *> m_hubNotifIcons;
+    int m_hubTodayCell = -1;
     // Measurements cached in rebuildContent, so layout() during a morph
     // costs no text measuring.
     ui::SizeF m_titleSize;

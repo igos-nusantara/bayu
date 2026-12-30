@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "base/dbus.h"
 #include "base/i18n.h"
@@ -35,6 +36,14 @@ static const base::LogCategory cfIsland("bayu.shell.island");
 
 // The island collapses this long after the pointer last changed over it.
 static constexpr std::chrono::milliseconds kCollapseDelay{6000};
+
+// The current local time in milliseconds since the epoch.
+static int64_t nowEpochMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
 
 // A rounded-rectangle pointer input region, built as horizontal bands: the
 // island's hit area follows its shape, so clicks past the rounded edges fall
@@ -71,12 +80,45 @@ static IslandActivity makeClockActivity()
     activity.id = "clock";
     activity.kind = IslandActivity::Kind::Status;
     activity.category = IslandActivity::Category::Idle;
-    activity.title =
-        base::Locale::system().toString(base::DateTime::fromSecondsSinceEpoch(seconds).time,
-                                        base::Locale::FormatType::Short);
+    // The local date and clock together (e.g. "Rab 30 Des  12:41"), formatted
+    // for the session locale through ICU so the digits stay tabular.
+    activity.title = base::Locale::system().toString(base::DateTime::fromSecondsSinceEpoch(seconds),
+                                                     "ddd d MMM  HH:mm");
     // Below every task (privacy 25, agent 30, media 35, recording 40).
     activity.priority = 5;
     return activity;
+}
+
+// The local timer activity for `remainingMs` left of its 25 minutes: a
+// progress activity counting down, started from the idle hub's quick controls.
+static IslandActivity makeTimerActivity(int64_t remainingMs)
+{
+    constexpr int64_t kTotalMs = 25 * 60 * 1000;
+    const int64_t minutes = (remainingMs + 59999) / 60000;
+    const int64_t seconds = (remainingMs % 60000 + 999) / 1000;
+    IslandActivity activity;
+    activity.id = "timer";
+    activity.kind = IslandActivity::Kind::Progress;
+    activity.category = IslandActivity::Category::LiveProgress;
+    activity.title = tr("Timer");
+    activity.subtitle = std::string(tr("Minutes left")) + ": " + std::to_string(minutes) + ":"
+                        + (seconds < 10 ? "0" : "") + std::to_string(seconds);
+    activity.progress = IslandActivity::clampPercent((kTotalMs - remainingMs) * 100.0 / kTotalMs);
+    // Below privacy (25), above the clock (5).
+    activity.priority = 20;
+    return activity;
+}
+
+// UPower's battery status, in the session's language.
+static std::string batteryStatusText(const std::string &status)
+{
+    if (status == "charging")
+        return tr("Charging");
+    if (status == "discharging")
+        return tr("Discharging");
+    if (status == "fully-charged")
+        return tr("Fully charged");
+    return status;
 }
 
 Island::Island(Shell *shell, std::string settingsPath)
@@ -150,11 +192,66 @@ Island::Island(Shell *shell, std::string settingsPath)
     // The idle clock baseline: the island always shows something useful, never
     // a blank bar. It sits below every task's priority, so a running activity
     // takes the primary slot and the clock falls back to secondary or overflow.
+    // The timer is minute-aligned: it fires exactly when the displayed minute
+    // changes, so an idle island repaints once a minute and not a frame more.
     m_activities.push_back(makeClockActivity());
-    m_clockTimer.setSingleShot(false);
-    m_clockTimer.setInterval(std::chrono::seconds(30));
-    m_clockTimer.onTimeout = [this] { updateActivity(makeClockActivity()); };
-    m_clockTimer.start();
+    m_clockTimer.setSingleShot(true);
+    m_clockTimer.onTimeout = [this] {
+        updateActivity(makeClockActivity());
+        // Reschedule for the next minute boundary.
+        m_clockTimer.start(std::chrono::milliseconds(60000 - nowEpochMs() % 60000));
+    };
+    m_clockTimer.start(std::chrono::milliseconds(60000 - nowEpochMs() % 60000));
+
+    // The idle hub: the mini calendar opens on the current month; the quick
+    // toggles act on the services and the display's night light; the
+    // notification rows dismiss through the shell's hooks.
+    const int64_t startSec = std::chrono::duration_cast<std::chrono::seconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+    const base::DateTime start = base::DateTime::fromSecondsSinceEpoch(startSec);
+    m_hubCalYear = start.date.year;
+    m_hubCalMonth = start.date.month;
+    m_view->onCalendarPrev = [this] {
+        if (--m_hubCalMonth < 1) {
+            m_hubCalMonth = 12;
+            --m_hubCalYear;
+        }
+        refreshHubData();
+    };
+    m_view->onCalendarNext = [this] {
+        if (++m_hubCalMonth > 12) {
+            m_hubCalMonth = 1;
+            ++m_hubCalYear;
+        }
+        refreshHubData();
+    };
+    m_view->onHubToggle = [this](const std::string &id) { onHubToggle(id); };
+    m_view->onNotificationTaken = [this](const std::string &action) {
+        if (action == "clear") {
+            if (hubClearNotifications)
+                hubClearNotifications();
+        } else {
+            const int row = std::atoi(action.c_str());
+            if (row >= 0 && hubDismissNotification)
+                hubDismissNotification(row);
+        }
+        refreshHubData();
+    };
+
+    // The local timer activity's countdown: it starts at 25 minutes and ticks
+    // down, hiding itself when it rests at zero.
+    m_timerTick.setSingleShot(false);
+    m_timerTick.setInterval(std::chrono::seconds(30));
+    m_timerTick.onTimeout = [this] {
+        const int64_t remainingMs = m_timerEndMs - nowEpochMs();
+        if (remainingMs <= 0) {
+            m_timerTick.stop();
+            hideActivity("timer");
+            return;
+        }
+        updateActivity(makeTimerActivity(remainingMs));
+    };
     // Show the island with its clock at start; outputsChanged re-places it if
     // the output arrives later.
     refreshSlots();
@@ -337,6 +434,13 @@ void Island::onServicesChanged()
             hideActivity("privacy");
         }
     }
+
+    // The idle hub mirrors the services live: DND, the audio outputs and the
+    // battery row.
+    if (m_expanded && m_view->expansion() == IslandExpansion::IdleHub)
+        refreshHubData();
+    // The collapsed pill's bell badge and DND moon.
+    refreshIdleBadge();
 }
 
 void Island::showActivity(IslandActivity activity)
@@ -386,6 +490,17 @@ void Island::refreshSlots()
     m_current = focused ? *focused : IslandActivity{};
     m_view->setSlots(m_slots);
     m_view->setActivity(m_current, true);
+    // While expanded, the expansion mode follows the registry: the idle hub
+    // while only the clock runs, the primary's card once a task takes over.
+    if (m_expanded) {
+        if (m_slots.primary && m_slots.primary->id == "clock") {
+            if (m_view->expansion() != IslandExpansion::IdleHub)
+                m_view->setExpansion(IslandExpansion::IdleHub);
+            refreshHubData();
+        } else if (m_view->expansion() == IslandExpansion::IdleHub) {
+            m_view->setExpansion(IslandExpansion::Card);
+        }
+    }
 
     if (m_activities.empty()) {
         // Nothing left: glide the island out, then hide it.
@@ -435,6 +550,85 @@ void Island::playPresence(double from, double to)
     m_presence->start();
 }
 
+void Island::refreshIdleBadge()
+{
+    int unread = 0;
+    if (hubNotifications)
+        unread = int(hubNotifications().size());
+    const bool dnd = m_services && m_services->doNotDisturb();
+    m_view->setIdleBadge(unread, dnd);
+}
+
+void Island::refreshHubData()
+{
+    IslandIdleHubData data;
+    const base::DateTime now = base::DateTime::fromSecondsSinceEpoch(nowEpochMs() / 1000);
+    data.todayYear = now.date.year;
+    data.todayMonth = now.date.month;
+    data.todayDay = now.date.day;
+    // The displayed month: the navigated one, or this month before any visit.
+    data.calYear = m_hubCalYear ? m_hubCalYear : data.todayYear;
+    data.calMonth = m_hubCalMonth ? m_hubCalMonth : data.todayMonth;
+    if (hubNotifications)
+        data.notifications = hubNotifications();
+    data.unreadCount = int(data.notifications.size());
+    if (m_services) {
+        data.doNotDisturb = m_services->doNotDisturb();
+        for (const AudioOutput &output : m_services->outputs())
+            data.audioOutputs.push_back({output.id, output.name, output.isDefault});
+        data.batteryPercent = m_services->chargePercent();
+        data.batteryStatus = batteryStatusText(m_services->batteryStatus());
+        data.onBattery = m_services->onBattery();
+    }
+    if (nightLightActive)
+        data.nightLight = nightLightActive();
+    m_view->setIdleHubData(data);
+}
+
+void Island::onHubToggle(const std::string &id)
+{
+    if (id == "dnd") {
+        if (m_services)
+            m_services->setDoNotDisturb(!m_services->doNotDisturb());
+    } else if (id == "nightlight") {
+        if (setNightLight) {
+            const bool active = nightLightActive && nightLightActive();
+            setNightLight(!active);
+        }
+    } else if (id == "timer") {
+        startLocalTimer();
+    } else if (id == "audio") {
+        cycleAudioOutput();
+    }
+    refreshHubData();
+}
+
+void Island::cycleAudioOutput()
+{
+    if (!m_services)
+        return;
+    const std::vector<AudioOutput> outputs = m_services->outputs();
+    if (outputs.size() < 2)
+        return;
+    size_t current = 0;
+    for (size_t i = 0; i < outputs.size(); ++i) {
+        if (outputs[i].isDefault) {
+            current = i;
+            break;
+        }
+    }
+    // The pill cycles the default sink through PipeWire's outputs.
+    m_services->setDefaultOutput(outputs[(current + 1) % outputs.size()].id);
+}
+
+void Island::startLocalTimer()
+{
+    m_timerEndMs = nowEpochMs() + 25 * 60 * 1000;
+    updateActivity(makeTimerActivity(25 * 60 * 1000));
+    m_timerTick.stop();
+    m_timerTick.start();
+}
+
 void Island::setExpanded(bool expanded)
 {
     if (expanded == m_expanded)
@@ -444,10 +638,16 @@ void Island::setExpanded(bool expanded)
         // Collapsing resets the expansion mode, so the next expansion shows
         // the primary card by default — unless a slot callback picks another.
         m_view->setExpansion(IslandExpansion::Card);
+    else if (m_slots.primary && m_slots.primary->id == "clock")
+        // Nothing is running: the idle hub (mini calendar, notification stack
+        // and quick controls) replaces the primary card.
+        m_view->setExpansion(IslandExpansion::IdleHub);
     m_view->setExpanded(expanded, true);
-    if (expanded)
+    if (expanded) {
+        if (m_view->expansion() == IslandExpansion::IdleHub)
+            refreshHubData();
         m_collapseTimer.start();
-    else
+    } else
         m_collapseTimer.stop();
     emitPropertiesChanged();
 }

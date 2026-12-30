@@ -5,7 +5,9 @@
 #ifndef BAYU_SHELL_ISLAND_ISLAND_H_
 #define BAYU_SHELL_ISLAND_ISLAND_H_
 
+#include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,6 +16,7 @@
 #include "shell/controlcenter/control_center_services.h"
 #include "shell/island/island_activity.h"
 #include "shell/island/island_style.h"
+#include "shell/island/island_view.h"
 #include "shell/shell.h"
 
 namespace bayu::base::dbus {
@@ -26,7 +29,6 @@ class Animation;
 
 namespace bayu::shell {
 
-class IslandView;
 class ShellWindow;
 class ControlCenterServices;
 
@@ -69,6 +71,21 @@ public:
     // in step with what the services report now.
     void setServices(ControlCenterServices *services);
 
+    // The idle hub's hooks, set by the shell once the components exist. The
+    // island reads the notification stack through `hubNotifications` and acts
+    // on it through the two dismiss hooks; the Night Light toggle goes through
+    // the display service's controller.
+    std::function<std::vector<IslandHubNotification>()> hubNotifications;
+    std::function<void(int)> hubDismissNotification;
+    std::function<void()> hubClearNotifications;
+    std::function<bool()> nightLightActive;
+    std::function<void(bool)> setNightLight;
+
+    // The collapsed pill's bell badge and DND moon, recomputed from the
+    // notification source and the services' DND flag. The shell calls it when
+    // the notification history changes; the island calls it on service changes.
+    void refreshIdleBadge();
+
     // The activity API, also served on org.bayu.Island. Activities are
     // concurrent: the island keeps them all and arbitrates the collapsed bar
     // by the Rule of 2 + Overflow (see islandArbitrate). An activity with an
@@ -108,6 +125,13 @@ private:
     // Springs the island's presence (the view's opacity and scale) from
     // `from` to `to`; an exit hides the window when it rests at 0.
     void playPresence(double from, double to);
+    // The idle hub: refills the view's hub data from the services and the
+    // hooks, acts on a quick toggle's id, cycles the audio output and starts
+    // the local timer activity.
+    void refreshHubData();
+    void onHubToggle(const std::string &id);
+    void cycleAudioOutput();
+    void startLocalTimer();
 
     Shell *m_shell;
     // The shell's settings file, read for Shell/Island at start and written
@@ -134,6 +158,13 @@ private:
     base::Timer m_collapseTimer;
     // Keeps the idle clock baseline current, so the island is never blank.
     base::Timer m_clockTimer;
+    // The idle hub's mini calendar's displayed month; 0 means "this month".
+    int m_hubCalYear = 0;
+    int m_hubCalMonth = 0;
+    // The local timer activity: its end, in epoch milliseconds, and the tick
+    // that keeps its countdown current.
+    int64_t m_timerEndMs = 0;
+    base::Timer m_timerTick;
     // The entrance/exit animation and its current ends.
     std::unique_ptr<ui::Animation> m_presence;
     double m_presenceFrom = 1;

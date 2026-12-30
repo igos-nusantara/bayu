@@ -25,6 +25,7 @@
 #include "backend/session/libseat_session.h"
 #include "base/dbus.h"
 #include "base/event_loop.h"
+#include "base/locale.h"
 #include "compositor/surface.h"
 #include "computer_control/controller.h"
 #include "computer_control/permission_consent.h"
@@ -41,6 +42,7 @@
 #include "display/display_configuration_controller.h"
 #include "display/display_preferences.h"
 #include "display/display_topology_coordinator.h"
+#include "display/night_light.h"
 #include "input/cursor_shape.h"
 #include "input/drag.h"
 #include "ipc/display_config_service.h"
@@ -733,6 +735,40 @@ void CompositorShell::initShell()
     // The island mirrors the session's media (Now Playing), privacy and power
     // as activities, following the services' `changed`.
     island->setServices(controlCenter->services());
+    // The idle hub's notification stack and Night Light toggle: the history
+    // feeds the rows (newest first), the display controller answers the
+    // toggle. The Night Light is created later, so the lambdas read it lazily.
+    island->hubNotifications = [notifications] {
+        std::vector<shell::IslandHubNotification> rows;
+        for (const shell::Notification &notification : notifications->notifications().history().notifications()) {
+            shell::IslandHubNotification row;
+            row.appIcon = notification.appIcon;
+            row.title = notification.summary;
+            row.body = notification.body;
+            if (notification.created)
+                row.timeText = base::Locale::system().toString(
+                    base::DateTime::fromSecondsSinceEpoch(*notification.created / 1000).time,
+                    base::Locale::FormatType::Short);
+            rows.push_back(std::move(row));
+        }
+        return rows;
+    };
+    island->hubDismissNotification = [notifications](int row) {
+        notifications->notifications().history().remove({row});
+    };
+    island->hubClearNotifications = [notifications] { notifications->notifications().history().clearAll(); };
+    island->nightLightActive = [this] { return m_nightLight && m_nightLight->strength() > 0.0; };
+    island->setNightLight = [this](bool on) {
+        if (m_nightLight)
+            m_nightLight->animateTo(on ? 1.0 : 0.0, std::chrono::milliseconds(600));
+    };
+    // The collapsed pill's bell badge follows the notification history.
+    m_shellSubscriptions.push_back(notifications->notifications().history().rowsInserted.connect(
+        [island](int, int) { island->refreshIdleBadge(); }));
+    m_shellSubscriptions.push_back(notifications->notifications().history().rowsRemoved.connect(
+        [island](int, int) { island->refreshIdleBadge(); }));
+    m_shellSubscriptions.push_back(notifications->notifications().history().modelReset.connect(
+        [island] { island->refreshIdleBadge(); }));
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(
