@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "base/timer.h"
 #include "shell/island/island_activity.h"
 #include "shell/island/island_spring.h"
 #include "shell/island/island_style.h"
@@ -261,6 +262,10 @@ public:
     // geometry to it instead of snapping.
     void setActivity(const IslandActivity &activity, bool animate);
     const IslandActivity &activity() const { return m_activity; }
+    // Advances a media card's scrubber and timestamps in place — the light
+    // per-second update while a track plays, without rebuilding the content
+    // (MPRIS Position ticks do not otherwise reach the island).
+    void updateScrubber(double position, double length);
 
     // The collapsed bar's arbitrated slots (Rule of 2 + Overflow): the primary
     // pill, the secondary bubble, the privacy dot and the overflow cluster.
@@ -342,6 +347,16 @@ private:
     IslandSlots m_slots;
     bool m_expanded = false;
     IslandExpansion m_expansion = IslandExpansion::Card;
+    // A title too long for the pill or the card scrolls across it as a
+    // marquee: the timer advances one code point at a time, holding at the
+    // end before looping. The card's width still measures the full title, so
+    // the scrolling text never feeds back into the geometry.
+    void updateMarquee();
+    base::Timer m_marqueeTimer;
+    std::string m_marqueeText;
+    size_t m_marqueeStart = 0;
+    int m_marqueeHold = 0;
+    bool m_marqueeActive = false;
     IslandGeometry m_drawn;
     // The morph's two ends, and where the morph is now (0 collapsed, 1 expanded).
     IslandGeometry m_collapsedGeometry;
@@ -417,6 +432,9 @@ private:
     // The media visualizer's clip zone (column 2), so the waves never bleed
     // into the text or the controls.
     ui::RectF m_visualizerRect;
+    // The collapsed pill's mini visualizer: a compact waveform beside a media
+    // pill's title, fading out as the island expands into the card.
+    ui::RectF m_miniVisRect;
     // The media card's utility audio-output icon (column 3, below the
     // controls), drawn in paint(); empty for the other activities.
     ui::RectF m_audioRect;

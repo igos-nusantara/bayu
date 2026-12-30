@@ -685,6 +685,25 @@ void IslandView::setActivity(const IslandActivity &activity, bool animate)
     updateGeometry(animate);
 }
 
+void IslandView::updateScrubber(double position, double length)
+{
+    // Only a media card carries the elapsed/remaining scrubber; other
+    // activities keep their percent.
+    if (m_activity.category != IslandActivity::Category::Media)
+        return;
+    m_activity.position = position;
+    m_activity.length = length;
+    m_activity.progress = length > 0 ? IslandActivity::clampPercent(position / length * 100.0) : 0.0;
+    // The timestamps are normally set in rebuildContent; refresh them here so
+    // the scrubber advances without a full content rebuild.
+    m_progress->setText(islandFormatTime(m_activity.position));
+    if (length > 0) {
+        m_progressRemaining->setText("-" + islandFormatTime(length - position));
+        m_progressRemaining->setVisible(true);
+    }
+    requestPaint();
+}
+
 void IslandView::setExpanded(bool expanded, bool animate)
 {
     if (expanded == m_expanded)
@@ -1144,6 +1163,7 @@ void IslandView::rebuildContent()
     // costs no text measuring.
     m_titleSize = m_title->preferredSize();
     m_eyebrowSize = m_eyebrow->preferredSize();
+    updateMarquee();
     // The media visualizer pulses while the activity wants continuous frames
     // (an animated visualizer or equalizer); otherwise it stays idle.
     if (m_activity.wants_frame_callback() && window()) {
@@ -1158,6 +1178,51 @@ void IslandView::rebuildContent()
         m_pulse->stop();
     }
     requestPaint();
+}
+
+void IslandView::updateMarquee()
+{
+    // The marquee is for titles too long for the expanded card's content
+    // width; shorter ones fit the card whole and the collapsed pill elides
+    // them, so no scrolling is needed.
+    const double cardRoom = IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kPadding;
+    if (m_titleSize.width <= cardRoom) {
+        m_marqueeActive = false;
+        m_marqueeTimer.stop();
+        m_title->setText(m_activity.title);
+        return;
+    }
+    // A long title: scroll it across whichever state is narrower, holding at
+    // the end before looping. The geometry measures the full title (cached in
+    // m_titleSize), so the scrolling slice never feeds back into the layout.
+    m_marqueeActive = true;
+    m_marqueeText = m_activity.title;
+    m_marqueeStart = 0;
+    m_marqueeHold = 0;
+    m_marqueeTimer.setSingleShot(false);
+    m_marqueeTimer.setInterval(std::chrono::milliseconds(60));
+    m_marqueeTimer.onTimeout = [this] {
+        if (m_marqueeHold > 0) {
+            // Holding at the end: count down, then loop from the start.
+            if (--m_marqueeHold == 0) {
+                m_marqueeStart = 0;
+                m_title->setText(m_marqueeText);
+            }
+            return;
+        }
+        if (++m_marqueeStart >= m_marqueeText.size()) {
+            m_marqueeHold = 20; // ~1.2 s at 60 ms ticks
+            m_title->setText(m_marqueeText);
+            return;
+        }
+        // Snap to a code-point boundary so multi-byte characters never split.
+        size_t start = m_marqueeStart;
+        while (start > 0 && (static_cast<unsigned char>(m_marqueeText[start]) & 0xC0) == 0x80)
+            --start;
+        m_title->setText(m_marqueeText.substr(start) + m_marqueeText.substr(0, start));
+    };
+    m_marqueeTimer.start();
+    m_title->setText(m_marqueeText);
 }
 
 void IslandView::computeGeometry()
@@ -1195,6 +1260,10 @@ void IslandView::computeGeometry()
         barWidth += IslandMetrics::kCollapsedHeight; // the overflow cluster
         ++shown;
     }
+    // A media pill carries a mini visualizer beside its title: reserve its
+    // width (10 px lead + 42 px wave) so the pill does not crowd the text.
+    if (m_slots.primary && m_slots.primary->id == "media")
+        barWidth += 52;
     if (shown > 1)
         barWidth += gap * (shown - 1);
     m_collapsedGeometry = IslandGeometry{std::max(barWidth, IslandMetrics::kMinCollapsedWidth),
@@ -1303,6 +1372,12 @@ void IslandView::layout()
             }
         }
     }
+    // The mini visualizer: a compact waveform beside a media pill's title,
+    // resting at its collapsed position (paint() fades it out as the island
+    // expands into the card).
+    m_miniVisRect = m_slots.primary && m_slots.primary->id == "media"
+                        ? ui::RectF{cTitleRect.x + cTitleRect.width + 10, (rect.height - 14) / 2.0, 42, 14}
+                        : ui::RectF{};
     if (m_slots.secondary && m_secondarySize.width > 0) {
         cSecondaryRect = {bx, (rect.height - kSubtitleHeight) / 2.0, m_secondarySize.width, kSubtitleHeight};
         bx += m_secondarySize.width + gap;
@@ -1761,6 +1836,39 @@ void IslandView::paint(ui::Painter &painter)
                     wave.lineTo(x, y);
             }
             painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.5), 1.6);
+        }
+        painter.restore();
+    }
+
+    // The collapsed pill's mini visualizer: a compact pair of sine ribbons
+    // beside a media pill's title, drifting while the track plays and damping
+    // to a still line when it does not. It fades out as the island expands
+    // into the card, where the full visualizer takes over.
+    if (m_miniVisRect.width > 0 && m_morphProgress < 0.9) {
+        constexpr double kPi = 3.14159265358979323846;
+        const ui::RectF zone = m_miniVisRect;
+        const double midY = zone.y + zone.height / 2.0;
+        const double amp = zone.height * 0.36 * (1.0 - m_morphProgress)
+            * (m_activity.wants_frame_callback() ? 1.0 : 0.35);
+        painter.save();
+        painter.clipRoundedRect(zone, 7);
+        for (int i = 0; i < 2; ++i) {
+            ui::Path wave;
+            const double freq = 1.8 + i * 0.7;
+            const double phase = m_visualizerPhase * (1.2 + i * 0.3) + i * 1.4;
+            constexpr int kSteps = 24;
+            for (int s = 0; s <= kSteps; ++s) {
+                const double t = double(s) / kSteps;
+                const double x = zone.x + t * zone.width;
+                const double y = midY + std::sin(t * freq * 2.0 * kPi + phase) * amp * std::sin(t * kPi);
+                if (s == 0)
+                    wave.moveTo(x, y);
+                else
+                    wave.lineTo(x, y);
+            }
+            painter.strokePath(wave,
+                               ui::Color::rgb(i == 0 ? 0x5CE1E6u : 0x9B6BFFu).withAlpha(0.55),
+                               1.4);
         }
         painter.restore();
     }

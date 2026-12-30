@@ -158,6 +158,10 @@ private:
     base::Timer m_collapseTimer;
     // Keeps the idle clock baseline current, so the island is never blank.
     base::Timer m_clockTimer;
+    // Advances a playing track's scrubber between MPRIS property changes, and
+    // the position it last pushed, so an unchanged one is not repainted.
+    base::Timer m_mediaPoll;
+    double m_lastPolledPosition = -1;
     // The idle hub's mini calendar's displayed month; 0 means "this month".
     int m_hubCalYear = 0;
     int m_hubCalMonth = 0;

@@ -366,6 +366,25 @@ void Island::setServices(ControlCenterServices *services)
     // Mirror what the services report now, and follow their changes.
     onServicesChanged();
     m_servicesSub = m_services->changed.connect([this] { onServicesChanged(); });
+
+    // Advance a playing track's scrubber: MPRIS Position ticks do not raise the
+    // services' `changed`, so poll once a second and move the scrubber only
+    // when the position has actually advanced (paused players stay still, so
+    // an idle island still never repaints for nothing).
+    m_mediaPoll.setSingleShot(false);
+    m_mediaPoll.setInterval(std::chrono::seconds(1));
+    m_mediaPoll.onTimeout = [this] {
+        if (!m_services)
+            return;
+        const MediaState media = m_services->media();
+        if (!media.hasPlayer)
+            return;
+        if (std::abs(media.position - m_lastPolledPosition) < 0.5)
+            return;
+        m_lastPolledPosition = media.position;
+        m_view->updateScrubber(media.position, media.length);
+    };
+    m_mediaPoll.start();
 }
 
 void Island::onServicesChanged()
@@ -472,6 +491,11 @@ void Island::hideActivity(std::string id)
     if (it == m_activities.end())
         return;
     m_activities.erase(it);
+    // Hiding the local timer also stops its countdown tick, so a Hide (via the
+    // D-Bus API or an action) is a real stop: without this the next tick would
+    // re-add the activity through updateActivity and undo the hide.
+    if (id == "timer")
+        m_timerTick.stop();
     refreshSlots();
 }
 
