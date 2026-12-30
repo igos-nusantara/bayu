@@ -479,10 +479,15 @@ IslandView::IslandView()
     m_eyebrow->setWeight(600);
     m_eyebrow->setElide(ui::Label::Elide::Right);
     m_eyebrow->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
-    m_title = addChild<ui::Label>();
+    // The title's viewport clips the sliding label, so a long title scrolls
+    // inside its slot instead of eliding or escaping into neighbouring zones.
+    m_titleClip = addChild<ui::View>();
+    m_titleClip->setClipsChildren(true);
+    m_title = m_titleClip->addChild<ui::Label>();
     m_title->setFontSize(15);
     m_title->setWeight(700);
-    m_title->setElide(ui::Label::Elide::Right);
+    // No ellipsis: the clip viewport hides the overflow while scrolling.
+    m_title->setElide(ui::Label::Elide::None);
     // Tabular numerals so the idle clock's digits never jitter as they tick.
     m_title->setFontFeatures({{"tnum", 1}});
     m_title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
@@ -1163,7 +1168,7 @@ void IslandView::rebuildContent()
     // costs no text measuring.
     m_titleSize = m_title->preferredSize();
     m_eyebrowSize = m_eyebrow->preferredSize();
-    updateMarquee();
+    resetMarquee();
     // The media visualizer pulses while the activity wants continuous frames
     // (an animated visualizer or equalizer); otherwise it stays idle. The
     // play-ring spring keeps ticking through the pause transition too, so the
@@ -1194,49 +1199,72 @@ void IslandView::rebuildContent()
     requestPaint();
 }
 
-void IslandView::updateMarquee()
+void IslandView::resetMarquee()
 {
-    // The marquee is for titles too long for the expanded card's content
-    // width; shorter ones fit the card whole and the collapsed pill elides
-    // them, so no scrolling is needed.
-    const double cardRoom = IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kPadding;
-    if (m_titleSize.width <= cardRoom) {
+    // A new title (or a new measurement): restore the full text at rest and
+    // force layout() to re-decide the viewport and whether it needs to scroll.
+    m_marqueeText = m_activity.title;
+    m_title->setText(m_marqueeText);
+    m_marqueeViewport = -1;
+    m_marqueeOffset = 0;
+    m_marqueeHold = 0;
+    m_marqueeActive = false;
+    m_marqueeTimer.stop();
+}
+
+void IslandView::updateMarquee(double viewportWidth)
+{
+    if (viewportWidth < 0)
+        viewportWidth = 0;
+    // The viewport is fixed for a state; only re-evaluate when the state or
+    // the layout changes it (e.g. collapse/expand or a new title).
+    if (std::abs(viewportWidth - m_marqueeViewport) < 0.5)
+        return;
+    m_marqueeViewport = viewportWidth;
+    const double distance = m_titleSize.width - viewportWidth;
+    if (distance <= 1.0) {
+        // The whole title fits its slot: no scrolling, no timer.
         m_marqueeActive = false;
         m_marqueeTimer.stop();
-        m_title->setText(m_activity.title);
+        m_marqueeOffset = 0;
+        m_title->setGeometry({0, 0, m_titleSize.width, m_titleSize.height});
         return;
     }
-    // A long title: scroll it across whichever state is narrower, holding at
-    // the end before looping. The geometry measures the full title (cached in
-    // m_titleSize), so the scrolling slice never feeds back into the layout.
+    // Scroll smoothly across the full title inside the clip viewport: pause
+    // briefly at the start, slide, hold at the end, then loop. The label is
+    // full title width; only its x offset changes, so the measured text never
+    // feeds back into the pill or card width.
     m_marqueeActive = true;
-    m_marqueeText = m_activity.title;
-    m_marqueeStart = 0;
-    m_marqueeHold = 0;
+    m_marqueeOffset = 0;
+    m_marqueeHold = 36; // ~0.6 s pause at the start (16 ms ticks)
     m_marqueeTimer.setSingleShot(false);
-    m_marqueeTimer.setInterval(std::chrono::milliseconds(60));
+    m_marqueeTimer.setInterval(std::chrono::milliseconds(16));
     m_marqueeTimer.onTimeout = [this] {
+        if (!m_marqueeActive)
+            return;
+        const double distance = std::max(0.0, m_titleSize.width - m_marqueeViewport);
+        if (distance <= 0.0)
+            return;
         if (m_marqueeHold > 0) {
-            // Holding at the end: count down, then loop from the start.
-            if (--m_marqueeHold == 0) {
-                m_marqueeStart = 0;
-                m_title->setText(m_marqueeText);
+            --m_marqueeHold;
+            // Finished holding at the end: loop back to the start with the
+            // same brief pause.
+            if (m_marqueeHold == 0 && m_marqueeOffset >= distance - 0.5) {
+                m_marqueeOffset = 0;
+                m_marqueeHold = 36;
             }
-            return;
+        } else {
+            m_marqueeOffset += 0.55; // ~34 px/s at 60 Hz
+            if (m_marqueeOffset >= distance) {
+                m_marqueeOffset = distance;
+                m_marqueeHold = 90; // ~1.5 s hold at the end
+            }
         }
-        if (++m_marqueeStart >= m_marqueeText.size()) {
-            m_marqueeHold = 20; // ~1.2 s at 60 ms ticks
-            m_title->setText(m_marqueeText);
-            return;
-        }
-        // Snap to a code-point boundary so multi-byte characters never split.
-        size_t start = m_marqueeStart;
-        while (start > 0 && (static_cast<unsigned char>(m_marqueeText[start]) & 0xC0) == 0x80)
-            --start;
-        m_title->setText(m_marqueeText.substr(start) + m_marqueeText.substr(0, start));
+        m_title->setGeometry({-m_marqueeOffset, 0, m_titleSize.width, m_titleSize.height});
+        requestPaint();
     };
     m_marqueeTimer.start();
-    m_title->setText(m_marqueeText);
+    m_title->setGeometry({0, 0, m_titleSize.width, m_titleSize.height});
 }
 
 void IslandView::computeGeometry()
@@ -1280,6 +1308,19 @@ void IslandView::computeGeometry()
         barWidth += 52;
     if (shown > 1)
         barWidth += gap * (shown - 1);
+    // The bar is capped at kMaxCollapsedWidth: when the title pushes it past
+    // that, the title's visible viewport narrows to whatever room is left and
+    // the remainder scrolls as a marquee (layout() uses this same viewport).
+    double collapsedTitleW = titleWidth;
+    if (m_slots.primary) {
+        const double withoutTitle = barWidth - titleWidth;
+        const double room = IslandMetrics::kMaxCollapsedWidth - withoutTitle;
+        if (room < titleWidth) {
+            collapsedTitleW = std::max(room, 48.0);
+            barWidth = withoutTitle + collapsedTitleW;
+        }
+    }
+    m_collapsedTitleWidth = collapsedTitleW;
     m_collapsedGeometry = IslandGeometry{std::max(barWidth, IslandMetrics::kMinCollapsedWidth),
                                          IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight / 2};
     // Expanded: the focused card, the idle hub, or the Quick Status Drawer.
@@ -1351,6 +1392,9 @@ void IslandView::layout()
     const double pad = IslandMetrics::kPadding;
     const double titleWidth = m_titleSize.width;
     const double titleHeight = m_titleSize.height;
+    // Collapsed uses the capped visible title viewport, expanded uses the
+    // title slot's full width; both scroll via the same clipped marquee.
+    const double collapsedTitleW = m_collapsedTitleWidth > 0 ? m_collapsedTitleWidth : titleWidth;
 
     // The collapsed bar: the primary pill (art + title), the secondary
     // bubble, the privacy dot and the overflow cluster, laid out left to
@@ -1363,15 +1407,15 @@ void IslandView::layout()
         const bool isClock = m_slots.primary->id == "clock";
         if (isClock) {
             // The idle clock: no icon slot, the title sits at the left padding.
-            cTitleRect = {bx + pad, (rect.height - titleHeight) / 2.0, titleWidth, titleHeight};
-            bx += pad + titleWidth + pad + gap;
+            cTitleRect = {bx + pad, (rect.height - titleHeight) / 2.0, collapsedTitleW, titleHeight};
+            bx += pad + collapsedTitleW + pad + gap;
         } else {
             cIconRect = {bx + pad, (rect.height - cIcon) / 2.0, cIcon, cIcon};
             cTitleRect = {bx + pad + cIcon + kCollapsedGap,
                           (rect.height - titleHeight) / 2.0,
-                          titleWidth,
+                          collapsedTitleW,
                           titleHeight};
-            bx += 2 * pad + cIcon + kCollapsedGap + titleWidth + gap;
+            bx += 2 * pad + cIcon + kCollapsedGap + collapsedTitleW + gap;
             // A media pill carries a mini visualizer after its title; advance
             // past it so the secondary bubble and the privacy dot do not
             // overlap it, leaving the bar's right side properly filled.
@@ -1546,8 +1590,21 @@ void IslandView::layout()
     m_art->setGeometry(m_iconRect);
     m_art->setSourceSize({m_iconRect.width, m_iconRect.height});
     m_art->setOpacity((drawer || idleHub) ? 1 - p : 1);
-    m_title->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
-    m_title->setOpacity((drawer || idleHub) ? 1 - p : 1);
+    m_titleClip->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
+    m_titleClip->setOpacity((drawer || idleHub) ? 1 - p : 1);
+    // The title scrolls only when its visible slot is narrower than the text.
+    // The drawer and idle hub hide the card, so the marquee rests there.
+    if (drawer || idleHub) {
+        if (m_marqueeActive) {
+            m_marqueeActive = false;
+            m_marqueeTimer.stop();
+            m_marqueeOffset = 0;
+            m_marqueeViewport = -1;
+        }
+    } else {
+        updateMarquee(m_expanded ? eTitleRect.width : collapsedTitleW);
+    }
+    m_title->setGeometry({-m_marqueeOffset, 0, titleWidth, titleHeight});
 
     // The expanded-only content crossfades in with the morph.
     m_eyebrow->setVisible(hasEyebrow);
@@ -1800,7 +1857,7 @@ void IslandView::paint(ui::Painter &painter)
         // compact glowing unread badge, or the crescent moon while Do Not
         // Disturb is on. It sits just past the clock's title.
         if (m_slots.primary && m_slots.primary->id == "clock") {
-            const ui::RectF title = m_title->geometry();
+            const ui::RectF title = m_titleClip->geometry();
             const double side = 13;
             const double bx = title.x + title.width + 7;
             const double by = (bounds.height - side) / 2.0;

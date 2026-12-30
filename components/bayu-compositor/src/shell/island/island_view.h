@@ -347,14 +347,17 @@ private:
     IslandSlots m_slots;
     bool m_expanded = false;
     IslandExpansion m_expansion = IslandExpansion::Card;
-    // A title too long for the pill or the card scrolls across it as a
-    // marquee: the timer advances one code point at a time, holding at the
-    // end before looping. The card's width still measures the full title, so
-    // the scrolling text never feeds back into the geometry.
-    void updateMarquee();
+    // A title too long for its visible viewport scrolls as a marquee. The
+    // label sits inside a clipping child view (m_titleClip) sized to the
+    // title's slot; the timer slides the full-width label within it a fraction
+    // of a pixel per tick, so the text moves smoothly and its measured width
+    // (m_titleSize) never feeds back into the pill/card geometry.
+    void resetMarquee();
+    void updateMarquee(double viewportWidth);
     base::Timer m_marqueeTimer;
     std::string m_marqueeText;
-    size_t m_marqueeStart = 0;
+    double m_marqueeViewport = -1;
+    double m_marqueeOffset = 0;
     int m_marqueeHold = 0;
     bool m_marqueeActive = false;
     IslandGeometry m_drawn;
@@ -374,6 +377,10 @@ private:
     // The content's views and what paint() needs from layout().
     ui::ImageView *m_art = nullptr;
     ui::Label *m_eyebrow = nullptr;
+    // The title's clipping viewport: the label inside is full title width and
+    // slides horizontally as the marquee; the viewport itself is positioned by
+    // layout() and sized to the visible title slot.
+    ui::View *m_titleClip = nullptr;
     ui::Label *m_title = nullptr;
     ui::Label *m_subtitle = nullptr;
     ui::Label *m_progress = nullptr;
@@ -423,6 +430,9 @@ private:
     // Measurements cached in rebuildContent, so layout() during a morph
     // costs no text measuring.
     ui::SizeF m_titleSize;
+    // The collapsed pill's visible title width: the full title unless the bar
+    // would exceed kMaxCollapsedWidth, in which case the remainder scrolls.
+    double m_collapsedTitleWidth = 0;
     ui::SizeF m_eyebrowSize;
     ui::SizeF m_secondarySize;
     std::vector<double> m_actionWidths;
