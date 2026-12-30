@@ -10,6 +10,7 @@
 #include "base/dbus.h"
 #include "base/i18n.h"
 #include "base/logging.h"
+#include "base/region.h"
 #include "base/settings.h"
 #include "core/main_loop.h"
 #include "shell/common/file_thread.h"
@@ -33,6 +34,26 @@ static const base::LogCategory cfIsland("bayu.shell.island");
 
 // The island collapses this long after the pointer last changed over it.
 static constexpr std::chrono::milliseconds kCollapseDelay{6000};
+
+// A rounded-rectangle pointer input region, built as horizontal bands: the
+// island's hit area follows its shape, so clicks past the rounded edges fall
+// through to the windows below. Mirrors the dock's rounded region.
+static base::Region islandInputRegion(const base::Rect &rect, double radius)
+{
+    base::Region region;
+    radius = std::min(radius, std::min(double(rect.width()), double(rect.height())) / 2.0);
+    for (int y = 0; y < rect.height(); ++y) {
+        const double centre = y + 0.5;
+        const double dy = centre < radius
+                ? radius - centre
+                : (centre > rect.height() - radius ? centre - (rect.height() - radius) : 0);
+        const double inset = dy > 0 ? radius - std::sqrt(std::max(0.0, radius * radius - dy * dy)) : 0;
+        const int left = int(std::lround(inset));
+        if (rect.width() - 2 * left > 0)
+            region |= base::Rect(rect.x() + left, rect.y() + y, rect.width() - 2 * left, 1);
+    }
+    return region;
+}
 
 Island::Island(Shell *shell, std::string settingsPath)
     : m_shell(shell)
@@ -421,6 +442,22 @@ void Island::place()
                                      int(std::lround(top)),
                                      width,
                                      height));
+    // The pointer input region follows the island as it morphs.
+    updateInputRegion();
+}
+
+void Island::updateInputRegion()
+{
+    // The input region tracks the spring-interpolated shape every frame the
+    // island morphs, so clicks outside the pill or card fall through to the
+    // windows below rather than landing on the island's bounding box.
+    const int width = int(std::lround(m_geometry.width));
+    const int height = int(std::lround(m_geometry.height));
+    if (width <= 0 || height <= 0) {
+        m_window->setInputRegion(std::nullopt);
+        return;
+    }
+    m_window->setInputRegion(islandInputRegion(base::Rect(0, 0, width, height), m_geometry.radius));
 }
 
 void Island::applyGlass()

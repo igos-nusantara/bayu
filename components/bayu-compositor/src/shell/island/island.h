@@ -98,6 +98,9 @@ private:
     void refreshSlots();
     void place();
     void applyGlass();
+    // Sets the window's pointer input region to the island's current
+    // spring-interpolated shape, so clicks outside it fall through.
+    void updateInputRegion();
     void actionTaken(const std::string &id);
     // Regenerates the mirrored activities from the services' current state.
     void onServicesChanged();
