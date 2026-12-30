@@ -442,6 +442,11 @@ private:
     // it while the activity wants continuous frames.
     double m_visualizerPhase = 0;
     std::unique_ptr<IslandPulse> m_pulse;
+    // The animated play-ring fallback (media art absent or still loading): a
+    // spring damps the ring's glow and spin to rest when paused, and its phase
+    // drives the rotating gradient ring while the track plays.
+    std::unique_ptr<IslandSpring> m_ringSpring;
+    double m_ringPhase = 0;
     // True while a scrubber press is down, so the seek follows the drag.
     bool m_seeking = false;
 };

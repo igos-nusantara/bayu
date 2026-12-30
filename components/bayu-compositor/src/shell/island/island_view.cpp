@@ -1165,13 +1165,27 @@ void IslandView::rebuildContent()
     m_eyebrowSize = m_eyebrow->preferredSize();
     updateMarquee();
     // The media visualizer pulses while the activity wants continuous frames
-    // (an animated visualizer or equalizer); otherwise it stays idle.
-    if (m_activity.wants_frame_callback() && window()) {
+    // (an animated visualizer or equalizer); otherwise it stays idle. The
+    // play-ring spring keeps ticking through the pause transition too, so the
+    // ring eases its glow and spin to rest instead of freezing.
+    if (!m_ringSpring)
+        m_ringSpring = std::make_unique<IslandSpring>(m_activity.wantsFrames ? 1.0 : 0.0);
+    else
+        m_ringSpring->setTarget(m_activity.wantsFrames ? 1.0 : 0.0);
+    if ((m_activity.wants_frame_callback() || !m_ringSpring->atRest()) && window()) {
         if (!m_pulse)
             m_pulse = std::make_unique<IslandPulse>(window());
         m_pulse->onPulse = [this](double dt) {
             m_visualizerPhase += dt;
+            if (m_ringSpring) {
+                m_ringSpring->step(dt);
+                m_ringPhase += dt * m_ringSpring->position();
+            }
             requestPaint();
+            // Once the ring has settled and the activity wants no frames, stop
+            // pulsing so an idle island costs nothing.
+            if (m_pulse && !m_activity.wants_frame_callback() && m_ringSpring && m_ringSpring->atRest())
+                m_pulse->stop();
         };
         m_pulse->start();
     } else if (m_pulse) {
@@ -1358,6 +1372,11 @@ void IslandView::layout()
                           titleWidth,
                           titleHeight};
             bx += 2 * pad + cIcon + kCollapsedGap + titleWidth + gap;
+            // A media pill carries a mini visualizer after its title; advance
+            // past it so the secondary bubble and the privacy dot do not
+            // overlap it, leaving the bar's right side properly filled.
+            if (m_slots.primary->id == "media")
+                bx += 52;
         }
         // The badge count label, over the amber disc paint() draws at the
         // bell's top-right; it fades out as the island expands.
@@ -1638,9 +1657,10 @@ void IslandView::paint(ui::Painter &painter)
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
     // A soft downward drop shadow seats the card on the desktop before the
-    // glass tint lands on it.
-    painter.drawShadow(ui::RectF{bounds.x, bounds.y, bounds.width, bounds.height}, 24, 18,
-                       ui::Color::rgb(0x000000u).withAlpha(0.35), ui::PointF{0, 6});
+    // glass tint lands on it — kept light and wide-blurred so it reads as a
+    // gentle depth cue rather than a hard band behind the docked shape.
+    painter.drawShadow(ui::RectF{bounds.x, bounds.y, bounds.width, bounds.height}, 24, 26,
+                       ui::Color::rgb(0x000000u).withAlpha(0.20), ui::PointF{0, 5});
     painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.88));
 
     // The luminous border: a thin 1 px ring (the outer and inner outlines,
@@ -1889,11 +1909,57 @@ void IslandView::paint(ui::Painter &painter)
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
     if (m_iconRect.width > 0 && !idleClock) {
         if (mediaCard) {
-            ui::LinearGradient grad;
-            grad.start = {m_iconRect.x, m_iconRect.y};
-            grad.end = {m_iconRect.x + m_iconRect.width, m_iconRect.y + m_iconRect.height};
-            grad.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)}, {1.0, ui::Color::rgb(0x9B6BFFu)}};
-            painter.fillRoundedRect(m_iconRect, 10, grad);
+            // The animated play-ring tile — the media art fallback while the
+            // cover is absent or still loading. A dark-glass rounded square
+            // holds a rotating gradient ring and a play/pause glyph: the ring
+            // spins while the track plays and the spring eases its glow and
+            // spin to rest when paused. The decoded art (m_art) paints over it
+            // once it has loaded, swapping seamlessly.
+            const ui::RectF tile = m_iconRect;
+            const double activity =
+                m_ringSpring ? m_ringSpring->position() : (m_activity.wantsFrames ? 1.0 : 0.5);
+            const double cx = tile.x + tile.width / 2.0;
+            const double cy = tile.y + tile.height / 2.0;
+            const double outer = std::min(tile.width, tile.height) / 2.0 - 3;
+            const double inner = outer - 2.4;
+            const uint32_t accent = m_activity.accent ? *m_activity.accent : 0x5CE1E6u;
+            // Container: dark glass with a hairline border that brightens as
+            // the ring becomes active.
+            painter.fillRoundedRect(tile, 10, ui::Color::rgb(0x161A28u).withAlpha(0.92));
+            painter.strokeRoundedRect(tile, 10, ui::Color::rgb(0xFFFFFFu).withAlpha(0.07 + 0.07 * activity), 1);
+            // A soft bloom: a faint, wider ring behind the main one.
+            ui::Path bloom;
+            bloom.addRoundedRect(ui::RectF{cx - outer - 2, cy - outer - 2, 2 * (outer + 2), 2 * (outer + 2)},
+                                 outer + 2, outer + 2);
+            painter.strokePath(bloom, ui::Color::rgb(accent).withAlpha(0.10 * activity), 3);
+            // The rotating gradient ring: an annulus (outer + inner circle,
+            // even-odd) whose linear-gradient axis turns with the phase, so the
+            // colour sweeps around the ring as it spins.
+            ui::LinearGradient ringGrad;
+            ringGrad.start = {cx + outer * std::cos(m_ringPhase), cy + outer * std::sin(m_ringPhase)};
+            ringGrad.end = {cx - outer * std::cos(m_ringPhase), cy - outer * std::sin(m_ringPhase)};
+            ringGrad.stops = {{0.0, ui::Color::rgb(accent).withAlpha(0.2 + 0.8 * activity)},
+                              {1.0, ui::Color::rgb(0x9B6BFFu).withAlpha(0.2 + 0.8 * activity)}};
+            ui::Path ringPath;
+            ringPath.setFillRule(ui::Path::FillRule::EvenOdd);
+            ringPath.addRoundedRect(ui::RectF{cx - outer, cy - outer, 2 * outer, 2 * outer}, outer, outer);
+            ringPath.addRoundedRect(ui::RectF{cx - inner, cy - inner, 2 * inner, 2 * inner}, inner, inner);
+            painter.fillPath(ringPath, ringGrad);
+            // The centre glyph: a pause mark while playing, a play triangle
+            // (offset slightly right for optical centring) when paused.
+            const double g = outer * 0.44;
+            if (m_activity.wantsFrames) {
+                painter.fillRoundedRect(ui::RectF{cx - g * 0.62, cy - g * 0.85, g * 0.42, g * 1.7}, 1.5,
+                                        ui::Color::rgb(0xFFFFFFu));
+                painter.fillRoundedRect(ui::RectF{cx + g * 0.20, cy - g * 0.85, g * 0.42, g * 1.7}, 1.5,
+                                        ui::Color::rgb(0xFFFFFFu));
+            } else {
+                ui::Path play;
+                const double ox = g * 0.18; // optical offset right
+                play.addPolygon({{cx - g * 0.55 + ox, cy - g}, {cx - g * 0.55 + ox, cy + g},
+                                 {cx + g * 0.75 + ox, cy}}, true);
+                painter.fillPath(play, ui::Color::rgb(0xFFFFFFu));
+            }
         } else if (m_art->source().empty()) {
             painter.fillEllipse(m_iconRect, icon);
         }
