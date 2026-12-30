@@ -132,6 +132,8 @@ private:
     // The geometry drawn now, as the view reports it.
     IslandGeometry m_geometry;
     base::Timer m_collapseTimer;
+    // Keeps the idle clock baseline current, so the island is never blank.
+    base::Timer m_clockTimer;
     // The entrance/exit animation and its current ends.
     std::unique_ptr<ui::Animation> m_presence;
     double m_presenceFrom = 1;

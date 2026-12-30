@@ -9,6 +9,7 @@
 
 #include "base/dbus.h"
 #include "base/i18n.h"
+#include "base/locale.h"
 #include "base/logging.h"
 #include "base/region.h"
 #include "base/settings.h"
@@ -55,10 +56,34 @@ static base::Region islandInputRegion(const base::Rect &rect, double radius)
     return region;
 }
 
+// The island's idle clock: the current local time, formatted for the session
+// locale. It is the baseline activity that keeps the island visible and useful
+// when no task is running — a blank island is worse than a useful one. Its
+// priority sits below every task, so a running activity takes the primary slot
+// and the clock remains as the idle fallback (or the secondary bubble beside
+// one task).
+static IslandActivity makeClockActivity()
+{
+    const int64_t seconds = std::chrono::duration_cast<std::chrono::seconds>(
+                                std::chrono::system_clock::now().time_since_epoch())
+                                .count();
+    IslandActivity activity;
+    activity.id = "clock";
+    activity.kind = IslandActivity::Kind::Status;
+    activity.category = IslandActivity::Category::Idle;
+    activity.title =
+        base::Locale::system().toString(base::DateTime::fromSecondsSinceEpoch(seconds).time,
+                                        base::Locale::FormatType::Short);
+    // Below every task (privacy 25, agent 30, media 35, recording 40).
+    activity.priority = 5;
+    return activity;
+}
+
 Island::Island(Shell *shell, std::string settingsPath)
     : m_shell(shell)
     , m_settingsPath(std::move(settingsPath))
     , m_collapseTimer(core::mainLoop())
+    , m_clockTimer(core::mainLoop())
 {
     // The Settings > Desktop toggle, read now like the status bar's layout:
     // the island only shows while Shell/Island is on.
@@ -121,6 +146,18 @@ Island::Island(Shell *shell, std::string settingsPath)
         if (m_window->isShown())
             place();
     }));
+
+    // The idle clock baseline: the island always shows something useful, never
+    // a blank bar. It sits below every task's priority, so a running activity
+    // takes the primary slot and the clock falls back to secondary or overflow.
+    m_activities.push_back(makeClockActivity());
+    m_clockTimer.setSingleShot(false);
+    m_clockTimer.setInterval(std::chrono::seconds(30));
+    m_clockTimer.onTimeout = [this] { updateActivity(makeClockActivity()); };
+    m_clockTimer.start();
+    // Show the island with its clock at start; outputsChanged re-places it if
+    // the output arrives later.
+    refreshSlots();
 }
 
 Island::~Island()
