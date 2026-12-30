@@ -748,10 +748,17 @@ void Island::applyGlass()
     // paints the notch-shaped dark tint and luminous border over it, so the
     // blurred desktop shows through for the frosted-glass look.
     render::GlassParams glass = popupGlass(0.07, 0.07, 0.08, 0.55);
-    m_window->setBackgroundBlur(
-            base::Rect(0, 0, int(std::lround(m_geometry.width)), int(std::lround(m_geometry.height))),
-            int(std::lround(m_geometry.radius)),
-            glass);
+    const int width = int(std::lround(m_geometry.width));
+    const int height = int(std::lround(m_geometry.height));
+    // Hand the compositor the island's actual docked silhouette (flush top,
+    // concave shoulders, rounded bottom) as the blur/glass shape. Left empty,
+    // the compositor falls back to a rounded rectangle, whose shadow, outline
+    // and glass lobe peek out past the docked shape at the top corners.
+    const ui::Path shape = buildDockedIslandPath(m_geometry.width, m_geometry.height,
+                                                 IslandMetrics::kDockPanelHeight, m_geometry.radius,
+                                                 IslandMetrics::kExpandedShoulderRadius);
+    m_window->setBackgroundBlur(base::Rect(0, 0, width, height), int(std::lround(m_geometry.radius)),
+                                glass, shape);
 }
 
 void Island::actionTaken(const std::string &id)
