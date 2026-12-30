@@ -18,6 +18,7 @@
 
 namespace bayu::ui {
 class Label;
+class ImageView;
 }
 
 namespace bayu::shell {
@@ -133,6 +134,7 @@ private:
     std::unique_ptr<IslandMorph> m_morph;
 
     // The content's views and what paint() needs from layout().
+    ui::ImageView *m_art = nullptr;
     ui::Label *m_title = nullptr;
     ui::Label *m_subtitle = nullptr;
     ui::Label *m_progress = nullptr;

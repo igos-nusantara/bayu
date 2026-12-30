@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "base/url.h"
+#include "ui/image_view.h"
 #include "ui/label.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -162,6 +164,12 @@ IslandView::IslandView()
     setClipsChildren(true);
     // The Dynamic Island look: a dark pill in both themes, so the content is
     // light over it — white title, a slightly dimmer subtitle and percent.
+    // The album art: a rounded square covering its box, as Apple's cover art.
+    // Shown when the activity carries an artUrl; otherwise the icon is drawn
+    // as a tinted circle in paint().
+    m_art = addChild<ui::ImageView>();
+    m_art->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
+    m_art->setCornerRadius(10);
     m_title = addChild<ui::Label>();
     m_title->setWeight(600);
     m_title->setElide(ui::Label::Elide::Right);
@@ -214,6 +222,15 @@ void IslandView::setPresence(double presence)
 
 void IslandView::rebuildContent()
 {
+    // The album art: resolve the activity's artUrl to a local file, as the
+    // control centre's media tile does — file:// URLs and bare paths become a
+    // path; remote (http) art is skipped, leaving the drawn icon.
+    std::string art;
+    if (base::url::isLocalFile(m_activity.artUrl))
+        art = base::url::toLocalFile(m_activity.artUrl).value_or(std::string());
+    else if (m_activity.artUrl.starts_with("/"))
+        art = m_activity.artUrl;
+    m_art->setSource(art);
     m_title->setText(m_activity.title);
     m_subtitle->setText(m_activity.subtitle);
     if (m_activity.kind == IslandActivity::Kind::Progress) {
@@ -305,7 +322,11 @@ void IslandView::layout()
                                titleWidth,
                                titleHeight};
 
-    // The expanded arrangement: title row, subtitle, progress, actions.
+    // The expanded arrangement: title row, subtitle, progress, actions. The
+    // subtitle and progress rows are reserved only when the activity has them,
+    // so the card is exactly as tall as its content (islandExpandedHeight).
+    const bool hasSubtitle = !m_activity.subtitle.empty();
+    const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
     const double eIcon = IslandMetrics::kExpandedIconSize;
     const double rowHeight = std::max({eIcon, titleHeight, kCloseSize});
     double y = pad;
@@ -321,7 +342,8 @@ void IslandView::layout()
     y += rowHeight + IslandMetrics::kRowSpacing;
 
     const ui::RectF eSubtitleRect{pad, y, rect.width - 2 * pad, kSubtitleHeight};
-    y += kSubtitleHeight + IslandMetrics::kRowSpacing;
+    if (hasSubtitle)
+        y += kSubtitleHeight + IslandMetrics::kRowSpacing;
 
     const double trackWidth = rect.width - 2 * pad - kPercentWidth - kActionGap;
     const ui::RectF eProgressRect{pad,
@@ -329,7 +351,8 @@ void IslandView::layout()
                                   trackWidth,
                                   IslandMetrics::kProgressHeight};
     const ui::RectF ePercentRect{rect.width - pad - kPercentWidth, y, kPercentWidth, kSubtitleHeight};
-    y += kSubtitleHeight + IslandMetrics::kRowSpacing;
+    if (hasProgress)
+        y += kSubtitleHeight + IslandMetrics::kRowSpacing;
 
     std::vector<ui::RectF> eActionRects;
     double x = pad;
@@ -340,17 +363,17 @@ void IslandView::layout()
         }
     }
 
-    // The icon and the title glide between the two arrangements.
+    // The icon and the title glide between the two arrangements; the album art
+    // takes the icon's place, resizing with the morph.
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
+    m_art->setGeometry(m_iconRect);
     m_title->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
 
     // The expanded-only content crossfades in with the morph.
-    const bool hasSubtitle = !m_activity.subtitle.empty();
     m_subtitle->setVisible(hasSubtitle);
     m_subtitle->setOpacity(hasSubtitle ? p : 0);
     m_subtitle->setGeometry(eSubtitleRect);
 
-    const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
     m_progress->setVisible(hasProgress);
     m_progress->setOpacity(hasProgress ? p : 0);
     m_progress->setGeometry(ePercentRect);
@@ -374,9 +397,10 @@ void IslandView::layout()
 void IslandView::paint(ui::Painter &painter)
 {
     // The icon: the activity's accent, or the theme's blue. It pops over the
-    // dark island.
+    // dark island. When the album art resolved to a local file, the ImageView
+    // takes this place and the tinted circle is not drawn.
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
-    if (m_iconRect.width > 0)
+    if (m_iconRect.width > 0 && m_art->source().empty())
         painter.fillEllipse(m_iconRect, icon);
 
     // The progress track and its fill, when the card is open on a progress;

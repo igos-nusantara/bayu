@@ -35,6 +35,8 @@ bool IslandActivity::fromVariantMap(const dbus::VariantMap &map, IslandActivity 
         out.kind = kindFromString(kind->value<std::string>());
     if (const dbus::Variant *icon = find(map, "icon"))
         out.icon = icon->value<std::string>();
+    if (const dbus::Variant *artUrl = find(map, "artUrl"))
+        out.artUrl = artUrl->value<std::string>();
     if (const dbus::Variant *title = find(map, "title"))
         out.title = title->value<std::string>();
     if (const dbus::Variant *subtitle = find(map, "subtitle"))
@@ -70,6 +72,7 @@ dbus::VariantMap IslandActivity::toVariantMap() const
     map["id"] = dbus::Variant(id);
     map["kind"] = dbus::Variant(kind == Kind::Progress ? "progress" : kind == Kind::Toggle ? "toggle" : "status");
     map["icon"] = dbus::Variant(icon);
+    map["artUrl"] = dbus::Variant(artUrl);
     map["title"] = dbus::Variant(title);
     map["subtitle"] = dbus::Variant(subtitle);
     map["progress"] = dbus::Variant(progress);

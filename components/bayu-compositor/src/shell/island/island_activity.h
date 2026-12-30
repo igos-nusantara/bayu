@@ -39,6 +39,9 @@ struct IslandActivity
     Kind kind = Kind::Status;
     // A standard icon name, empty for none.
     std::string icon;
+    // Cover art for a media activity (album art), a file path or URL; empty
+    // for none, in which case the icon is drawn as a tinted circle.
+    std::string artUrl;
     std::string title;
     std::string subtitle;
     // 0..100 for Kind::Progress.

@@ -28,7 +28,9 @@ struct IslandMetrics
     static constexpr double kCompactWidth = 300;
     static constexpr double kPadding = 14;
     static constexpr double kCollapsedIconSize = 20;
-    static constexpr double kExpandedIconSize = 26;
+    // The expanded card's icon / album art is the hero of the card, so it is
+    // generous: a rounded square of cover art for media, a tinted circle otherwise.
+    static constexpr double kExpandedIconSize = 44;
     static constexpr double kActionHeight = 26;
     static constexpr double kProgressHeight = 6;
     static constexpr double kRowSpacing = 10;

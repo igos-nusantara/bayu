@@ -209,6 +209,9 @@ void Island::onServicesChanged()
     activity.kind = IslandActivity::Kind::Status;
     activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;
     activity.subtitle = media.artist.empty() ? media.identity : media.artist;
+    // The cover art, shown as a rounded square in the card; the view resolves
+    // a file:// URL or a bare path to a local file.
+    activity.artUrl = media.artUrl;
     // Between recording (40) and agent control (30): the music is the
     // island's headline, but a recording or an agent takes over.
     activity.priority = 35;
