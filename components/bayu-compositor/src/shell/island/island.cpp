@@ -636,20 +636,22 @@ void Island::setExpanded(bool expanded)
     if (expanded == m_expanded)
         return;
     m_expanded = expanded;
-    if (!expanded)
+    if (!expanded) {
         // Collapsing resets the expansion mode, so the next expansion shows
         // the primary card by default — unless a slot callback picks another.
         m_view->setExpansion(IslandExpansion::Card);
-    else if (m_slots.primary && m_slots.primary->id == "clock")
+    } else if (m_slots.primary && m_slots.primary->id == "clock") {
         // Nothing is running: the idle hub (mini calendar, notification stack
-        // and quick controls) replaces the primary card.
+        // and quick controls) replaces the primary card. Fill its data before
+        // the geometry is computed so the dynamic width measures the real
+        // toggle labels instead of a fallback.
         m_view->setExpansion(IslandExpansion::IdleHub);
+        refreshHubData();
+    }
     m_view->setExpanded(expanded, true);
-    if (expanded) {
-        if (m_view->expansion() == IslandExpansion::IdleHub)
-            refreshHubData();
+    if (expanded)
         m_collapseTimer.start();
-    } else
+    else
         m_collapseTimer.stop();
     emitPropertiesChanged();
 }

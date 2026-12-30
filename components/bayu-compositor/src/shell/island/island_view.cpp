@@ -206,8 +206,10 @@ void IslandActionView::setStyle(Style style)
     case Style::Toggle:
         m_label->setTextAlignment(ui::Label::TextAlignment::Left);
         m_label->setFontSize(11.5);
+        // Word-friendly wrapping as a fallback; the dynamic tile width keeps
+        // typical labels on one line so words never break mid-string.
         m_label->setWrap(true);
-        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0xE8E8E8u)));
+        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0xF1F5F9u)));
         break;
     case Style::Ghost:
         m_label->setTextAlignment(ui::Label::TextAlignment::Center);
@@ -232,6 +234,11 @@ void IslandActionView::setToggleIcon(ToggleIcon icon)
 {
     m_toggleIcon = icon;
     requestPaint();
+}
+
+ui::SizeF IslandActionView::labelSize() const
+{
+    return m_label->preferredSize();
 }
 
 void IslandActionView::paintToggleIcon(ui::Painter &painter, double cx, double cy,
@@ -365,10 +372,11 @@ void IslandActionView::paint(ui::Painter &painter)
                 : ui::Color::rgb(0xFFFFFFu).withAlpha(0.10);
             painter.drawRoundedRect(rect, ui::RoundedShape{12, 0, ui::Corners::Circular}, fill, 1, border);
             // The crisp vector icon at the tile's left (12 px padding, optically
-            // centred), so no tile is text-only.
+            // centred), so no tile is text-only. Resting icons are a refined
+            // slate; an active tile lights its icon white over the cyan fill.
             if (m_toggleIcon != ToggleIcon::None)
                 paintToggleIcon(painter, rect.x + 12 + 8, rect.y + rect.height / 2.0,
-                                ui::Color::rgb(m_active ? 0xFFFFFFu : 0xE8E8E8u));
+                                ui::Color::rgb(m_active ? 0xFFFFFFu : 0xCBD5E1u));
             break;
         }
         case Style::Ghost: {
@@ -874,18 +882,44 @@ void IslandView::setIdleHubData(const IslandIdleHubData &data)
     requestPaint();
 }
 
+void IslandView::idleHubColumnWidths(double &col1W, double &col2W, double &col3W) const
+{
+    // The calendar and the notification stack take comfortable fixed columns;
+    // the quick controls size to their longest label so each tile's text fits
+    // on one line (icon + 12 px lead + 8 px gap + label + 10 px trail). Before
+    // the labels are set, a sensible estimate keeps the hub from collapsing.
+    col1W = 210;
+    col2W = 236;
+    double maxLabel = 0;
+    for (const IslandActionView *toggle : m_hubToggles)
+        maxLabel = std::max(maxLabel, toggle->labelSize().width);
+    if (maxLabel <= 0)
+        maxLabel = 92;
+    // 46 = 12 + 16 (icon) + 8 (gap) + 10 (trail). The floor keeps a typical
+    // label on one line (no mid-word break); the cap stops one very long
+    // label from stretching the hub unreasonably.
+    const double tileW = std::clamp(46.0 + maxLabel, 130.0, 195.0);
+    col3W = 2 * tileW + 8; // two tiles per row with an 8 px gap
+}
+
+double IslandView::idleHubWidth() const
+{
+    double col1W, col2W, col3W;
+    idleHubColumnWidths(col1W, col2W, col3W);
+    return col1W + col2W + col3W + 2 * IslandMetrics::kIdleHubColGap
+        + 2 * IslandMetrics::kContentPaddingH;
+}
+
 void IslandView::layoutIdleHub(double p)
 {
     const ui::RectF rect = localRect();
     const double pad = IslandMetrics::kContentPaddingH;
     const double padV = IslandMetrics::kContentPaddingV;
-    const double contentW = rect.width - 2 * pad;
     const double gap = IslandMetrics::kIdleHubColGap;
-    // Three columns (32 / 38 / 30) of the width left after the two gaps.
-    const double availW = contentW - 2 * gap;
-    const double col1W = availW * IslandMetrics::kIdleHubCol1;
-    const double col2W = availW * IslandMetrics::kIdleHubCol2;
-    const double col3W = availW - col1W - col2W;
+    // The columns size to their content: the calendar and the stack are fixed,
+    // the quick controls grow with their labels (the card's width follows).
+    double col1W, col2W, col3W;
+    idleHubColumnWidths(col1W, col2W, col3W);
     const double col1X = pad;
     const double col2X = pad + col1W + gap;
     const double col3X = col2X + col2W + gap;
@@ -1169,8 +1203,11 @@ void IslandView::computeGeometry()
     if (m_expansion == IslandExpansion::Drawer) {
         m_expandedGeometry = islandDrawerGeometry(m_slots);
     } else if (m_expansion == IslandExpansion::IdleHub) {
-        // The idle hub: the wide calendar / notifications / quick-controls card.
-        m_expandedGeometry = IslandGeometry{IslandMetrics::kIdleHubWidth, IslandMetrics::kIdleHubHeight,
+        // The idle hub: a dynamically-wide calendar / notifications /
+        // quick-controls card — the quick controls size to their labels, so
+        // the card widens with its content instead of crowding the text.
+        const double hubW = std::clamp(idleHubWidth(), 640.0, 940.0);
+        m_expandedGeometry = IslandGeometry{hubW, IslandMetrics::kIdleHubHeight,
                                             IslandMetrics::kExpandedBottomRadius};
     } else if (m_expansion == IslandExpansion::Compact) {
         // The compact card: the narrow, stacked layout. The stacked height
@@ -1563,10 +1600,10 @@ void IslandView::paint(ui::Painter &painter)
     // with the morph, so none sits on the collapsed bar.
     if (m_expansion == IslandExpansion::IdleHub && m_morphProgress > 0.5) {
         const double hubFade = (m_morphProgress - 0.5) * 2.0;
-        const double contentW = bounds.width - 2 * IslandMetrics::kContentPaddingH;
-        const double availW = contentW - 2 * IslandMetrics::kIdleHubColGap;
-        const double col1W = availW * IslandMetrics::kIdleHubCol1;
-        const double col2W = availW * IslandMetrics::kIdleHubCol2;
+        // The same content-driven column widths the layout uses, so the seams
+        // fall exactly between the columns.
+        double col1W, col2W, col3W;
+        idleHubColumnWidths(col1W, col2W, col3W);
         const double seamY = IslandMetrics::kContentPaddingV;
         const double seamH = bounds.height - 2 * IslandMetrics::kContentPaddingV;
         const double seam1 = IslandMetrics::kContentPaddingH + col1W + IslandMetrics::kIdleHubColGap / 2.0;

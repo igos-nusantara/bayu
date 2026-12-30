@@ -122,6 +122,9 @@ public:
     // no tile is text-only.
     enum class ToggleIcon { None, Moon, Sun, Stopwatch, Speaker };
     void setToggleIcon(ToggleIcon icon);
+    // The label's natural (single-line) size, so the island can size a tile to
+    // its text instead of breaking words mid-string.
+    ui::SizeF labelSize() const;
 
     // Taken on release; the island decides what it means.
     std::function<void()> onTaken;
@@ -328,6 +331,12 @@ private:
     // The idle hub's layout: the three columns (calendar, notifications,
     // quick controls) within the expanded card.
     void layoutIdleHub(double p);
+    // The idle hub's dynamic width: the calendar and the notification stack
+    // take comfortable fixed columns, while the quick controls size to their
+    // longest label so each tile's text fits on one line. Shared by the
+    // geometry, the layout and the painted column seams so they agree.
+    void idleHubColumnWidths(double &col1W, double &col2W, double &col3W) const;
+    double idleHubWidth() const;
 
     IslandActivity m_activity;
     IslandSlots m_slots;
