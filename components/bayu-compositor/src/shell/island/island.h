@@ -5,6 +5,7 @@
 #ifndef BAYU_SHELL_ISLAND_ISLAND_H_
 #define BAYU_SHELL_ISLAND_ISLAND_H_
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -158,9 +159,15 @@ private:
     base::Timer m_collapseTimer;
     // Keeps the idle clock baseline current, so the island is never blank.
     base::Timer m_clockTimer;
-    // Advances a playing track's scrubber between MPRIS property changes, and
-    // the position it last pushed, so an unchanged one is not repainted.
+    // Advances a playing track's scrubber between MPRIS property changes.
     base::Timer m_mediaPoll;
+    // The scrubber's position tracking: the last real Position the player
+    // reported and when it arrived, plus the position last pushed to the view.
+    // A player that does not emit Position updates is estimated from elapsed
+    // wall-clock time while it plays, so the scrubber still advances; the view
+    // repaints only when the position actually moved (zero idle redraws).
+    double m_lastRealPosition = -1;
+    std::chrono::steady_clock::time_point m_positionAnchor{};
     double m_lastPolledPosition = -1;
     // The idle hub's mini calendar's displayed month; 0 means "this month".
     int m_hubCalYear = 0;

@@ -367,10 +367,12 @@ void Island::setServices(ControlCenterServices *services)
     onServicesChanged();
     m_servicesSub = m_services->changed.connect([this] { onServicesChanged(); });
 
-    // Advance a playing track's scrubber: MPRIS Position ticks do not raise the
-    // services' `changed`, so poll once a second and move the scrubber only
-    // when the position has actually advanced (paused players stay still, so
-    // an idle island still never repaints for nothing).
+    // Advance a playing track's scrubber. MPRIS Position ticks do not raise the
+    // services' `changed`, so poll once a second. A player that does not emit
+    // Position updates is estimated from elapsed wall-clock time while it
+    // plays, so the scrubber still advances; a real Position update re-anchors
+    // the estimate. The scrubber repaints only when it actually moved (an
+    // idle or paused island never repaints for nothing).
     m_mediaPoll.setSingleShot(false);
     m_mediaPoll.setInterval(std::chrono::seconds(1));
     m_mediaPoll.onTimeout = [this] {
@@ -379,10 +381,21 @@ void Island::setServices(ControlCenterServices *services)
         const MediaState media = m_services->media();
         if (!media.hasPlayer)
             return;
-        if (std::abs(media.position - m_lastPolledPosition) < 0.5)
+        const auto now = std::chrono::steady_clock::now();
+        // A real Position update re-anchors the estimate.
+        if (std::abs(media.position - m_lastRealPosition) >= 0.5) {
+            m_lastRealPosition = media.position;
+            m_positionAnchor = now;
+        }
+        // While playing with no fresh Position, advance by elapsed time.
+        double pos = media.position;
+        if (media.playing && std::abs(media.position - m_lastRealPosition) < 0.5)
+            pos = m_lastRealPosition + std::chrono::duration<double>(now - m_positionAnchor).count();
+        // Repaint only when the scrubber actually moved.
+        if (std::abs(pos - m_lastPolledPosition) < 0.25)
             return;
-        m_lastPolledPosition = media.position;
-        m_view->updateScrubber(media.position, media.length);
+        m_lastPolledPosition = pos;
+        m_view->updateScrubber(pos, media.length);
     };
     m_mediaPoll.start();
 }

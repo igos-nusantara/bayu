@@ -113,27 +113,30 @@ bool MprisPlayer::playerFlag(const char *name, bool fallback) const
 
 bool MprisPlayer::canControl() const
 {
-    return playerFlag("CanControl");
+    // A player that does not report CanControl is assumed controllable, so a
+    // missing property does not silently gate off every control method (the
+    // island's calls and the tray's button states both hang on this flag).
+    return playerFlag("CanControl", true);
 }
 
 bool MprisPlayer::canGoNext() const
 {
-    return playerFlag("CanGoNext");
+    return playerFlag("CanGoNext", true);
 }
 
 bool MprisPlayer::canGoPrevious() const
 {
-    return playerFlag("CanGoPrevious");
+    return playerFlag("CanGoPrevious", true);
 }
 
 bool MprisPlayer::canPlay() const
 {
-    return playerFlag("CanPlay");
+    return playerFlag("CanPlay", true);
 }
 
 bool MprisPlayer::canPause() const
 {
-    return playerFlag("CanPause");
+    return playerFlag("CanPause", true);
 }
 
 std::string MprisPlayer::title() const
