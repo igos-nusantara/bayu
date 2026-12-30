@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 08:18+0700\n"
+"POT-Creation-Date: 2026-12-30 09:25+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -338,26 +338,23 @@ msgstr "에이전트 제어"
 msgid "Computer control is running"
 msgstr "컴퓨터 제어가 실행 중입니다"
 
-#: src/shell/island/island.cpp
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
 #, fuzzy
 msgid "Now playing"
 msgstr "재생 중 아님"
 
-#: src/shell/island/island.cpp
-msgid "Previous"
-msgstr "이전"
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "진행 중"
 
-#: src/shell/island/island.cpp
-msgid "Pause"
-msgstr "일시정지"
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "녹화"
 
-#: src/shell/island/island.cpp
-msgid "Play"
-msgstr "재생"
-
-#: src/shell/island/island.cpp
-msgid "Next"
-msgstr "다음"
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "경고"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -843,6 +840,18 @@ msgstr "화면, 창 또는 선택한 영역을 캡처하거나 녹화합니다"
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "스크린샷;화면 녹화;캡처;녹화;screenshot;screen recording;capture;record;"
+
+#~ msgid "Previous"
+#~ msgstr "이전"
+
+#~ msgid "Pause"
+#~ msgstr "일시정지"
+
+#~ msgid "Play"
+#~ msgstr "재생"
+
+#~ msgid "Next"
+#~ msgstr "다음"
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Wi-Fi 설정"

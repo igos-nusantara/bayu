@@ -222,6 +222,32 @@ TEST(IslandActivityTest, wantsFrameCallbackDefaultsOff)
     EXPECT_TRUE(activity.wants_frame_callback());
 }
 
+TEST(IslandActivityTest, roundTripsPositionAndLength)
+{
+    IslandActivity activity;
+    activity.id = "media";
+    activity.category = IslandActivity::Category::Media;
+    activity.kind = IslandActivity::Kind::Progress;
+    activity.position = 61.5;
+    activity.length = 245.25;
+
+    const dbus::VariantMap map = activity.toVariantMap();
+    IslandActivity parsed;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, parsed));
+    EXPECT_DOUBLE_EQ(parsed.position, 61.5);
+    EXPECT_DOUBLE_EQ(parsed.length, 245.25);
+
+    // Whole numbers read too, and negatives fall back to 0 (unknown).
+    dbus::VariantMap whole;
+    whole["id"] = dbus::Variant(std::string("media"));
+    whole["position"] = dbus::Variant(int32_t{90});
+    whole["length"] = dbus::Variant(int32_t{-5});
+    IslandActivity fromWhole;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(whole, fromWhole));
+    EXPECT_DOUBLE_EQ(fromWhole.position, 90.0);
+    EXPECT_DOUBLE_EQ(fromWhole.length, 0.0);
+}
+
 // --- island_style ---
 
 TEST(IslandStyleTest, expandedHeightGrowsWithContent)
@@ -266,6 +292,32 @@ TEST(IslandStyleTest, contrastInk)
 {
     EXPECT_EQ(islandContrastInk(0xFFFFFFu), 0x1A1A1Au); // light fill: dark ink
     EXPECT_EQ(islandContrastInk(0x1A1A1Au), 0xFFFFFFu); // dark fill: white ink
+}
+
+TEST(IslandStyleTest, mediaActionsRowReservesTheRoundControls)
+{
+    IslandActivity status;
+    status.title = "Recording";
+    status.actions.push_back({"Open", "", "open"});
+
+    IslandActivity media = status;
+    media.category = IslandActivity::Category::Media;
+
+    // The media card's round controls are taller than the text pills, so its
+    // actions row reserves more.
+    const double extra = islandExpandedHeight(media) - islandExpandedHeight(status);
+    EXPECT_DOUBLE_EQ(extra, IslandMetrics::kMediaActionHeight - IslandMetrics::kActionHeight);
+    EXPECT_EQ(IslandMetrics::kMediaActionHeight, 44.0);
+}
+
+TEST(IslandStyleTest, formatTime)
+{
+    EXPECT_EQ(islandFormatTime(0), "0:00");
+    EXPECT_EQ(islandFormatTime(83), "1:23");
+    EXPECT_EQ(islandFormatTime(3723), "1:02:03");
+    // Negatives clamp to zero; the seconds round.
+    EXPECT_EQ(islandFormatTime(-5), "0:00");
+    EXPECT_EQ(islandFormatTime(59.6), "1:00");
 }
 
 // --- islandNotchPath ---

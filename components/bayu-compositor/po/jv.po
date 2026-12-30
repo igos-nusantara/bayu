@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 08:18+0700\n"
+"POT-Creation-Date: 2026-12-30 09:25+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -338,26 +338,23 @@ msgstr "Kontrol agen"
 msgid "Computer control is running"
 msgstr "Kontrol komputer lagi mlaku"
 
-#: src/shell/island/island.cpp
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
 #, fuzzy
 msgid "Now playing"
 msgstr "Ora Muter"
 
-#: src/shell/island/island.cpp
-msgid "Previous"
-msgstr "Sadoleur"
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "Lagi proses"
 
-#: src/shell/island/island.cpp
-msgid "Pause"
-msgstr "Jeda"
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "Rekam"
 
-#: src/shell/island/island.cpp
-msgid "Play"
-msgstr "Muter"
-
-#: src/shell/island/island.cpp
-msgid "Next"
-msgstr "Sabanjuré"
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "Alert"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -843,6 +840,18 @@ msgstr "Jupuk utawa rekam layar, jendhela utawa bagean sing dipilih"
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "gambar layar;rekaman layar;jupuk;rekam;screenshot;"
+
+#~ msgid "Previous"
+#~ msgstr "Sadoleur"
+
+#~ msgid "Pause"
+#~ msgstr "Jeda"
+
+#~ msgid "Play"
+#~ msgstr "Muter"
+
+#~ msgid "Next"
+#~ msgstr "Sabanjuré"
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Setelan Wi-Fi"

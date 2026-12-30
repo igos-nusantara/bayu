@@ -63,6 +63,10 @@ struct IslandActivity
     std::string subtitle;
     // 0..100 for Kind::Progress.
     double progress = 0;
+    // The playback position and the track length, in seconds, for a media
+    // activity's scrubber; 0 when the player reports neither.
+    double position = 0;
+    double length = 0;
     // Packed 0xRRGGBB, unset for the theme accent.
     std::optional<uint32_t> accent;
     // The compact density: the narrow card and the tighter metrics.

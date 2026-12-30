@@ -367,6 +367,8 @@ public:
         state.canGoNext = player->canGoNext();
         state.canPlay = player->canPlay();
         state.canPause = player->canPause();
+        state.position = player->position();
+        state.length = player->length();
         return state;
     }
 
@@ -392,6 +394,12 @@ public:
     {
         if (MprisPlayer *player = m_statusBar.mpris().current())
             player->next();
+    }
+
+    void mediaSeek(double positionSeconds) override
+    {
+        if (MprisPlayer *player = m_statusBar.mpris().current())
+            player->seek(positionSeconds);
     }
 
     // --- Display ---

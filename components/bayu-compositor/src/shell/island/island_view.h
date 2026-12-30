@@ -64,6 +64,9 @@ public:
     void setLabel(std::string label);
     // The fill's packed 0xRRGGBB; the label's ink follows it.
     void setFill(uint32_t rgb);
+    // A round icon button (the media controls): a circle of `diameter` with
+    // the glyph centred and a luminous ring, instead of the label-sized pill.
+    void setCircular(bool circular, double diameter = 36);
 
     // Taken on release; the island decides what it means.
     std::function<void()> onTaken;
@@ -80,7 +83,44 @@ protected:
 private:
     ui::Label *m_label = nullptr;
     uint32_t m_fill = 0x1A1A1A;
+    bool m_circular = false;
+    double m_diameter = 36;
     bool m_pressed = false;
+};
+
+// Steps the media visualizer while the activity wants continuous frames: it
+// ticks the window's frames and calls onPulse, so an animated visualizer or
+// equalizer redraws only while it is actually moving. An idle island never
+// starts it, costing nothing.
+class IslandPulse : public ui::FrameClient
+{
+public:
+    explicit IslandPulse(ui::Window *window) : ui::FrameClient(window) {}
+
+    // Called each frame the pulse ticks, with the seconds since the last.
+    std::function<void(double)> onPulse;
+
+    // FrameClient's ticking controls are protected; these are the public
+    // handles IslandView uses to run or idle the pulse.
+    void start() { startTicking(); }
+    void stop() { stopTicking(); }
+
+protected:
+    void tick(uint64_t frameTimeNs) override
+    {
+        if (!onPulse)
+            return;
+        if (!m_lastNs) {
+            m_lastNs = frameTimeNs;
+            return;
+        }
+        const double dt = double(frameTimeNs - m_lastNs) / 1e9;
+        m_lastNs = frameTimeNs;
+        onPulse(dt);
+    }
+
+private:
+    uint64_t m_lastNs = 0;
 };
 
 // The island's surface: the pill and the card. It paints the icon and the
@@ -111,18 +151,25 @@ public:
     std::function<void(bool)> onHoverChanged;
     std::function<void()> onPressed;
     std::function<void(const std::string &)> onActionTaken;
+    // The scrubber: taken with the fraction (0..1) of the track pressed.
+    std::function<void(double)> onSeek;
 
 protected:
     void paint(ui::Painter &painter) override;
     void layout() override;
     bool acceptsPointer() const override { return true; }
     void pointerPress(const ui::PointerEvent &event) override;
+    void pointerRelease(const ui::PointerEvent &event) override;
+    void pointerMove(const ui::PointerEvent &event) override;
     void hoverChanged() override;
 
 private:
     void rebuildContent();
     void computeGeometry();
     void updateGeometry(bool animate);
+    // Seeks on a press over the media scrubber, when the card has one.
+    void seekAt(const ui::PointerEvent &event);
+    bool onScrubber(const ui::PointerEvent &event) const;
 
     IslandActivity m_activity;
     bool m_expanded = false;
@@ -135,6 +182,7 @@ private:
 
     // The content's views and what paint() needs from layout().
     ui::ImageView *m_art = nullptr;
+    ui::Label *m_eyebrow = nullptr;
     ui::Label *m_title = nullptr;
     ui::Label *m_subtitle = nullptr;
     ui::Label *m_progress = nullptr;
@@ -143,9 +191,17 @@ private:
     // Measurements cached in rebuildContent, so layout() during a morph
     // costs no text measuring.
     ui::SizeF m_titleSize;
+    ui::SizeF m_eyebrowSize;
     std::vector<double> m_actionWidths;
+    std::vector<double> m_actionHeights;
     ui::RectF m_iconRect;
     ui::RectF m_progressRect;
+    // The media visualizer: its animation phase and the pulse that advances
+    // it while the activity wants continuous frames.
+    double m_visualizerPhase = 0;
+    std::unique_ptr<IslandPulse> m_pulse;
+    // True while a scrubber press is down, so the seek follows the drag.
+    bool m_seeking = false;
 };
 
 } // namespace bayu::shell

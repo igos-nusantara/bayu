@@ -6,7 +6,10 @@
 #define BAYU_SHELL_ISLAND_ISLAND_STYLE_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 #include "shell/island/island_activity.h"
 #include "ui/path.h"
@@ -34,6 +37,9 @@ struct IslandMetrics
     // generous: a rounded square of cover art for media, a tinted circle otherwise.
     static constexpr double kExpandedIconSize = 44;
     static constexpr double kActionHeight = 26;
+    // The media card's controls are round buttons: the play/pause one is the
+    // glowing 44 px centre, the skips flank it. The actions row reserves it.
+    static constexpr double kMediaActionHeight = 44;
     static constexpr double kProgressHeight = 6;
     static constexpr double kRowSpacing = 10;
     // The gap below the status bar, as the OSD's kTopMargin.
@@ -62,8 +68,28 @@ inline double islandExpandedHeight(const IslandActivity &activity)
     if (activity.kind == IslandActivity::Kind::Progress)
         height += IslandMetrics::kRowSpacing + 16;
     if (!activity.actions.empty())
-        height += IslandMetrics::kRowSpacing + IslandMetrics::kActionHeight;
+        height += IslandMetrics::kRowSpacing
+                  + (activity.category == IslandActivity::Category::Media ? IslandMetrics::kMediaActionHeight
+                                                                          : IslandMetrics::kActionHeight);
     return height;
+}
+
+// The scrubber's timestamps: "m:ss", or "h:mm:ss" over an hour, from seconds.
+// Pure, so a test can check it without a view.
+inline std::string islandFormatTime(double seconds)
+{
+    const int64_t total = int64_t(std::llround(std::max(seconds, 0.0)));
+    const int64_t hours = total / 3600;
+    const int64_t minutes = (total % 3600) / 60;
+    const int64_t secs = total % 60;
+    char buffer[16];
+    if (hours > 0)
+        std::snprintf(buffer, sizeof buffer, "%lld:%02lld:%02lld", static_cast<long long>(hours),
+                      static_cast<long long>(minutes), static_cast<long long>(secs));
+    else
+        std::snprintf(buffer, sizeof buffer, "%lld:%02lld", static_cast<long long>(minutes),
+                      static_cast<long long>(secs));
+    return buffer;
 }
 
 // The geometry of one state: the pill when collapsed (its own height,

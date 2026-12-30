@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 08:18+0700\n"
+"POT-Creation-Date: 2026-12-30 09:25+0700\n"
 "PO-Revision-Date: 2026-10-25 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -339,26 +339,23 @@ msgstr "エージェント制御"
 msgid "Computer control is running"
 msgstr "コンピュータ制御を実行中"
 
-#: src/shell/island/island.cpp
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
 #, fuzzy
 msgid "Now playing"
 msgstr "再生していません"
 
-#: src/shell/island/island.cpp
-msgid "Previous"
-msgstr "前へ"
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "進行中"
 
-#: src/shell/island/island.cpp
-msgid "Pause"
-msgstr "一時停止"
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "収録"
 
-#: src/shell/island/island.cpp
-msgid "Play"
-msgstr "再生"
-
-#: src/shell/island/island.cpp
-msgid "Next"
-msgstr "次へ"
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "アラート"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -844,6 +841,18 @@ msgstr "画面、ウィンドウ、または選択した部分を撮影または
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "スクリーンショット;画面収録;撮影;収録;screenshot;screen recording;capture;record;"
+
+#~ msgid "Previous"
+#~ msgstr "前へ"
+
+#~ msgid "Pause"
+#~ msgstr "一時停止"
+
+#~ msgid "Play"
+#~ msgstr "再生"
+
+#~ msgid "Next"
+#~ msgstr "次へ"
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Wi-Fi 設定"

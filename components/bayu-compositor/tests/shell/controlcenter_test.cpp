@@ -100,6 +100,7 @@ public:
     void mediaPlay() override { media_.push_back("play"); }
     void mediaPause() override { media_.push_back("pause"); }
     void mediaNext() override { media_.push_back("next"); }
+    void mediaSeek(double positionSeconds) override { mediaSeeks.push_back(positionSeconds); }
     bool brightnessEnabled() const override { return true; }
     int brightness() const override { return brightnessValue; }
     void setBrightness(int value) override { brightnessValue = value; ++brightnessWrites; }
@@ -144,6 +145,7 @@ public:
     std::vector<shell::DeviceUser> users;
     shell::MediaState mediaState;
     std::vector<std::string> media_;
+    std::vector<double> mediaSeeks;
     std::vector<shell::AudioOutput> outputList {{1, "Speakers", true}, {2, "HDMI", false}};
     std::vector<std::vector<std::string>> settings;
 };

@@ -68,6 +68,11 @@ Island::Island(Shell *shell, std::string settingsPath)
     };
     m_view->onPressed = [this] { setExpanded(!m_expanded); };
     m_view->onActionTaken = [this](const std::string &id) { actionTaken(id); };
+    // A scrubber press seeks the player to that fraction of the track.
+    m_view->onSeek = [this](double fraction) {
+        if (m_services && m_current.length > 0)
+            m_services->mediaSeek(fraction * m_current.length);
+    };
 
     // Escape collapses the expanded island, as the shell's other overlays.
     m_window->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { setExpanded(false); });
@@ -206,8 +211,17 @@ void Island::onServicesChanged()
     }
     IslandActivity activity;
     activity.id = "media";
-    activity.kind = IslandActivity::Kind::Status;
     activity.category = IslandActivity::Category::Media;
+    // A player that reports its track length gets the scrubber; its position
+    // and length also feed the elapsed/remaining timestamps.
+    activity.kind = media.length > 0 ? IslandActivity::Kind::Progress : IslandActivity::Kind::Status;
+    activity.position = media.position;
+    activity.length = media.length;
+    if (media.length > 0)
+        activity.progress = IslandActivity::clampPercent(media.position / media.length * 100.0);
+    // The visualizer and equalizer animate only while the music plays; a
+    // paused player idles the frame pulse, costing nothing.
+    activity.wantsFrames = media.playing;
     activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;
     activity.subtitle = media.artist.empty() ? media.identity : media.artist;
     // The cover art, shown as a rounded square in the card; the view resolves
@@ -216,12 +230,14 @@ void Island::onServicesChanged()
     // Between recording (40) and agent control (30): the music is the
     // island's headline, but a recording or an agent takes over.
     activity.priority = 35;
+    // Icon buttons: the glyphs need no translation, and the view draws them
+    // as round controls with the play/pause one the glowing centre.
     activity.actions = {
-        {tr("Previous"), "media-skip-backward-symbolic", "media-previous"},
-        {media.playing ? tr("Pause") : tr("Play"),
+        {"⏮", "media-skip-backward-symbolic", "media-previous"},
+        {media.playing ? "⏸" : "▶",
          media.playing ? "media-pause-symbolic" : "media-playback-start-symbolic",
          media.playing ? "media-pause" : "media-play"},
-        {tr("Next"), "media-skip-forward-symbolic", "media-next"},
+        {"⏭", "media-skip-forward-symbolic", "media-next"},
     };
     // updateActivity shows it if absent, or refreshes it in place if current
     // or queued, so repeated `changed` signals do not pile activities up.

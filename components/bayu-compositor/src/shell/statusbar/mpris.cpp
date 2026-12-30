@@ -157,6 +157,30 @@ std::string MprisPlayer::artUrl() const
     return stringOf(m_metadata, "mpris:artUrl");
 }
 
+// The position and the length are microseconds in the spec; a few players
+// send seconds as a double, so both read.
+static double secondsOf(const dbus::VariantMap &properties, const char *name)
+{
+    const auto it = properties.find(name);
+    if (it == properties.end())
+        return 0;
+    if (const auto microseconds = it->second.get<uint64_t>())
+        return double(*microseconds) / 1e6;
+    if (const auto seconds = it->second.get<double>())
+        return *seconds;
+    return 0;
+}
+
+double MprisPlayer::position() const
+{
+    return secondsOf(m_playerProperties, "Position");
+}
+
+double MprisPlayer::length() const
+{
+    return secondsOf(m_metadata, "mpris:length");
+}
+
 void MprisPlayer::callPlayer(const char *method)
 {
     if (canControl())
@@ -186,6 +210,12 @@ void MprisPlayer::next()
 void MprisPlayer::previous()
 {
     callPlayer("Previous");
+}
+
+void MprisPlayer::seek(double seconds)
+{
+    if (canControl())
+        m_player.send("Seek", int64_t(seconds * 1e6));
 }
 
 static bool playing(const MprisPlayer &player)

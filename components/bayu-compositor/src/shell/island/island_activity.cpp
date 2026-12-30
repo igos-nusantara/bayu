@@ -50,6 +50,20 @@ bool IslandActivity::fromVariantMap(const dbus::VariantMap &map, IslandActivity 
         else if (const auto whole = progress->get<int32_t>())
             out.progress = clampPercent(double(*whole));
     }
+    // The scrubber's position and length, in seconds; a double or a whole
+    // number both read, negatives fall back to 0 (unknown).
+    if (const dbus::Variant *position = find(map, "position")) {
+        if (const auto seconds = position->get<double>())
+            out.position = std::max(*seconds, 0.0);
+        else if (const auto whole = position->get<int32_t>())
+            out.position = std::max(double(*whole), 0.0);
+    }
+    if (const dbus::Variant *length = find(map, "length")) {
+        if (const auto seconds = length->get<double>())
+            out.length = std::max(*seconds, 0.0);
+        else if (const auto whole = length->get<int32_t>())
+            out.length = std::max(double(*whole), 0.0);
+    }
     if (const dbus::Variant *accent = find(map, "accent"))
         out.accent = parseAccent(accent->value<std::string>());
     if (const dbus::Variant *density = find(map, "density"))
@@ -79,6 +93,8 @@ dbus::VariantMap IslandActivity::toVariantMap() const
     map["title"] = dbus::Variant(title);
     map["subtitle"] = dbus::Variant(subtitle);
     map["progress"] = dbus::Variant(progress);
+    map["position"] = dbus::Variant(position);
+    map["length"] = dbus::Variant(length);
     if (accent) {
         char hex[8];
         std::snprintf(hex, sizeof hex, "#%06X", *accent);

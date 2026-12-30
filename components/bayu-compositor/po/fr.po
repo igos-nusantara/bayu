@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 08:18+0700\n"
+"POT-Creation-Date: 2026-12-30 09:25+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -339,26 +339,23 @@ msgstr "Contrôle de l'agent"
 msgid "Computer control is running"
 msgstr "Le contrôle de l'ordinateur est en cours"
 
-#: src/shell/island/island.cpp
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
 #, fuzzy
 msgid "Now playing"
 msgstr "Aucune lecture"
 
-#: src/shell/island/island.cpp
-msgid "Previous"
-msgstr "Précédent"
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "En cours"
 
-#: src/shell/island/island.cpp
-msgid "Pause"
-msgstr "Pause"
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "Enregistrer"
 
-#: src/shell/island/island.cpp
-msgid "Play"
-msgstr "Lecture"
-
-#: src/shell/island/island.cpp
-msgid "Next"
-msgstr "Suivant"
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "Alerte"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -854,6 +851,18 @@ msgstr "Capturer ou enregistrer l’écran, une fenêtre ou une partie sélectio
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "capture d’écran;enregistrement d’écran;capture;enregistrer;screenshot;screen recording;"
+
+#~ msgid "Previous"
+#~ msgstr "Précédent"
+
+#~ msgid "Pause"
+#~ msgstr "Pause"
+
+#~ msgid "Play"
+#~ msgstr "Lecture"
+
+#~ msgid "Next"
+#~ msgstr "Suivant"
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Paramètres Wi-Fi"

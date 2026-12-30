@@ -51,6 +51,10 @@ public:
     std::string title() const;
     std::string artist() const;
     std::string artUrl() const;
+    // The playback position and the track length, in seconds; 0 when the
+    // player reports neither (the Position property, mpris:length).
+    double position() const;
+    double length() const;
 
     // Methods of a player that cannot be controlled are not sent.
     void play();
@@ -58,6 +62,8 @@ public:
     void playPause();
     void next();
     void previous();
+    // Seeks to `seconds` from the track's start (the Seek method).
+    void seek(double seconds);
 
     // Any property changed.
     base::Signal<> changed;

@@ -103,6 +103,10 @@ struct MediaState {
     bool canGoNext = false;
     bool canPlay = false;
     bool canPause = false;
+    // The playback position and the track length, in seconds; 0 when the
+    // player reports neither.
+    double position = 0;
+    double length = 0;
 
     bool operator==(const MediaState &) const = default;
 };
@@ -175,6 +179,8 @@ public:
     virtual void mediaPlay() = 0;
     virtual void mediaPause() = 0;
     virtual void mediaNext() = 0;
+    // Seeks the player to `positionSeconds` from the track's start.
+    virtual void mediaSeek(double positionSeconds) = 0;
 
     // --- Display (org.bayu.Services.Brightness), percent ---
     virtual bool brightnessEnabled() const = 0;

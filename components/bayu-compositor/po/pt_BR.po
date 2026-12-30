@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 08:18+0700\n"
+"POT-Creation-Date: 2026-12-30 09:25+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -340,26 +340,23 @@ msgstr "Controle do agente"
 msgid "Computer control is running"
 msgstr "O controle do computador está em execução"
 
-#: src/shell/island/island.cpp
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
 #, fuzzy
 msgid "Now playing"
 msgstr "Nada em reprodução"
 
-#: src/shell/island/island.cpp
-msgid "Previous"
-msgstr "Anterior"
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "Em andamento"
 
-#: src/shell/island/island.cpp
-msgid "Pause"
-msgstr "Pausar"
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "Gravar"
 
-#: src/shell/island/island.cpp
-msgid "Play"
-msgstr "Reproduzir"
-
-#: src/shell/island/island.cpp
-msgid "Next"
-msgstr "Próximo"
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "Alerta"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -855,6 +852,18 @@ msgstr "Capture ou grave a tela, uma janela ou uma parte selecionada"
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "captura de tela;gravação de tela;capturar;gravar;screenshot;"
+
+#~ msgid "Previous"
+#~ msgstr "Anterior"
+
+#~ msgid "Pause"
+#~ msgstr "Pausar"
+
+#~ msgid "Play"
+#~ msgstr "Reproduzir"
+
+#~ msgid "Next"
+#~ msgstr "Próximo"
 
 #~ msgid "Wi-Fi Settings"
 #~ msgstr "Configurações de Wi-Fi"
