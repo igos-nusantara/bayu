@@ -637,6 +637,13 @@ void IslandView::updateGeometry(bool animate)
             requestPaint();
         };
     }
+    // Report the geometry synchronously so callers that place() right after
+    // updateGeometry (the island's show path) use the real size, not a stale
+    // default; the morph then animates from here.
+    m_morphProgress = m_morph->progress();
+    m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
+    if (onGeometryChanged)
+        onGeometryChanged(m_drawn);
     m_morph->morphTo(target);
 }
 
