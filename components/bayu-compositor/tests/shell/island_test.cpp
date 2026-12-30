@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "shell/island/island_activity.h"
+#include "shell/island/island_calendar.h"
 #include "shell/island/island_spring.h"
 #include "shell/island/island_style.h"
 
@@ -521,6 +522,88 @@ TEST(IslandDockedPathTest, expandedCardHasFlatTopNoHole)
     EXPECT_TRUE(path.contains({320.0, 80.0}));
     // The very bottom corner is rounded (outside).
     EXPECT_FALSE(path.contains({2.0, 134.0}));
+}
+
+// --- IslandCalendar (idle hub mini-calendar) ---
+
+TEST(IslandCalendarTest, daysInMonthHandlesLeapYears)
+{
+    // Gregorian leap rule: divisible by 4, except centuries unless by 400.
+    EXPECT_EQ(islandDaysInMonth(2024, 2), 29); // leap year
+    EXPECT_EQ(islandDaysInMonth(2026, 2), 28); // common year
+    EXPECT_EQ(islandDaysInMonth(1900, 2), 28); // century, not leap
+    EXPECT_EQ(islandDaysInMonth(2000, 2), 29); // century, leap (divisible by 400)
+    EXPECT_EQ(islandDaysInMonth(2026, 1), 31);
+    EXPECT_EQ(islandDaysInMonth(2026, 4), 30);
+    EXPECT_EQ(islandDaysInMonth(2026, 12), 31);
+}
+
+TEST(IslandCalendarTest, firstWeekdayMatchesKnownDates)
+{
+    // Sakamoto's algorithm, 0 = Sunday … 6 = Saturday.
+    EXPECT_EQ(islandFirstWeekday(2000, 1), 6); // 1 Jan 2000 was a Saturday
+    EXPECT_EQ(islandFirstWeekday(2026, 1), 4); // 1 Jan 2026 was a Thursday
+    EXPECT_EQ(islandFirstWeekday(2026, 12), 2); // 1 Dec 2026 was a Tuesday
+}
+
+TEST(IslandCalendarTest, monthGridPlacesDaysAndHighlightsToday)
+{
+    // December 2026: the 1st is a Tuesday, so the grid leads with two blanks
+    // (Sunday, Monday), then days 1..31, then trailing blanks. 42 cells.
+    const auto m = islandCalendarMonth(2026, 12, 2026, 12, 30);
+    ASSERT_TRUE(m.valid());
+    EXPECT_EQ(m.daysInMonth, 31);
+    EXPECT_EQ(m.days.size(), 42u);
+
+    // Leading blanks: Sunday (0) and Monday (1); the 1st lands on Tuesday (2).
+    EXPECT_TRUE(m.days[0].isBlank());
+    EXPECT_TRUE(m.days[1].isBlank());
+    EXPECT_EQ(m.days[2].day, 1);
+    EXPECT_EQ(m.days[2].month, 12);
+
+    // The 30th (today) is highlighted; cell = firstWeekday + (day - 1) = 2 + 29.
+    EXPECT_TRUE(m.days[31].isToday);
+    EXPECT_EQ(m.days[31].day, 30);
+
+    // Trailing blanks after the 31st (cell 32).
+    EXPECT_TRUE(m.days[33].isBlank());
+
+    // Exactly daysInMonth non-blank cells.
+    int nonBlank = 0;
+    for (const auto &d : m.days)
+        if (!d.isBlank())
+            ++nonBlank;
+    EXPECT_EQ(nonBlank, 31);
+}
+
+TEST(IslandCalendarTest, monthNavigationRollsOverYears)
+{
+    const auto dec = islandCalendarMonth(2026, 12, 2026, 12, 30);
+
+    // December → next is January of the following year.
+    const auto jan = islandCalendarNext(dec, 2026, 12, 30);
+    EXPECT_EQ(jan.year, 2027);
+    EXPECT_EQ(jan.month, 1);
+    EXPECT_EQ(jan.daysInMonth, 31);
+
+    // December → previous is November of the same year.
+    const auto nov = islandCalendarPrev(dec, 2026, 12, 30);
+    EXPECT_EQ(nov.year, 2026);
+    EXPECT_EQ(nov.month, 11);
+    EXPECT_EQ(nov.daysInMonth, 30);
+
+    // January → previous rolls back to December of the prior year.
+    const auto janPrev = islandCalendarPrev(jan, 2026, 12, 30);
+    EXPECT_EQ(janPrev.year, 2026);
+    EXPECT_EQ(janPrev.month, 12);
+
+    // A leap February navigates correctly both ways.
+    const auto feb2024 = islandCalendarMonth(2024, 2, 2024, 2, 29);
+    EXPECT_EQ(feb2024.daysInMonth, 29);
+    // 1 Feb 2024 is a Thursday (firstWeekday 4), so the 29th sits at cell
+    // 29 + 4 - 1 = 32.
+    EXPECT_EQ(feb2024.days[32].day, 29);
+    EXPECT_TRUE(feb2024.days[32].isToday); // 29 Feb 2024 is today
 }
 
 } // namespace
