@@ -11,6 +11,7 @@
 
 #include "base/i18n.h"
 #include "base/url.h"
+#include "shell/controlcenter/panel_style.h"
 #include "ui/image_view.h"
 #include "ui/label.h"
 #include "ui/painter.h"
@@ -134,6 +135,14 @@ void IslandActionView::setCircular(bool circular, double diameter)
     requestPaint();
 }
 
+void IslandActionView::setIconFile(std::string file)
+{
+    m_iconFile = std::move(file);
+    // The icon stands in for the label's glyph; without one, the label shows.
+    m_label->setVisible(m_iconFile.empty());
+    requestPaint();
+}
+
 ui::SizeF IslandActionView::sizeHint() const
 {
     if (m_circular)
@@ -153,30 +162,40 @@ void IslandActionView::paint(ui::Painter &painter)
     const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
     if (!m_circular) {
         painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular}, fill);
-        return;
+    } else {
+        // The round media control: a soft glow under it, the circle, and a
+        // luminous gradient ring like the shell's border — the play button's
+        // halo is what makes it the card's centre.
+        painter.drawShadow(rect, rect.width / 2, 6, ui::Color::rgb(0x9B6BFFu).withAlpha(0.30));
+        painter.fillEllipse(rect, fill);
+        constexpr double kRingWidth = 1.6;
+        ui::Path ring;
+        ring.setFillRule(ui::Path::FillRule::EvenOdd);
+        ring.addEllipse(rect);
+        ui::Path inner;
+        inner.addEllipse(ui::RectF{rect.x + kRingWidth,
+                                   rect.y + kRingWidth,
+                                   rect.width - 2 * kRingWidth,
+                                   rect.height - 2 * kRingWidth});
+        ring.addPath(inner);
+        ui::LinearGradient gradient;
+        gradient.start = {rect.x, rect.y};
+        gradient.end = {rect.x + rect.width, rect.y + rect.height};
+        gradient.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)},
+                          {0.5, ui::Color::rgb(0x9B6BFFu)},
+                          {1.0, ui::Color::rgb(0xE066FFu)}};
+        painter.fillPath(ring, gradient);
     }
-    // The round media control: a soft glow under it, the circle, and a
-    // luminous gradient ring like the shell's border — the play button's
-    // halo is what makes it the card's centre.
-    painter.drawShadow(rect, rect.width / 2, 6, ui::Color::rgb(0x9B6BFFu).withAlpha(0.30));
-    painter.fillEllipse(rect, fill);
-    constexpr double kRingWidth = 1.6;
-    ui::Path ring;
-    ring.setFillRule(ui::Path::FillRule::EvenOdd);
-    ring.addEllipse(rect);
-    ui::Path inner;
-    inner.addEllipse(ui::RectF{rect.x + kRingWidth,
-                               rect.y + kRingWidth,
-                               rect.width - 2 * kRingWidth,
-                               rect.height - 2 * kRingWidth});
-    ring.addPath(inner);
-    ui::LinearGradient gradient;
-    gradient.start = {rect.x, rect.y};
-    gradient.end = {rect.x + rect.width, rect.y + rect.height};
-    gradient.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)},
-                      {0.5, ui::Color::rgb(0x9B6BFFu)},
-                      {1.0, ui::Color::rgb(0xE066FFu)}};
-    painter.fillPath(ring, gradient);
+    // The icon, when set, stands in for the label's glyph — drawn over the
+    // fill, at a little over half the button, so it sits clear of the ring.
+    if (!m_iconFile.empty()) {
+        const double side = std::min(rect.width, rect.height) * 0.56;
+        painter.drawSvg(m_iconFile,
+                        ui::RectF{rect.x + (rect.width - side) / 2.0,
+                                  rect.y + (rect.height - side) / 2.0,
+                                  side, side},
+                        std::nullopt);
+    }
 }
 
 void IslandActionView::pointerPress(const ui::PointerEvent &)
@@ -229,7 +248,7 @@ IslandView::IslandView()
     m_progress->setFontSize(12);
     m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
     m_progress->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
-    m_close = addChild<IslandActionView>("✕");
+    m_close = addChild<IslandActionView>("×");
     m_close->onTaken = [this] {
         if (onActionTaken)
             onActionTaken("close");
@@ -338,6 +357,11 @@ void IslandView::rebuildContent()
             } else {
                 m_actions[i]->setCircular(false);
             }
+            // The shell's symbolic icons rather than font glyphs, whose
+            // coverage varies by font (the play/pause/skip glyphs are missing
+            // from many); the icon stands in for the label.
+            m_actions[i]->setIconFile(action.icon.empty() ? std::string()
+                                        : panel::artwork(action.icon, false));
             m_actions[i]->onTaken = [this, id = action.id] {
                 if (onActionTaken)
                     onActionTaken(id);
@@ -561,7 +585,9 @@ void IslandView::paint(ui::Painter &painter)
         bounds.height > IslandMetrics::kCollapsedHeight + 8) {
         constexpr double kPi = 3.14159265358979323846;
         const double midY = bounds.y + bounds.height * 0.5;
-        const double baseAmp = bounds.height * (m_activity.wants_frame_callback() ? 0.20 : 0.07);
+        // Kept subtle — a low-amplitude, low-alpha backdrop — so the waves
+        // read as texture behind the content rather than crossing the text.
+        const double baseAmp = bounds.height * (m_activity.wants_frame_callback() ? 0.13 : 0.05);
         const uint32_t ribbonColors[] = {0x5CE1E6u, 0x4AA8FAu, 0x9B6BFFu, 0xE066FFu};
         for (int i = 0; i < 4; ++i) {
             ui::Path wave;
@@ -578,7 +604,7 @@ void IslandView::paint(ui::Painter &painter)
                 else
                     wave.lineTo(x, y);
             }
-            painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.40), 1.4);
+            painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.22), 1.4);
         }
     }
 

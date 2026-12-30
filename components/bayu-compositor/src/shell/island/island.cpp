@@ -230,12 +230,12 @@ void Island::onServicesChanged()
     // Between recording (40) and agent control (30): the music is the
     // island's headline, but a recording or an agent takes over.
     activity.priority = 35;
-    // Icon buttons: the glyphs need no translation, and the view draws them
-    // as round controls with the play/pause one the glowing centre.
+    // Icon buttons: the shell's symbolic icons render regardless of font
+    // glyph coverage, with the play/pause one the glowing centre.
     activity.actions = {
         {"⏮", "media-skip-backward-symbolic", "media-previous"},
         {media.playing ? "⏸" : "▶",
-         media.playing ? "media-pause-symbolic" : "media-playback-start-symbolic",
+         media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic",
          media.playing ? "media-pause" : "media-play"},
         {"⏭", "media-skip-forward-symbolic", "media-next"},
     };

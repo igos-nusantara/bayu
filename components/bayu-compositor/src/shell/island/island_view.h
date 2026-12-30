@@ -67,6 +67,10 @@ public:
     // A round icon button (the media controls): a circle of `diameter` with
     // the glyph centred and a luminous ring, instead of the label-sized pill.
     void setCircular(bool circular, double diameter = 36);
+    // An SVG icon file drawn in place of the label. The media controls use the
+    // shell's symbolic icons rather than font glyphs, whose coverage varies by
+    // font (the play/pause/skip glyphs are missing from many).
+    void setIconFile(std::string file);
 
     // Taken on release; the island decides what it means.
     std::function<void()> onTaken;
@@ -85,6 +89,7 @@ private:
     uint32_t m_fill = 0x1A1A1A;
     bool m_circular = false;
     double m_diameter = 36;
+    std::string m_iconFile;
     bool m_pressed = false;
 };
 
