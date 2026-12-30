@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 09:25+0700\n"
+"POT-Creation-Date: 2026-12-30 11:10+0700\n"
 "PO-Revision-Date: 2026-10-25 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -344,6 +344,22 @@ msgstr "Управление компьютером выполняется"
 #, fuzzy
 msgid "Now playing"
 msgstr "Не воспроизводится"
+
+#: src/shell/island/island.cpp
+msgid "Privacy"
+msgstr "Конфиденциальность"
+
+#: src/shell/island/island.cpp
+msgid "Camera and microphone are active"
+msgstr "Камера и микрофон активны"
+
+#: src/shell/island/island.cpp
+msgid "Camera is active"
+msgstr "Камера активна"
+
+#: src/shell/island/island.cpp
+msgid "Microphone is active"
+msgstr "Микрофон активен"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"

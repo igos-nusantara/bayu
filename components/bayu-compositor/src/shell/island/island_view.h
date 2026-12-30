@@ -54,6 +54,39 @@ private:
     uint64_t m_lastNs = 0;
 };
 
+// Steps the collapsed bar's elastic gap. The gap between the bar's slots is
+// a spring: when the bar's composition changes — a task joins or leaves —
+// the view kicks it from a compressed or stretched position and it springs
+// to its rest, gliding the slots apart or together with the island's spring
+// feel instead of snapping. Because the bar's width is built from the gap,
+// the whole bar breathes with it. Ticks only while the spring is in flight,
+// so an idle bar costs nothing (the same discipline as IslandMorph).
+class IslandGap : public ui::FrameClient
+{
+public:
+    explicit IslandGap(ui::Window *window) : ui::FrameClient(window) {}
+
+    // Kicks the gap from `from` toward its rest (IslandMetrics::kElasticGap)
+    // and starts ticking until the spring settles.
+    void kick(double from);
+    // The gap's current position, in pixels.
+    double position() const { return m_gap.position(); }
+
+    // Called each tick and once when the spring rests, so the view
+    // recomputes its geometry and relayouts.
+    std::function<void()> onGap;
+
+    void start() { startTicking(); }
+    void stop() { stopTicking(); }
+
+protected:
+    void tick(uint64_t frameTimeNs) override;
+
+private:
+    IslandSpring m_gap{IslandMetrics::kElasticGap};
+    uint64_t m_lastNs = 0;
+};
+
 // One action pill of the expanded card: a rounded rect with its label,
 // the ink over the fill by the island's contrast rule. Taken on release.
 class IslandActionView : public ui::View
@@ -133,11 +166,13 @@ private:
     uint64_t m_lastNs = 0;
 };
 
-// What the expanded island shows: the focused activity's rich card, or the
-// Quick Status Drawer aggregating the overflow cluster's tasks.
+// What the expanded island shows: the focused activity's rich card, a
+// compact card for the secondary activity, or the Quick Status Drawer
+// aggregating the overflow cluster's tasks.
 enum class IslandExpansion {
-    Card,   // the focused activity's card (primary or secondary)
-    Drawer, // the Quick Status Drawer (the overflow tasks)
+    Card,    // the focused activity's rich card (the primary)
+    Compact, // the focused secondary activity's compact card
+    Drawer,  // the Quick Status Drawer (the overflow tasks)
 };
 
 // The island's surface: the pill and the card. It paints the icon and the
@@ -215,8 +250,13 @@ private:
     IslandGeometry m_expandedGeometry;
     double m_morphProgress = 0;
     std::unique_ptr<IslandMorph> m_morph;
-    // The bar's elastic gap between slots, spring-driven to 5 px.
-    IslandSpring m_gapSpring;
+    // The bar's elastic gap between slots: a spring driven by IslandGap,
+    // kicked whenever the bar's composition changes. Null until the window
+    // exists; computeGeometry falls back to the rest gap without it.
+    std::unique_ptr<IslandGap> m_gap;
+    // The number of bar slots last seen by setSlots, so a composition change
+    // can kick the gap spring.
+    int m_shownCount = 0;
 
     // The content's views and what paint() needs from layout().
     ui::ImageView *m_art = nullptr;
@@ -249,6 +289,9 @@ private:
     // The media visualizer's clip zone (column 2), so the waves never bleed
     // into the text or the controls.
     ui::RectF m_visualizerRect;
+    // The media card's utility audio-output icon (column 3, below the
+    // controls), drawn in paint(); empty for the other activities.
+    ui::RectF m_audioRect;
     // The media visualizer: its animation phase and the pulse that advances
     // it while the activity wants continuous frames.
     double m_visualizerPhase = 0;

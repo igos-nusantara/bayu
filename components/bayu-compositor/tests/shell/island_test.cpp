@@ -80,6 +80,29 @@ TEST(IslandSpringTest, snapsWithoutAnimating)
     EXPECT_DOUBLE_EQ(spring.velocity(), 0.0);
 }
 
+TEST(IslandSpringTest, theElasticGapKickSettlesAtTheRestGap)
+{
+    // The exact sequence IslandGap::kick uses: snap to the kicked position,
+    // retarget to the rest gap, step until at rest. Both kick directions —
+    // compressed (a task joins) and stretched (a task leaves) — settle at
+    // the elastic rest gap.
+    for (double from : {IslandMetrics::kElasticGap * 0.5, IslandMetrics::kElasticGap * 1.5}) {
+        IslandSpring gap(IslandMetrics::kElasticGap);
+        gap.snap(from);
+        gap.setTarget(IslandMetrics::kElasticGap);
+        EXPECT_FALSE(gap.atRest());
+        int steps = 0;
+        while (!gap.atRest() && steps < 10000) {
+            gap.step(1.0 / 60.0);
+            ++steps;
+        }
+        EXPECT_TRUE(gap.atRest()) << "from " << from;
+        EXPECT_DOUBLE_EQ(gap.position(), IslandMetrics::kElasticGap);
+        // The kick animates rather than snapping: it takes several frames.
+        EXPECT_GT(steps, 5);
+    }
+}
+
 // --- IslandActivity ---
 
 TEST(IslandActivityTest, parsesAValidMap)

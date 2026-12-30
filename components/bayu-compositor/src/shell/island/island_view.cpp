@@ -54,6 +54,14 @@ IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, do
                           a.radius + (b.radius - a.radius) * t};
 }
 
+// The media card's utility audio-output icon: the shell's symbolic speaker,
+// resolved once (paint() tints it, so the file's own colour does not matter).
+const std::string &audioIconFile()
+{
+    static const std::string file = panel::artwork("audio-volume-high-symbolic", false);
+    return file;
+}
+
 } // namespace
 
 // --- IslandMorph ---
@@ -97,6 +105,34 @@ void IslandMorph::tick(uint64_t frameTimeNs)
         if (onSettled)
             onSettled();
     }
+}
+
+void IslandGap::kick(double from)
+{
+    // Start the spring at `from` with the rest as its target; it glides
+    // there with the island's tuning (a soft overshoot at ~3 Hz).
+    m_gap.snap(from);
+    m_gap.setTarget(IslandMetrics::kElasticGap);
+    if (!isTicking()) {
+        // Re-anchored on the next tick, keeping the spring's place.
+        m_lastNs = 0;
+        startTicking();
+    }
+}
+
+void IslandGap::tick(uint64_t frameTimeNs)
+{
+    if (!m_lastNs) {
+        m_lastNs = frameTimeNs;
+        return;
+    }
+    const double dt = double(frameTimeNs - m_lastNs) / 1e9;
+    m_lastNs = frameTimeNs;
+    m_gap.step(dt);
+    if (onGap)
+        onGap();
+    if (m_gap.atRest())
+        stopTicking();
 }
 
 // --- IslandActionView ---
@@ -236,8 +272,6 @@ void IslandActionView::pointerRelease(const ui::PointerEvent &)
 
 IslandView::IslandView()
 {
-    // The bar's elastic gap rests at 5 px.
-    m_gapSpring.snap(IslandMetrics::kElasticGap);
     setTracksHover(true);
     // Content clips to the morphing card, so the expanded-only rows are
     // revealed as the island grows instead of overflowing it.
@@ -335,8 +369,11 @@ void IslandView::setExpansion(IslandExpansion expansion)
     if (expansion == m_expansion)
         return;
     m_expansion = expansion;
-    requestLayout();
-    requestPaint();
+    // Both the content's styling and the geometry follow the expansion mode,
+    // so a switch rebuilds them; updateGeometry(false) snaps to the new
+    // shape, and the caller's setExpanded(true) animates from there.
+    rebuildContent();
+    updateGeometry(false);
 }
 
 void IslandView::setSlots(const IslandSlots &slots)
@@ -360,6 +397,37 @@ void IslandView::setSlots(const IslandSlots &slots)
             m_drawerRows[i]->setText(a.title.empty() ? a.id : a.title);
         } else {
             m_drawerRows[i]->setText({});
+        }
+    }
+    // Kick the elastic gap when the bar's composition changes: a task joins
+    // and the slots spring apart from a compressed gap, or one leaves and
+    // they spring together from a stretched one. The bar's width is built
+    // from the gap, so the whole bar breathes with it.
+    int shown = 0;
+    if (m_slots.primary)
+        ++shown;
+    if (m_slots.secondary && m_secondarySize.width > 0)
+        ++shown;
+    if (m_slots.privacy)
+        ++shown;
+    if (!m_slots.overflow.empty())
+        ++shown;
+    if (shown != m_shownCount) {
+        const double from = shown > m_shownCount ? IslandMetrics::kElasticGap * 0.5
+                                                 : IslandMetrics::kElasticGap * 1.5;
+        m_shownCount = shown;
+        if (window()) {
+            if (!m_gap)
+                m_gap = std::make_unique<IslandGap>(window());
+            m_gap->onGap = [this] {
+                computeGeometry();
+                m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
+                if (onGeometryChanged)
+                    onGeometryChanged(m_drawn);
+                requestLayout();
+                requestPaint();
+            };
+            m_gap->kick(from);
         }
     }
     updateGeometry(true);
@@ -431,7 +499,8 @@ void IslandView::rebuildContent()
         m_progress->setText({});
         m_progressRemaining->setVisible(false);
     }
-    const bool mediaCard = m_activity.category == IslandActivity::Category::Media;
+    const bool mediaCard = m_activity.category == IslandActivity::Category::Media
+                           && m_expansion != IslandExpansion::Compact;
     // The media controls are dark glass; the other activities' pills are
     // light with dark ink by the island's contrast rule.
     const uint32_t fill = mediaCard ? 0x141826u : 0xF2F2F2u;
@@ -498,7 +567,9 @@ void IslandView::computeGeometry()
     // Collapsed: the multi-activity bar — the primary pill, the secondary
     // bubble, the privacy dot and the overflow cluster, with elastic gaps.
     const double pad = IslandMetrics::kPadding;
-    const double gap = m_gapSpring.position();
+    // The gap springs while the bar's composition changes; without a window
+    // (and thus no IslandGap) it rests at the elastic value.
+    const double gap = m_gap ? m_gap->position() : IslandMetrics::kElasticGap;
     double barWidth = 2 * pad;
     int shown = 0;
     if (m_slots.primary) {
@@ -522,9 +593,20 @@ void IslandView::computeGeometry()
     m_collapsedGeometry = IslandGeometry{std::max(barWidth, IslandMetrics::kMinCollapsedWidth),
                                          IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight / 2};
     // Expanded: the focused card, or the Quick Status Drawer.
-    m_expandedGeometry = (m_expansion == IslandExpansion::Drawer)
-                             ? islandDrawerGeometry(m_slots)
-                             : islandGeometryFor(m_activity, true, titleWidth);
+    if (m_expansion == IslandExpansion::Drawer) {
+        m_expandedGeometry = islandDrawerGeometry(m_slots);
+    } else if (m_expansion == IslandExpansion::Compact) {
+        // The compact card: the narrow, stacked layout. The stacked height
+        // formula applies even to media activities, which the rich card gives
+        // a fixed 3-column height.
+        IslandActivity compact = m_activity;
+        compact.compact = true;
+        if (compact.category == IslandActivity::Category::Media)
+            compact.category = IslandActivity::Category::LiveProgress;
+        m_expandedGeometry = islandGeometryFor(compact, true, titleWidth);
+    } else {
+        m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth);
+    }
 }
 
 void IslandView::updateGeometry(bool animate)
@@ -570,7 +652,7 @@ void IslandView::layout()
     // bubble, the privacy dot and the overflow cluster, laid out left to
     // right with elastic gaps. Only the slots that exist take space.
     const double cIcon = IslandMetrics::kCollapsedIconSize;
-    const double gap = m_gapSpring.position();
+    const double gap = m_gap ? m_gap->position() : IslandMetrics::kElasticGap;
     ui::RectF cIconRect, cTitleRect, cSecondaryRect, cPrivacyRect, cOverflowRect;
     double bx = pad;
     if (m_slots.primary) {
@@ -597,12 +679,13 @@ void IslandView::layout()
     const bool hasSubtitle = !m_activity.subtitle.empty();
     const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
     const bool hasEyebrow = m_eyebrowSize.width > 0;
-    const bool mediaCard = m_activity.category == IslandActivity::Category::Media;
+    const bool mediaCard = m_activity.category == IslandActivity::Category::Media
+                           && m_expansion != IslandExpansion::Compact;
 
     // The expanded arrangement's rectangles, computed per layout below and
     // crossfaded in with the morph.
     ui::RectF eIconRect, eTitleRect, eEyebrowRect, eSubtitleRect, eCloseRect, eProgressRect, eElapsedRect,
-        eRemainingRect, visualizerRect;
+        eRemainingRect, visualizerRect, eAudioRect;
     std::vector<ui::RectF> eActionRects;
 
     if (mediaCard) {
@@ -668,6 +751,14 @@ void IslandView::layout()
                 cx += m_actionWidths[i] + kActionGap;
             }
         }
+
+        // The utility audio-output icon: a small speaker below the playback
+        // controls, centred in column 3, marking the audio output the card
+        // controls.
+        constexpr double kAudioIcon = 16;
+        eAudioRect = {col3X + (col3W - kAudioIcon) / 2.0,
+                      cy + IslandMetrics::kMediaActionHeight + 8,
+                      kAudioIcon, kAudioIcon};
 
         // The close button, top-right of the card.
         eCloseRect = {rect.width - padH - kCloseSize, topY, kCloseSize, kCloseSize};
@@ -740,6 +831,7 @@ void IslandView::layout()
     m_progressRemaining->setGeometry(eRemainingRect);
     m_progressRect = hasProgress ? eProgressRect : ui::RectF{};
     m_visualizerRect = mediaCard ? visualizerRect : ui::RectF{};
+    m_audioRect = mediaCard ? eAudioRect : ui::RectF{};
 
     m_close->setVisible(true);
     m_close->setOpacity(cardFade);
@@ -794,7 +886,8 @@ void IslandView::paint(ui::Painter &painter)
     // window's backdrop blur, in the docked container shape — a flush pill
     // inside the top panel, or a card springing down out of it — with a
     // luminous gradient border.
-    const bool mediaCard = m_activity.category == IslandActivity::Category::Media;
+    const bool mediaCard = m_activity.category == IslandActivity::Category::Media
+                           && m_expansion != IslandExpansion::Compact;
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
     painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.82));
@@ -866,6 +959,12 @@ void IslandView::paint(ui::Painter &painter)
             painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.5), 1.6);
         }
         painter.restore();
+    }
+
+    // The utility audio-output icon: a small speaker tinted #A0A8BE below the
+    // media card's controls, marking the audio output they drive.
+    if (mediaCard && m_audioRect.width > 0) {
+        painter.drawSvg(audioIconFile(), m_audioRect, ui::Color::rgb(0xA0A8BEu));
     }
 
     // The icon fallback: for media, a prominent cyan -> violet gradient

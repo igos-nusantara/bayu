@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 09:25+0700\n"
+"POT-Creation-Date: 2026-12-30 11:10+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -342,6 +342,22 @@ msgstr "컴퓨터 제어가 실행 중입니다"
 #, fuzzy
 msgid "Now playing"
 msgstr "재생 중 아님"
+
+#: src/shell/island/island.cpp
+msgid "Privacy"
+msgstr "프라이버시"
+
+#: src/shell/island/island.cpp
+msgid "Camera and microphone are active"
+msgstr "카메라와 마이크 사용 중"
+
+#: src/shell/island/island.cpp
+msgid "Camera is active"
+msgstr "카메라 사용 중"
+
+#: src/shell/island/island.cpp
+msgid "Microphone is active"
+msgstr "마이크 사용 중"
 
 #: src/shell/island/island_view.cpp
 msgid "In progress"

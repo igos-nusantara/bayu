@@ -102,7 +102,7 @@ Island::Island(Shell *shell, std::string settingsPath)
         m_focusedId = m_slots.secondary->id;
         m_current = *m_slots.secondary;
         m_view->setActivity(m_current, true);
-        m_view->setExpansion(IslandExpansion::Card);
+        m_view->setExpansion(IslandExpansion::Compact);
         setExpanded(true);
     };
     m_view->onOverflowTaken = [this] {
@@ -403,6 +403,10 @@ void Island::setExpanded(bool expanded)
     if (expanded == m_expanded)
         return;
     m_expanded = expanded;
+    if (!expanded)
+        // Collapsing resets the expansion mode, so the next expansion shows
+        // the primary card by default — unless a slot callback picks another.
+        m_view->setExpansion(IslandExpansion::Card);
     m_view->setExpanded(expanded, true);
     if (expanded)
         m_collapseTimer.start();
