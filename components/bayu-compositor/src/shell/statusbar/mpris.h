@@ -12,10 +12,15 @@
 
 #include "base/dbus.h"
 #include "base/signal.h"
+#include "base/timer.h"
 #include "shell/common/pending_calls.h"
 #include "shell/common/sender_filter.h"
 
 namespace bayu::shell {
+
+// An MPRIS time value in seconds. The spec sends microseconds as int64 (`x`);
+// a few players send uint64 (`t`) or plain seconds as a double.
+double mprisSeconds(const base::dbus::Variant &value);
 
 // One media player on the session bus, org.mpris.MediaPlayer2.<name>: its
 // MediaPlayer2 and MediaPlayer2.Player properties, read once and kept from
@@ -72,6 +77,9 @@ public:
 private:
     void load(const std::string &interface);
     void apply(const std::string &interface, const base::dbus::VariantMap &properties);
+    // MPRIS Position is not emitted in PropertiesChanged, so query it
+    // periodically while playing and once when playback stops/pauses.
+    void refreshPosition();
     bool playerFlag(const char *name, bool fallback = false) const;
     void callPlayer(const char *method);
 
@@ -85,6 +93,7 @@ private:
     base::dbus::VariantMap m_rootProperties;
     base::dbus::VariantMap m_playerProperties;
     base::dbus::VariantMap m_metadata;
+    base::Timer m_positionPoll;
     bool m_rootReady = false;
     bool m_playerReady = false;
 };

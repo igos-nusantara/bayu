@@ -5,6 +5,7 @@
 #include "shell/statusbar/mpris.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include "base/strings.h"
 
@@ -24,6 +25,9 @@ MprisPlayer::MprisPlayer(dbus::Connection *bus, std::string service)
     , m_player(bus, m_service, kPath, kPlayerInterface)
     , m_sender(bus, m_service)
 {
+    m_positionPoll.setInterval(std::chrono::seconds(1));
+    m_positionPoll.onTimeout = [this] { refreshPosition(); };
+
     if (m_bus) {
         dbus::MatchRule rule;
         rule.sender = m_service;
@@ -47,7 +51,10 @@ MprisPlayer::MprisPlayer(dbus::Connection *bus, std::string service)
     load(kPlayerInterface);
 }
 
-MprisPlayer::~MprisPlayer() = default;
+MprisPlayer::~MprisPlayer()
+{
+    m_positionPoll.stop();
+}
 
 void MprisPlayer::load(const std::string &interface)
 {
@@ -69,14 +76,47 @@ void MprisPlayer::apply(const std::string &interface, const dbus::VariantMap &pr
     const bool root = interface == kRootInterface;
     dbus::VariantMap &stored = root ? m_rootProperties : m_playerProperties;
     const PlaybackStatus status = playbackStatus();
+    bool metadataChanged = false;
     for (const auto &[name, value] : properties) {
         stored[name] = value;
-        if (!root && name == "Metadata")
+        if (!root && name == "Metadata") {
             m_metadata = value.value<dbus::VariantMap>();
+            metadataChanged = true;
+        }
     }
     changed();
-    if (playbackStatus() != status)
+    const PlaybackStatus updated = playbackStatus();
+    if (updated != status) {
+        if (updated == PlaybackStatus::Playing) {
+            if (!m_positionPoll.isActive())
+                m_positionPoll.start();
+            refreshPosition();
+        } else {
+            m_positionPoll.stop();
+            // Capture the final position once playback pauses/stops.
+            if (updated == PlaybackStatus::Paused)
+                refreshPosition();
+        }
         playbackStatusChanged();
+    }
+    if (metadataChanged && updated == PlaybackStatus::Playing)
+        refreshPosition();
+}
+
+void MprisPlayer::refreshPosition()
+{
+    if (!m_bus)
+        return;
+    // Position is not sent in PropertiesChanged; ask for it directly. The
+    // reply only updates the cache (no `changed`): consumers poll it on their
+    // own cadence, and a scrubber tick must not rebuild the whole media card.
+    m_calls.track([&](std::function<void()> finished) {
+        return m_player.getPropertyAsync("Position", [this, finished](const dbus::Reply &reply) {
+            if (const auto value = reply.value<dbus::Variant>())
+                m_playerProperties["Position"] = *value;
+            finished();
+        });
+    });
 }
 
 static std::string stringOf(const dbus::VariantMap &properties, const char *name)
@@ -160,28 +200,33 @@ std::string MprisPlayer::artUrl() const
     return stringOf(m_metadata, "mpris:artUrl");
 }
 
-// The position and the length are microseconds in the spec; a few players
-// send seconds as a double, so both read.
-static double secondsOf(const dbus::VariantMap &properties, const char *name)
+double mprisSeconds(const dbus::Variant &value)
 {
-    const auto it = properties.find(name);
-    if (it == properties.end())
-        return 0;
-    if (const auto microseconds = it->second.get<uint64_t>())
+    // The spec defines both Position and mpris:length as int64 microseconds
+    // ('x'); accept uint64 ('t') and double seconds from quirky players too.
+    if (const auto microseconds = value.get<int64_t>())
         return double(*microseconds) / 1e6;
-    if (const auto seconds = it->second.get<double>())
+    if (const auto microseconds = value.get<uint64_t>())
+        return double(*microseconds) / 1e6;
+    if (const auto seconds = value.get<double>())
         return *seconds;
     return 0;
 }
 
+static double secondsOf(const dbus::VariantMap &properties, const char *name)
+{
+    const auto it = properties.find(name);
+    return it == properties.end() ? 0 : mprisSeconds(it->second);
+}
+
 double MprisPlayer::position() const
 {
-    return secondsOf(m_playerProperties, "Position");
+    return std::max(0.0, secondsOf(m_playerProperties, "Position"));
 }
 
 double MprisPlayer::length() const
 {
-    return secondsOf(m_metadata, "mpris:length");
+    return std::max(0.0, secondsOf(m_metadata, "mpris:length"));
 }
 
 void MprisPlayer::callPlayer(const char *method)

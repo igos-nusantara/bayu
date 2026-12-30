@@ -319,6 +319,10 @@ public:
         player.addProperty("CanControl", [] { return true; });
         player.addProperty("CanGoNext", [] { return true; });
         player.addProperty("Metadata", [this] { return metadata; });
+        player.addProperty("Position", [this] {
+            ++positionQueries;
+            return positionMicros;
+        });
         for (const char *method : {"Play", "Pause", "PlayPause", "Next", "Previous", "Stop"})
             player.addMethod(method, [this, method] { calls.push_back(method); });
         EXPECT_TRUE(root.publish());
@@ -335,11 +339,54 @@ public:
     dbus::Object root;
     dbus::Object player;
     std::string status = "Stopped";
+    int64_t positionMicros = 0;
+    int positionQueries = 0;
     dbus::VariantMap metadata;
     std::vector<std::string> calls;
 };
 
 } // namespace
+
+TEST(MprisTest, ReadsInt64MicrosecondTimesFromMpris)
+{
+    using shell::mprisSeconds;
+    // The MPRIS spec sends Position and mpris:length as int64 microseconds.
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(int64_t(59000000))), 59.0);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(int64_t(0))), 0.0);
+    // Quirky players that send uint64 microseconds or double seconds still read.
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(uint64_t(1250000))), 1.25);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(12.5)), 12.5);
+    // Not a number reads as zero.
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(std::string("59"))), 0.0);
+}
+
+TEST(MprisTest, QueriesPositionWhilePlayingAndReadsTrackLength)
+{
+    test::DBusTestClient busClient;
+    FakePlayer music(busClient.connection.get(), "music");
+    music.metadata = {{"xesam:title", dbus::Variant(std::string("Song"))},
+                      {"mpris:length", dbus::Variant(int64_t(180000000))}};
+    music.positionMicros = 59000000;
+
+    shell::MprisManager manager(sessionBus());
+    ASSERT_TRUE(test::runUntil([&] { return manager.current() && manager.current()->isReady(); }));
+    // Both Position and mpris:length are int64 microseconds in the spec.
+    EXPECT_DOUBLE_EQ(manager.current()->position(), 59.0);
+    EXPECT_DOUBLE_EQ(manager.current()->length(), 180.0);
+
+    // Position is not in PropertiesChanged, so the player must poll for it
+    // while playing; a cache filled only at load time would stay at 59s.
+    music.setStatus("Playing");
+    ASSERT_TRUE(test::runUntil(
+            [&] { return manager.current()->playbackStatus() == shell::MprisPlayer::PlaybackStatus::Playing; }));
+    // The transition to Playing asks once for the current position; after that
+    // the background poll has to fetch the changing position on its own.
+    const int atStart = music.positionQueries;
+    ASSERT_TRUE(test::runUntil([&] { return music.positionQueries > atStart; }));
+    music.positionMicros = 61000000;
+    ASSERT_TRUE(test::runUntil([&] { return manager.current()->position() == 61.0; },
+                               std::chrono::milliseconds(2500)));
+}
 
 TEST(MprisTest, ShowsThePlayerThatLastStartedPlaying)
 {

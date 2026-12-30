@@ -367,30 +367,75 @@ void Island::setServices(ControlCenterServices *services)
     onServicesChanged();
     m_servicesSub = m_services->changed.connect([this] { onServicesChanged(); });
 
-    // Advance a playing track's scrubber. MPRIS Position ticks do not raise the
-    // services' `changed`, so poll once a second. A player that does not emit
-    // Position updates is estimated from elapsed wall-clock time while it
-    // plays, so the scrubber still advances; a real Position update re-anchors
-    // the estimate. The scrubber repaints only when it actually moved (an
-    // idle or paused island never repaints for nothing).
+    // Advance a playing track's scrubber. MPRIS Position is not sent through
+    // PropertiesChanged, so the player queries it periodically; this poll
+    // reads the fresh value, interpolates between queries while playing, and
+    // re-anchors whenever the player's real position, the track or the
+    // play/pause state changes. Paused time is never counted. The scrubber
+    // repaints only when the position actually moved.
     m_mediaPoll.setSingleShot(false);
     m_mediaPoll.setInterval(std::chrono::seconds(1));
     m_mediaPoll.onTimeout = [this] {
         if (!m_services)
             return;
         const MediaState media = m_services->media();
-        if (!media.hasPlayer)
-            return;
         const auto now = std::chrono::steady_clock::now();
-        // A real Position update re-anchors the estimate.
-        if (std::abs(media.position - m_lastRealPosition) >= 0.5) {
-            m_lastRealPosition = media.position;
+        if (!media.hasPlayer) {
+            m_mediaTrackKey.clear();
+            m_lastMediaPlaying = false;
+            m_lastRealPosition = -1;
+            m_lastPolledPosition = -1;
+            m_positionAnchor = now;
+            return;
+        }
+
+        const std::string trackKey = media.identity + "\n" + media.title + "\n" + media.artist + "\n"
+                + media.artUrl + "\n" + std::to_string(media.length);
+        const bool newTrack = trackKey != m_mediaTrackKey;
+        const bool startedPlaying = media.playing && !m_lastMediaPlaying;
+        const bool stoppedPlaying = !media.playing && m_lastMediaPlaying;
+        m_mediaTrackKey = trackKey;
+        m_lastMediaPlaying = media.playing;
+
+        const double real = std::max(0.0, media.position);
+        double pos = real;
+        if (newTrack) {
+            // A new track/player starts from its own reported position.
+            m_lastRealPosition = real;
+            m_positionAnchor = now;
+            m_lastPolledPosition = -1;
+            pos = real;
+        } else if (media.playing) {
+            if (startedPlaying || m_lastRealPosition < 0) {
+                // Resuming from pause: anchor at the paused position and count
+                // only time from now, never the paused interval.
+                m_lastRealPosition = real;
+                m_positionAnchor = now;
+                pos = real;
+            } else {
+                const double elapsed = std::chrono::duration<double>(now - m_positionAnchor).count();
+                const double estimate = m_lastRealPosition + elapsed;
+                // Small differences from the estimate are just the latency of
+                // the player's Position query; snap only on a real jump (seek,
+                // external skip). This keeps the scrubber monotonic and smooth.
+                if (std::abs(real - estimate) > 1.5) {
+                    m_lastRealPosition = real;
+                    m_positionAnchor = now;
+                    pos = real;
+                } else {
+                    pos = estimate;
+                }
+            }
+        } else {
+            // Paused: hold the position still. On the pause tick, keep the
+            // last displayed value until the player's final Position query
+            // lands, so a slightly stale cache does not jump the scrubber back.
+            pos = stoppedPlaying && m_lastPolledPosition >= 0 ? m_lastPolledPosition : real;
+            m_lastRealPosition = real;
             m_positionAnchor = now;
         }
-        // While playing with no fresh Position, advance by elapsed time.
-        double pos = media.position;
-        if (media.playing && std::abs(media.position - m_lastRealPosition) < 0.5)
-            pos = m_lastRealPosition + std::chrono::duration<double>(now - m_positionAnchor).count();
+        if (media.length > 0)
+            pos = std::clamp(pos, 0.0, media.length);
         // Repaint only when the scrubber actually moved.
         if (std::abs(pos - m_lastPolledPosition) < 0.25)
             return;
@@ -420,10 +465,13 @@ void Island::onServicesChanged()
             // length fill it (and the timestamps) when the player reports its
             // track length. Without a length, the track shows empty.
             activity.kind = IslandActivity::Kind::Progress;
-            activity.position = media.position;
-            activity.length = media.length;
-            activity.progress =
-                media.length > 0 ? IslandActivity::clampPercent(media.position / media.length * 100.0) : 0.0;
+            activity.length = std::max(0.0, media.length);
+            activity.position = media.length > 0
+                    ? std::clamp(media.position, 0.0, media.length)
+                    : std::max(0.0, media.position);
+            activity.progress = activity.length > 0
+                    ? IslandActivity::clampPercent(activity.position / activity.length * 100.0)
+                    : 0.0;
             // The visualizer animates only while the music plays.
             activity.wantsFrames = media.playing;
             activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;

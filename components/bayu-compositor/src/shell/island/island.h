@@ -161,14 +161,18 @@ private:
     base::Timer m_clockTimer;
     // Advances a playing track's scrubber between MPRIS property changes.
     base::Timer m_mediaPoll;
-    // The scrubber's position tracking: the last real Position the player
-    // reported and when it arrived, plus the position last pushed to the view.
-    // A player that does not emit Position updates is estimated from elapsed
-    // wall-clock time while it plays, so the scrubber still advances; the view
+    // The scrubber's position tracking: the last accepted real Position and
+    // when it was accepted, plus the position last pushed to the view. Between
+    // the player's periodic Position queries the scrubber advances from
+    // monotonic time while playing only (never across a pause); the view
     // repaints only when the position actually moved (zero idle redraws).
     double m_lastRealPosition = -1;
     std::chrono::steady_clock::time_point m_positionAnchor{};
     double m_lastPolledPosition = -1;
+    // Identifies the current track/player, so a new track resets the estimate
+    // instead of inheriting the previous track's position and anchor.
+    std::string m_mediaTrackKey;
+    bool m_lastMediaPlaying = false;
     // The idle hub's mini calendar's displayed month; 0 means "this month".
     int m_hubCalYear = 0;
     int m_hubCalMonth = 0;
