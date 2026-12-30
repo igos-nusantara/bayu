@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-settings\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-11-03 11:52+0000\n"
+"POT-Creation-Date: 2026-12-30 07:05+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -843,6 +843,18 @@ msgstr "패널"
 #: src/pages/dock/dockpage.cpp
 msgid "Takes effect right away."
 msgstr "바로 적용됩니다."
+
+#: src/pages/dock/dockpage.cpp
+msgid "Dynamic Island"
+msgstr "다이나믹 아일랜드"
+
+#: src/pages/dock/dockpage.cpp
+msgid "Show the Dynamic Island"
+msgstr "다이나믹 아일랜드 표시"
+
+#: src/pages/dock/dockpage.cpp
+msgid "A pill at the top of the screen shows what the computer is doing — a recording, an agent's control — and expands when you hover over it."
+msgstr "화면 상단의 알약 모양 위젯이 컴퓨터가 하는 일(녹화, 에이전트 제어)을 보여주고, 마우스를 올리면 확대됩니다."
 
 #: src/pages/dock/dockpage.cpp
 msgid "Float when no window is open"

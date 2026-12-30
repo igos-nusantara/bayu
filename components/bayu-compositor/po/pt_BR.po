@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2026-12-30 07:05+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -13,6 +13,13 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr "Cancelar"
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr "Nome de usuário"
@@ -20,6 +27,28 @@ msgstr "Nome de usuário"
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
 msgstr "Digite a senha"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr "Reiniciar agora?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr "Reiniciar"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr "Desligar agora?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr "Desligar"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
+msgstr "Suspender"
 
 #: src/auth/greetd_backend.cpp
 msgid "Sign-in failed"
@@ -55,13 +84,6 @@ msgid "Clear the clipboard history?"
 msgstr "Limpar o histórico da área de transferência?"
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr "Cancelar"
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr "Limpar"
@@ -84,8 +106,8 @@ msgstr "Central de controle"
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Network"
+msgstr "Rede"
 
 #: src/shell/controlcenter/control_center_view.cpp
 msgid "Bluetooth"
@@ -131,37 +153,48 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr "Todos os aplicativos são solicitados a encerrar primeiro, para que você possa salvar seu trabalho."
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr "Reiniciar agora?"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr "Desligar agora?"
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
 msgstr "Sair agora?"
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr "Reiniciar"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
-msgstr "Desligar"
 
 #: src/shell/controlcenter/power_dialog.cpp
 msgid "Log Out"
 msgstr "Sair"
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
-msgstr "Configurações de Wi-Fi"
+msgid "Network Settings"
+msgstr "Configurações de rede"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr "Conectado"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr "Interface"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr "Endereço IP"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
 msgstr "Ponto de acesso"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr "VPN"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr "Tipo"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
+msgstr "Endereço"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Sound Settings"
@@ -246,10 +279,6 @@ msgid "Lock screen"
 msgstr "Bloquear tela"
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr "Suspender"
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr "Sair"
 
@@ -294,6 +323,22 @@ msgstr "Fechar"
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
 msgstr "Esvaziar lixeira"
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr "Gravando tela"
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr "Gravador de tela do Bayu"
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr "Controle do agente"
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
+msgstr "O controle do computador está em execução"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -790,37 +835,8 @@ msgstr "Capture ou grave a tela, uma janela ou uma parte selecionada"
 msgid "screenshot;screen recording;capture;record;"
 msgstr "captura de tela;gravação de tela;capturar;gravar;screenshot;"
 
+#~ msgid "Wi-Fi Settings"
+#~ msgstr "Configurações de Wi-Fi"
+
 #~ msgid "Start"
 #~ msgstr "Iniciar"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr "Rede"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr "Configurações de rede"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr "Conectado"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr "VPN"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr "Interface"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr "Endereço IP"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr "Tipo"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
-msgstr "Endereço"

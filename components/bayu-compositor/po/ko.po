@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2026-12-30 07:05+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -12,6 +12,13 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr "취소"
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr "사용자 이름"
@@ -19,6 +26,28 @@ msgstr "사용자 이름"
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
 msgstr "비밀번호 입력"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr "지금 다시 시작하시겠습니까?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr "다시 시작"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr "지금 종료하시겠습니까?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr "시스템 종료"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
+msgstr "절전"
 
 #: src/auth/greetd_backend.cpp
 msgid "Sign-in failed"
@@ -53,13 +82,6 @@ msgid "Clear the clipboard history?"
 msgstr "클립보드 기록을 지우시겠습니까?"
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr "취소"
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr "지우기"
@@ -82,8 +104,8 @@ msgstr "제어 센터"
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Network"
+msgstr "네트워크"
 
 #: src/shell/controlcenter/control_center_view.cpp
 msgid "Bluetooth"
@@ -129,37 +151,48 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr "작업을 저장할 수 있도록 모든 앱에 먼저 종료를 요청합니다."
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr "지금 다시 시작하시겠습니까?"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr "지금 종료하시겠습니까?"
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
 msgstr "지금 로그아웃하시겠습니까?"
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr "다시 시작"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
-msgstr "시스템 종료"
 
 #: src/shell/controlcenter/power_dialog.cpp
 msgid "Log Out"
 msgstr "로그아웃"
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
-msgstr "Wi-Fi 설정"
+msgid "Network Settings"
+msgstr "네트워크 설정"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr "연결됨"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr "인터페이스"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr "IP 주소"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
 msgstr "핫스폿"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr "VPN"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr "유형"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
+msgstr "주소"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Sound Settings"
@@ -244,10 +277,6 @@ msgid "Lock screen"
 msgstr "화면 잠금"
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr "절전"
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr "로그아웃"
 
@@ -292,6 +321,22 @@ msgstr "닫기"
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
 msgstr "휴지통 비우기"
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr "화면 기록 중"
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr "Bayu 화면 레코더"
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr "에이전트 제어"
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
+msgstr "컴퓨터 제어가 실행 중입니다"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -778,37 +823,8 @@ msgstr "화면, 창 또는 선택한 영역을 캡처하거나 녹화합니다"
 msgid "screenshot;screen recording;capture;record;"
 msgstr "스크린샷;화면 녹화;캡처;녹화;screenshot;screen recording;capture;record;"
 
+#~ msgid "Wi-Fi Settings"
+#~ msgstr "Wi-Fi 설정"
+
 #~ msgid "Start"
 #~ msgstr "시작"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr "네트워크"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr "네트워크 설정"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr "연결됨"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr "VPN"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr "인터페이스"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr "IP 주소"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr "유형"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
-msgstr "주소"

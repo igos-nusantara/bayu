@@ -8,30 +8,45 @@
 #include <cmath>
 
 #include "base/dbus.h"
+#include "base/i18n.h"
 #include "base/logging.h"
+#include "base/settings.h"
 #include "core/main_loop.h"
+#include "shell/common/file_thread.h"
 #include "shell/island/island_view.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
 #include "shell/shell_window.h"
 #include "ui/animation.h"
+#include "ui/embedded_window.h"
+#include "ui/keys.h"
 #include "ui/theme.h"
 
 namespace bayu::shell {
 
 namespace dbus = base::dbus;
 
+using bayu::i18n::tr;
+
 static const base::LogCategory cfIsland("bayu.shell.island");
 
 // The island collapses this long after the pointer last changed over it.
 static constexpr std::chrono::milliseconds kCollapseDelay{6000};
 
-Island::Island(Shell *shell)
+Island::Island(Shell *shell, std::string settingsPath)
     : m_shell(shell)
+    , m_settingsPath(std::move(settingsPath))
     , m_collapseTimer(core::mainLoop())
 {
-    m_window = std::make_unique<ShellWindow>(shell, wm::WindowRole::Osd);
-    m_window->setFocusPolicy(wm::FocusPolicy::NoFocus);
+    // The Settings > Desktop toggle, read now like the status bar's layout:
+    // the island only shows while Shell/Island is on.
+    m_islandEnabled = base::Settings(m_settingsPath).boolValue("Shell/Island", true);
+
+    // The Notification role: an activity overlay that stacks above ordinary
+    // windows and may take the keyboard, so Escape collapses it. (The Osd role
+    // would refuse activation, leaving Escape unreachable.)
+    m_window = std::make_unique<ShellWindow>(shell, wm::WindowRole::Notification);
+    m_window->setFocusPolicy(wm::FocusPolicy::Normal);
     auto view = std::make_unique<IslandView>();
     m_view = view.get();
     m_window->setContentView(std::move(view));
@@ -52,6 +67,9 @@ Island::Island(Shell *shell)
     };
     m_view->onPressed = [this] { setExpanded(!m_expanded); };
     m_view->onActionTaken = [this](const std::string &id) { actionTaken(id); };
+
+    // Escape collapses the expanded island, as the shell's other overlays.
+    m_window->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { setExpanded(false); });
 
     m_collapseTimer.setSingleShot(true);
     m_collapseTimer.setInterval(kCollapseDelay);
@@ -91,8 +109,12 @@ bool Island::registerService()
             updateActivity(std::move(parsed));
     });
     object->addMethod("Hide", [this](std::string id) { hideActivity(std::move(id)); });
+    // The Settings > Desktop toggle: turn the island on or off. It writes
+    // Shell/Island so the choice survives the session.
+    object->addMethod("SetEnabled", [this](bool enabled) { setIslandEnabled(enabled); });
     object->addProperty("Active", [this] { return m_current.toVariantMap(); });
     object->addProperty("Expanded", [this] { return m_expanded; });
+    object->addProperty("Enabled", [this] { return m_islandEnabled; });
     object->addSignal("ActionTaken", "ss");
     if (!object->publish() || !bus->requestName("org.bayu.Island", dbus::Connection::DoNotQueue)) {
         CF_WARNING(cfIsland) << "Cannot own org.bayu.Island";
@@ -102,14 +124,34 @@ bool Island::registerService()
     return true;
 }
 
+void Island::setIslandEnabled(bool enabled)
+{
+    if (m_islandEnabled == enabled)
+        return;
+    m_islandEnabled = enabled;
+    writeSettings(m_settingsPath, [enabled](base::Settings &settings) {
+        settings.setValue("Shell/Island", enabled);
+    });
+    if (enabled) {
+        // Bring the island back with the activity it was showing, if any.
+        if (!m_window->isShown() && !m_current.id.empty()) {
+            IslandActivity activity = m_current;
+            present(std::move(activity));
+        }
+    } else if (m_window->isShown()) {
+        // Glide it out; the window hides when the presence rests at 0.
+        playPresence(1.0, 0.0);
+    }
+}
+
 void Island::setRecording(bool recording)
 {
     if (recording) {
         IslandActivity activity;
         activity.id = "recording";
         activity.kind = IslandActivity::Kind::Status;
-        activity.title = "Recording screen";
-        activity.subtitle = "Bayu screen recorder";
+        activity.title = tr("Recording screen");
+        activity.subtitle = tr("Bayu screen recorder");
         activity.priority = 40;
         activity.accent = 0xFF5C6D; // the theme's accent red
         showActivity(std::move(activity));
@@ -124,8 +166,8 @@ void Island::setAgentControl(bool active)
         IslandActivity activity;
         activity.id = "agent-control";
         activity.kind = IslandActivity::Kind::Status;
-        activity.title = "Agent control";
-        activity.subtitle = "Computer control is running";
+        activity.title = tr("Agent control");
+        activity.subtitle = tr("Computer control is running");
         activity.priority = 30;
         activity.accent = 0x8266FF; // the theme's accent purple
         showActivity(std::move(activity));
@@ -209,6 +251,10 @@ void Island::present(IslandActivity activity)
     m_view->setActivity(m_current, false);
     place();
     applyGlass();
+    // The Settings > Desktop toggle: while it is off the island stays hidden,
+    // but the activity is still tracked so re-enabling can show it.
+    if (!m_islandEnabled)
+        return;
     m_window->show();
     // …and springs in: it fades and scales up from a small, hidden state.
     playPresence(0.0, 1.0);
@@ -252,6 +298,8 @@ void Island::setExpanded(bool expanded)
 
 void Island::place()
 {
+    // Multi-output: the island lives on the primary output, as the main
+    // display carries the session's overlays. output({}) is the primary one.
     const Shell::Output *output = m_shell->output({});
     if (!output)
         return;

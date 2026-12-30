@@ -52,6 +52,16 @@ public:
         }
         content()->addChild<Footnote>(tr("Takes effect right away."));
 
+        // The Dynamic Island: the floating activity pill at the top centre.
+        Section* island = content()->addChild<Section>(tr("Dynamic Island"));
+        Card* islandCard = island->addChild<Card>(Card::Style::List);
+        SwitchRow* islandSwitch = islandCard->addChild<SwitchRow>(tr("Show the Dynamic Island"));
+        islandSwitch->setName("island:enabled");
+        islandSwitch->setChecked(m_settings.islandEnabled());
+        islandSwitch->onToggled = [this](bool checked) { m_settings.setIslandEnabled(checked); };
+        content()->addChild<Footnote>(tr("A pill at the top of the screen shows what the computer is doing — a "
+                                         "recording, an agent's control — and expands when you hover over it."));
+
         // The panel's.
         Section* panel = content()->addChild<Section>(tr("Panel"));
         m_panelViews.push_back(panel);

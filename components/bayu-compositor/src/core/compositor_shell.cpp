@@ -674,7 +674,8 @@ void CompositorShell::initShell()
     });
     auto *osd = m_shell->addComponent(std::make_unique<shell::Osd>(
             m_shell.get(), shell::createSessionOsdLevels(environment.bus)));
-    auto *island = m_shell->addComponent(std::make_unique<shell::Island>(m_shell.get()));
+    auto *island = m_shell->addComponent(
+            std::make_unique<shell::Island>(m_shell.get(), preferencesFile("shell")));
     auto dock = std::make_unique<shell::Dock>(environment.bus, m_shell->tasks(), m_shell->launcher(),
                                               preferencesFile("shell"));
     shell::Dock *dockService = dock.get();

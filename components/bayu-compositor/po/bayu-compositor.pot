@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2026-12-30 07:05+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -13,12 +13,41 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr ""
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr ""
 
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
+msgstr ""
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr ""
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr ""
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr ""
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr ""
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
 msgstr ""
 
 #: src/auth/greetd_backend.cpp
@@ -55,13 +84,6 @@ msgid "Clear the clipboard history?"
 msgstr ""
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr ""
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr ""
@@ -84,7 +106,7 @@ msgstr ""
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
+msgid "Network"
 msgstr ""
 
 #: src/shell/controlcenter/control_center_view.cpp
@@ -131,24 +153,7 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr ""
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr ""
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr ""
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
-msgstr ""
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr ""
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
 msgstr ""
 
 #: src/shell/controlcenter/power_dialog.cpp
@@ -156,11 +161,39 @@ msgid "Log Out"
 msgstr ""
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
+msgid "Network Settings"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
 msgstr ""
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr ""
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
 msgstr ""
 
 #: src/shell/controlcenter/status_panel.cpp
@@ -246,10 +279,6 @@ msgid "Lock screen"
 msgstr ""
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr ""
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr ""
 
@@ -293,6 +322,22 @@ msgstr ""
 
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
 msgstr ""
 
 #: src/shell/launcher/launcher_search_field.cpp
@@ -788,36 +833,4 @@ msgstr ""
 
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr ""
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
 msgstr ""

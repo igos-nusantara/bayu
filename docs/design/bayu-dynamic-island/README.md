@@ -2,8 +2,10 @@
 
 A design proposal for a floating, animated pill that shows live activity —
 Bayu's take on Apple's Dynamic Island (iPhone), adapted to the desktop.
-Status: **proposal, no code yet.** Mockups and screenshots follow once the
-direction is agreed.
+Status: **implemented** on `feat/dynamic-island` (PR #204): the component,
+the Settings > Desktop toggle, Escape-to-collapse and the twelve-language
+catalogs are in. Mockups and screenshots follow once the direction is
+agreed.
 
 ## What it is
 
@@ -65,6 +67,11 @@ wait in a queue and take over when the current one ends.
 - The collapsed pill's click expands; the expanded card's ✕ ends the
   activity (or hides it until the next update, for external activities).
 
+The island is a `Notification`-role window with a `Normal` focus policy, so
+it can take the keyboard: clicking it activates it and Escape (a window
+shortcut) collapses the expanded card. The ~6 s timer collapses it on its
+own too, so Escape is never the only way back.
+
 ### Placement
 
 Top centre of the primary output, below the status bar in the Dock layout;
@@ -104,7 +111,10 @@ Following the shell's conventions (`org.bayu.Osd` at `/Osd`,
 - `Show(activity)` — show or raise the island with this activity.
 - `Update(activity)` — update it in place (same id).
 - `Hide(id)` — remove it; the next queued activity takes over.
-- Property `Active` — the current activity; `Expanded` — whether it is open.
+- `SetEnabled(enabled)` — the Settings > Desktop toggle: turn the island on
+  or off. It writes `Shell/Island`, so the choice survives the session.
+- Property `Active` — the current activity; `Expanded` — whether it is open;
+  `Enabled` — whether the island is on.
 
 The tray summary card's `x-bayu-*` properties (accent, density, series) are
 a possible later bridge: tray items that carry summary data could appear in
@@ -233,6 +243,7 @@ Integration:
    consistency) or above the panel?
 2. **Overlap**: should the island hide while the launcher or control centre
    is open, or float above them (proposed)?
-3. **Multi-output**: primary output only in v1 (proposed).
+3. **Multi-output**: decided — v1 places the island on the primary output
+   only (implemented: `place()` uses `Shell::output({})`, the primary one).
 4. **Naming**: "Island" in code, "Dynamic Island" in docs and marketing
    (proposed).

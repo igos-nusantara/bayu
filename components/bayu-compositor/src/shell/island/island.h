@@ -37,10 +37,15 @@ class ShellWindow;
 class Island : public Component
 {
 public:
-    explicit Island(Shell *shell);
+    explicit Island(Shell *shell, std::string settingsPath);
     ~Island() override;
 
     bool registerService();
+
+    // Whether the island shows at all: the Settings > Desktop toggle. It is
+    // read from and written to Shell/Island in the shell's settings file.
+    bool islandEnabled() const { return m_islandEnabled; }
+    void setIslandEnabled(bool enabled);
 
     // The internal triggers, as the status bar's stop buttons.
     void setRecording(bool recording);
@@ -73,9 +78,14 @@ private:
     void playPresence(double from, double to);
 
     Shell *m_shell;
+    // The shell's settings file, read for Shell/Island at start and written
+    // by setIslandEnabled.
+    std::string m_settingsPath;
     std::unique_ptr<ShellWindow> m_window;
     IslandView *m_view = nullptr;
     IslandActivity m_current;
+    // The Settings > Desktop toggle; the island only shows while this is on.
+    bool m_islandEnabled = true;
     // Waiting activities, the highest priority first.
     std::deque<IslandActivity> m_queue;
     bool m_expanded = false;

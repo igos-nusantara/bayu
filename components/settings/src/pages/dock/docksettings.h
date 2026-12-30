@@ -46,14 +46,20 @@ public:
     bool panelWindowTitles() const { return m_panelWindowTitles; }
     void setPanelWindowTitles(bool titles);
 
+    // The Dynamic Island: the floating activity pill at the top centre.
+    bool islandEnabled() const { return m_islandEnabled; }
+    void setIslandEnabled(bool enabled);
+
 private:
     bayu::base::dbus::Proxy m_dock;
     bayu::base::dbus::Proxy m_statusbar;
+    bayu::base::dbus::Proxy m_island;
     int m_layout = 0;
     bool m_panelFloating = true;
     int m_panelIconSize = 36;
     double m_panelGlassTint = 0.5;
     bool m_panelWindowTitles = false;
+    bool m_islandEnabled = true;
     int m_iconSize = 0;
     int m_direction = 0;
     int m_visibility = 0;

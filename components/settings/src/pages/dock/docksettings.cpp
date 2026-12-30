@@ -16,6 +16,7 @@ namespace settings {
 DockSettings::DockSettings()
     : m_dock(dbus::Connection::session(), "org.bayu.Dock", "/Dock", "org.bayu.Dock")
     , m_statusbar(dbus::Connection::session(), "org.bayu.Statusbar", "/Statusbar", "org.bayu.Statusbar")
+    , m_island(dbus::Connection::session(), "org.bayu.Island", "/Island", "org.bayu.Island")
 {
     const Settings shell(paths::bayuConfig("shell"));
     m_iconSize = int(shell.intValue("Dock/IconSize"));
@@ -28,6 +29,7 @@ DockSettings::DockSettings()
     m_panelIconSize = shell.intValue("Panel/IconSize", 36) == 32 ? 32 : 36;
     m_panelGlassTint = std::clamp(shell.doubleValue("Panel/GlassTint", 0.5), 0.0, 1.0);
     m_panelWindowTitles = shell.boolValue("Panel/WindowTitles", false);
+    m_islandEnabled = shell.boolValue("Shell/Island", true);
 }
 
 // Called on every slider move; none of these waits for the dock.
@@ -111,6 +113,14 @@ void DockSettings::setPanelWindowTitles(bool titles)
         return;
     m_statusbar.send("setPanelWindowTitles", titles);
     m_panelWindowTitles = titles;
+}
+
+void DockSettings::setIslandEnabled(bool enabled)
+{
+    if (enabled == m_islandEnabled)
+        return;
+    m_island.send("SetEnabled", enabled);
+    m_islandEnabled = enabled;
 }
 
 } // namespace settings

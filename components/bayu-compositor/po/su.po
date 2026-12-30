@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2026-12-30 07:05+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -12,6 +12,13 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr "Batal"
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr "Ngaran pamaké"
@@ -19,6 +26,28 @@ msgstr "Ngaran pamaké"
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
 msgstr "Lebetkeun Kecap Sandi"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr "Ngamimitian deui ayeuna?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr "Mimitian Deui"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr "Pareuman ayeuna?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr "Pareuman"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
+msgstr "Anteng"
 
 #: src/auth/greetd_backend.cpp
 msgid "Sign-in failed"
@@ -53,13 +82,6 @@ msgid "Clear the clipboard history?"
 msgstr "Pupus riwayat papan klip?"
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr "Batal"
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr "Pupus"
@@ -82,8 +104,8 @@ msgstr "Puseur Kontrol"
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Network"
+msgstr "Jaringan"
 
 #: src/shell/controlcenter/control_center_view.cpp
 msgid "Bluetooth"
@@ -129,37 +151,48 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr "Unggal aplikasi bakal dipénta kaluar heula, supados padamelan Ibu/Bapa tiasa disimpen."
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr "Ngamimitian deui ayeuna?"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr "Pareuman ayeuna?"
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
 msgstr "Kaluar ayeuna?"
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr "Mimitian Deui"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
-msgstr "Pareuman"
 
 #: src/shell/controlcenter/power_dialog.cpp
 msgid "Log Out"
 msgstr "Kaluar"
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
-msgstr "Setélan Wi-Fi"
+msgid "Network Settings"
+msgstr "Setélan Jaringan"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr "Nyambung"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr "Antarmuka"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr "Alamat IP"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
 msgstr "Hotspot"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr "VPN"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr "Jenis"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
+msgstr "Alamat"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Sound Settings"
@@ -244,10 +277,6 @@ msgid "Lock screen"
 msgstr "Konci layar"
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr "Anteng"
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr "Kaluar"
 
@@ -292,6 +321,22 @@ msgstr "Tutup"
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
 msgstr "Kosongkeun Tempat Sampah"
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr "Ngarékam layar"
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr "Pangrékam layar Bayu"
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr "Kontrol agenten"
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
+msgstr "Kontrol komputer keur lumaku"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -778,37 +823,8 @@ msgstr "Candak atanapi rékam layar, jandéla, atanapi bagian nu dipilih"
 msgid "screenshot;screen recording;capture;record;"
 msgstr "potrét layar;rékaman layar;candak;rékam;screenshot;screen recording;capture;record;"
 
+#~ msgid "Wi-Fi Settings"
+#~ msgstr "Setélan Wi-Fi"
+
 #~ msgid "Start"
 #~ msgstr "Mimiti"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr "Jaringan"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr "Setélan Jaringan"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr "Nyambung"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr "VPN"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr "Antarmuka"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr "Alamat IP"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr "Jenis"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
-msgstr "Alamat"
