@@ -346,15 +346,18 @@ void IslandView::rebuildContent()
     m_eyebrow->setText(eyebrow);
     m_title->setText(m_activity.title);
     m_subtitle->setText(m_activity.subtitle);
-    // The scrubber: the media card shows elapsed and remaining timestamps
-    // (tabular numerals); the other activities show a percent.
-    const bool mediaScrubber = m_activity.kind == IslandActivity::Kind::Progress &&
-                               m_activity.category == IslandActivity::Category::Media && m_activity.length > 0;
-    if (mediaScrubber) {
+    // The scrubber: the media card shows elapsed (and, when the player reports
+    // its track length, remaining) timestamps; the other activities show a
+    // percent.
+    if (m_activity.category == IslandActivity::Category::Media) {
         m_progress->setText(islandFormatTime(m_activity.position));
         m_progress->setTextAlignment(ui::Label::TextAlignment::Left);
-        m_progressRemaining->setText("-" + islandFormatTime(m_activity.length - m_activity.position));
-        m_progressRemaining->setVisible(true);
+        if (m_activity.length > 0) {
+            m_progressRemaining->setText("-" + islandFormatTime(m_activity.length - m_activity.position));
+            m_progressRemaining->setVisible(true);
+        } else {
+            m_progressRemaining->setVisible(false);
+        }
     } else if (m_activity.kind == IslandActivity::Kind::Progress) {
         char percent[8];
         std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
@@ -601,6 +604,7 @@ void IslandView::layout()
     // takes the icon's place, resizing with the morph.
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
+    m_art->setSourceSize({m_iconRect.width, m_iconRect.height});
     m_title->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
 
     // The expanded-only content crossfades in with the morph.
@@ -703,15 +707,21 @@ void IslandView::paint(ui::Painter &painter)
         painter.restore();
     }
 
-    // The icon fallback: when no album art resolved, the activity's accent
-    // (or the theme's blue) is drawn — a rounded square for media (the cover
-    // art's shape), a circle otherwise.
+    // The icon fallback: for media, a prominent cyan -> violet gradient
+    // placeholder is always painted — the ImageView paints the cover art over
+    // it when there is one, and it shows through when the art is absent or has
+    // not loaded. The other activities get a tinted circle.
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
-    if (m_iconRect.width > 0 && m_art->source().empty()) {
-        if (mediaCard)
-            painter.fillRoundedRect(m_iconRect, 10, icon);
-        else
+    if (m_iconRect.width > 0) {
+        if (mediaCard) {
+            ui::LinearGradient grad;
+            grad.start = {m_iconRect.x, m_iconRect.y};
+            grad.end = {m_iconRect.x + m_iconRect.width, m_iconRect.y + m_iconRect.height};
+            grad.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)}, {1.0, ui::Color::rgb(0x9B6BFFu)}};
+            painter.fillRoundedRect(m_iconRect, 10, grad);
+        } else if (m_art->source().empty()) {
             painter.fillEllipse(m_iconRect, icon);
+        }
     }
 
     // The scrubber: the track and its fill, fading in with the morph. The

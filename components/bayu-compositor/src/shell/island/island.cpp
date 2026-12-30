@@ -212,13 +212,14 @@ void Island::onServicesChanged()
     IslandActivity activity;
     activity.id = "media";
     activity.category = IslandActivity::Category::Media;
-    // A player that reports its track length gets the scrubber; its position
-    // and length also feed the elapsed/remaining timestamps.
-    activity.kind = media.length > 0 ? IslandActivity::Kind::Progress : IslandActivity::Kind::Status;
+    // The media card always carries a scrubber; the position and length fill
+    // it (and the elapsed/remaining timestamps) when the player reports its
+    // track length. Without a length, the track shows empty (indeterminate).
+    activity.kind = IslandActivity::Kind::Progress;
     activity.position = media.position;
     activity.length = media.length;
-    if (media.length > 0)
-        activity.progress = IslandActivity::clampPercent(media.position / media.length * 100.0);
+    activity.progress =
+        media.length > 0 ? IslandActivity::clampPercent(media.position / media.length * 100.0) : 0.0;
     // The visualizer and equalizer animate only while the music plays; a
     // paused player idles the frame pulse, costing nothing.
     activity.wantsFrames = media.playing;
