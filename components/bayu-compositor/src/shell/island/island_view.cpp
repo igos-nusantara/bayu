@@ -236,6 +236,8 @@ void IslandActionView::pointerRelease(const ui::PointerEvent &)
 
 IslandView::IslandView()
 {
+    // The bar's elastic gap rests at 5 px.
+    m_gapSpring.snap(IslandMetrics::kElasticGap);
     setTracksHover(true);
     // Content clips to the morphing card, so the expanded-only rows are
     // revealed as the island grows instead of overflowing it.
@@ -280,6 +282,32 @@ IslandView::IslandView()
     };
     for (size_t i = 0; i < IslandActivity::kMaxActions; ++i)
         m_actions.push_back(addChild<IslandActionView>());
+    // The collapsed bar's secondary bubble (a compact label) and overflow
+    // cluster (a round button carrying the +N badge).
+    m_secondary = addChild<ui::Label>();
+    m_secondary->setFontSize(12);
+    m_secondary->setWeight(600);
+    m_secondary->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_secondary->setVerticallyCentered(true);
+    m_secondary->setElide(ui::Label::Elide::Right);
+    m_secondary->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+    m_overflow = addChild<IslandActionView>();
+    m_overflow->setCircular(true, IslandMetrics::kCollapsedHeight);
+    m_overflow->setPrimary(true);
+    m_overflow->setFill(0x141826u);
+    m_overflow->onTaken = [this] {
+        if (onOverflowTaken)
+            onOverflowTaken();
+    };
+    // The Quick Status Drawer's rows: one label per overflow task.
+    for (int i = 0; i < 6; ++i) {
+        ui::Label *row = addChild<ui::Label>();
+        row->setFontSize(12);
+        row->setElide(ui::Label::Elide::Right);
+        row->setColor(ui::ColorRecipe(ui::Color::rgb(0xE8E8E8u)));
+        row->setVisible(false);
+        m_drawerRows.push_back(row);
+    }
     // An empty activity snaps to the pill's minimum, so the first frame is
     // never zero-sized.
     updateGeometry(false);
@@ -300,6 +328,41 @@ void IslandView::setExpanded(bool expanded, bool animate)
         return;
     m_expanded = expanded;
     updateGeometry(animate);
+}
+
+void IslandView::setExpansion(IslandExpansion expansion)
+{
+    if (expansion == m_expansion)
+        return;
+    m_expansion = expansion;
+    requestLayout();
+    requestPaint();
+}
+
+void IslandView::setSlots(const IslandSlots &slots)
+{
+    m_slots = slots;
+    // The secondary bubble names the second activity; the overflow cluster
+    // carries the +N badge.
+    if (m_slots.secondary) {
+        const std::string &title = m_slots.secondary->title;
+        m_secondary->setText(title.empty() ? m_slots.secondary->id : title);
+        m_secondarySize = m_secondary->preferredSize();
+    } else {
+        m_secondary->setText({});
+        m_secondarySize = ui::SizeF{};
+    }
+    m_overflow->setLabel("+" + std::to_string(m_slots.overflow.size()));
+    // The Quick Status Drawer's rows: one per overflow task.
+    for (size_t i = 0; i < m_drawerRows.size(); ++i) {
+        if (i < m_slots.overflow.size()) {
+            const IslandActivity &a = *m_slots.overflow[i];
+            m_drawerRows[i]->setText(a.title.empty() ? a.id : a.title);
+        } else {
+            m_drawerRows[i]->setText({});
+        }
+    }
+    updateGeometry(true);
 }
 
 void IslandView::setPresence(double presence)
@@ -432,8 +495,36 @@ void IslandView::rebuildContent()
 void IslandView::computeGeometry()
 {
     const double titleWidth = m_titleSize.width;
-    m_collapsedGeometry = islandGeometryFor(m_activity, false, titleWidth);
-    m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth);
+    // Collapsed: the multi-activity bar — the primary pill, the secondary
+    // bubble, the privacy dot and the overflow cluster, with elastic gaps.
+    const double pad = IslandMetrics::kPadding;
+    const double gap = m_gapSpring.position();
+    double barWidth = 2 * pad;
+    int shown = 0;
+    if (m_slots.primary) {
+        barWidth += IslandMetrics::kCollapsedIconSize + kCollapsedGap + titleWidth + 2 * pad;
+        ++shown;
+    }
+    if (m_slots.secondary && m_secondarySize.width > 0) {
+        barWidth += m_secondarySize.width + 2 * pad;
+        ++shown;
+    }
+    if (m_slots.privacy) {
+        barWidth += 8; // the privacy micro-dot
+        ++shown;
+    }
+    if (!m_slots.overflow.empty()) {
+        barWidth += IslandMetrics::kCollapsedHeight; // the overflow cluster
+        ++shown;
+    }
+    if (shown > 1)
+        barWidth += gap * (shown - 1);
+    m_collapsedGeometry = IslandGeometry{std::max(barWidth, IslandMetrics::kMinCollapsedWidth),
+                                         IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight / 2};
+    // Expanded: the focused card, or the Quick Status Drawer.
+    m_expandedGeometry = (m_expansion == IslandExpansion::Drawer)
+                             ? islandDrawerGeometry(m_slots)
+                             : islandGeometryFor(m_activity, true, titleWidth);
 }
 
 void IslandView::updateGeometry(bool animate)
@@ -475,15 +566,33 @@ void IslandView::layout()
     const double titleWidth = m_titleSize.width;
     const double titleHeight = m_titleSize.height;
 
-    // The collapsed arrangement: icon and title, centred as one in the pill.
+    // The collapsed bar: the primary pill (art + title), the secondary
+    // bubble, the privacy dot and the overflow cluster, laid out left to
+    // right with elastic gaps. Only the slots that exist take space.
     const double cIcon = IslandMetrics::kCollapsedIconSize;
-    const double cContentWidth = cIcon + kCollapsedGap + titleWidth;
-    const double cStartX = std::max(pad, (rect.width - cContentWidth) / 2.0);
-    const ui::RectF cIconRect{cStartX, (rect.height - cIcon) / 2.0, cIcon, cIcon};
-    const ui::RectF cTitleRect{cStartX + cIcon + kCollapsedGap,
-                               (rect.height - titleHeight) / 2.0,
-                               titleWidth,
-                               titleHeight};
+    const double gap = m_gapSpring.position();
+    ui::RectF cIconRect, cTitleRect, cSecondaryRect, cPrivacyRect, cOverflowRect;
+    double bx = pad;
+    if (m_slots.primary) {
+        cIconRect = {bx + pad, (rect.height - cIcon) / 2.0, cIcon, cIcon};
+        cTitleRect = {bx + pad + cIcon + kCollapsedGap,
+                      (rect.height - titleHeight) / 2.0,
+                      titleWidth,
+                      titleHeight};
+        bx += 2 * pad + cIcon + kCollapsedGap + titleWidth + gap;
+    }
+    if (m_slots.secondary && m_secondarySize.width > 0) {
+        cSecondaryRect = {bx, (rect.height - kSubtitleHeight) / 2.0, m_secondarySize.width, kSubtitleHeight};
+        bx += m_secondarySize.width + gap;
+    }
+    if (m_slots.privacy) {
+        cPrivacyRect = {bx, (rect.height - 6) / 2.0, 6, 6};
+        bx += 6 + gap;
+    }
+    if (!m_slots.overflow.empty()) {
+        cOverflowRect = {bx, (rect.height - IslandMetrics::kCollapsedHeight) / 2.0,
+                         IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight};
+    }
 
     const bool hasSubtitle = !m_activity.subtitle.empty();
     const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
@@ -601,45 +710,80 @@ void IslandView::layout()
     }
 
     // The icon and the title glide between the two arrangements; the album art
-    // takes the icon's place, resizing with the morph.
+    // takes the icon's place, resizing with the morph. On the drawer they fade
+    // out as the stacked rows fade in.
+    const bool drawer = m_expansion == IslandExpansion::Drawer;
+    const double cardFade = drawer ? 0 : p;
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
     m_art->setSourceSize({m_iconRect.width, m_iconRect.height});
+    m_art->setOpacity(drawer ? 1 - p : 1);
     m_title->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
+    m_title->setOpacity(drawer ? 1 - p : 1);
 
     // The expanded-only content crossfades in with the morph.
     m_eyebrow->setVisible(hasEyebrow);
-    m_eyebrow->setOpacity(hasEyebrow ? p : 0);
+    m_eyebrow->setOpacity(hasEyebrow ? cardFade : 0);
     m_eyebrow->setGeometry(eEyebrowRect);
     m_subtitle->setVisible(hasSubtitle);
-    m_subtitle->setOpacity(hasSubtitle ? p : 0);
+    m_subtitle->setOpacity(hasSubtitle ? cardFade : 0);
     m_subtitle->setGeometry(eSubtitleRect);
 
     m_progress->setVisible(hasProgress);
-    m_progress->setOpacity(hasProgress ? p : 0);
+    m_progress->setOpacity(hasProgress ? cardFade : 0);
     m_progress->setGeometry(eElapsedRect);
     // On the media card, the remaining-time timestamp sits right of elapsed;
     // the visualizer's clip zone is column 2.
     const bool showRemaining = hasProgress && mediaCard;
     m_progressRemaining->setVisible(showRemaining);
-    m_progressRemaining->setOpacity(showRemaining ? p : 0);
+    m_progressRemaining->setOpacity(showRemaining ? cardFade : 0);
     m_progressRemaining->setGeometry(eRemainingRect);
     m_progressRect = hasProgress ? eProgressRect : ui::RectF{};
     m_visualizerRect = mediaCard ? visualizerRect : ui::RectF{};
 
     m_close->setVisible(true);
-    m_close->setOpacity(p);
-    m_close->setEnabled(p > 0.5);
+    m_close->setOpacity(cardFade);
+    m_close->setEnabled(!drawer && p > 0.5);
     m_close->setGeometry(eCloseRect);
 
     for (size_t i = 0; i < m_actions.size(); ++i) {
         const bool has = i < eActionRects.size();
         m_actions[i]->setVisible(has);
-        m_actions[i]->setOpacity(has ? p : 0);
-        m_actions[i]->setEnabled(has && p > 0.5);
+        m_actions[i]->setOpacity(has ? cardFade : 0);
+        m_actions[i]->setEnabled(has && !drawer && p > 0.5);
         if (has)
             m_actions[i]->setGeometry(eActionRects[i]);
     }
+
+    // The Quick Status Drawer: a stacked list of the overflow tasks, shown in
+    // place of the card when the overflow cluster is focused.
+    constexpr double kDrawerRowHeight = 32;
+    double ry = IslandMetrics::kPadding;
+    for (size_t i = 0; i < m_drawerRows.size(); ++i) {
+        const bool hasText = !m_drawerRows[i]->text().empty();
+        m_drawerRows[i]->setVisible(drawer && hasText);
+        m_drawerRows[i]->setOpacity(drawer && hasText ? p : 0);
+        if (drawer && hasText) {
+            m_drawerRows[i]->setGeometry({IslandMetrics::kPadding, ry,
+                                          rect.width - 2 * IslandMetrics::kPadding, kDrawerRowHeight - 8});
+            ry += kDrawerRowHeight;
+        }
+    }
+
+    // The collapsed bar's secondary bubble, privacy dot and overflow cluster
+    // fade out as the expanded card fades in.
+    const double barOpacity = 1 - p;
+    const bool hasSecondary = m_slots.secondary && m_secondarySize.width > 0;
+    const bool hasOverflow = !m_slots.overflow.empty();
+    m_secondary->setVisible(hasSecondary);
+    m_secondary->setOpacity(hasSecondary ? barOpacity : 0);
+    m_secondary->setGeometry(cSecondaryRect);
+    m_overflow->setVisible(hasOverflow);
+    m_overflow->setOpacity(hasOverflow ? barOpacity : 0);
+    m_overflow->setEnabled(hasOverflow && p < 0.5);
+    m_overflow->setGeometry(cOverflowRect);
+    // The privacy dot is drawn in paint() at this rect.
+    m_privacyRect = m_slots.privacy ? cPrivacyRect : ui::RectF{};
 }
 
 void IslandView::paint(ui::Painter &painter)
@@ -674,6 +818,23 @@ void IslandView::paint(ui::Painter &painter)
                     {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.40)},
                     {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.40)}};
     painter.fillPath(ring, border);
+
+    // The collapsed bar's secondary bubble and privacy micro-dot, drawn behind
+    // their views; they fade out as the expanded card fades in.
+    const double barFade = 1 - m_morphProgress;
+    if (barFade > 0.05) {
+        if (m_slots.secondary && m_secondarySize.width > 0) {
+            const ui::RectF g = m_secondary->geometry();
+            const ui::RectF bubble{g.x - 10, g.y - 5, g.width + 20, g.height + 10};
+            painter.fillRoundedRect(bubble, bubble.height / 2,
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.12 * barFade));
+        }
+        if (m_slots.privacy && m_privacyRect.width > 0) {
+            const ui::Color dot = ui::Color::rgb(0x4ADE80u); // green: mic/camera
+            painter.drawShadow(m_privacyRect, m_privacyRect.width / 2, 4, dot.withAlpha(0.45 * barFade));
+            painter.fillEllipse(m_privacyRect, dot.withAlpha(0.95 * barFade));
+        }
+    }
 
     // The media visualizer: layered sine-wave ribbons clipped to column 2, so
     // they never bleed into the text or the controls. They drift while the
@@ -751,9 +912,25 @@ void IslandView::paint(ui::Painter &painter)
 
 void IslandView::pointerPress(const ui::PointerEvent &event)
 {
-    // A press on the scrubber seeks instead of toggling the card.
+    const auto inRect = [](const ui::RectF &r, const ui::PointF &pt) {
+        return pt.x >= r.x && pt.x < r.x + r.width && pt.y >= r.y && pt.y < r.y + r.height;
+    };
     if (onScrubber(event)) {
         m_seeking = true;
+    } else if (m_morphProgress < 0.5 && m_slots.secondary && m_secondarySize.width > 0) {
+        // The secondary bubble's hit area is its bubble, a little past the label.
+        const ui::RectF g = m_secondary->geometry();
+        if (inRect(ui::RectF{g.x - 10, g.y - 5, g.width + 20, g.height + 10}, event.position)) {
+            if (onSecondaryTaken)
+                onSecondaryTaken();
+            return;
+        }
+        if (onPressed)
+            onPressed();
+    } else if (m_morphProgress < 0.5 && !m_slots.overflow.empty()
+               && inRect(m_overflow->geometry(), event.position)) {
+        if (onOverflowTaken)
+            onOverflowTaken();
     } else if (onPressed) {
         onPressed();
     }

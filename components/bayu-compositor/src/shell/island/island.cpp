@@ -73,6 +73,21 @@ Island::Island(Shell *shell, std::string settingsPath)
         if (m_services && m_current.length > 0)
             m_services->mediaSeek(fraction * m_current.length);
     };
+    // The collapsed bar's secondary bubble focuses its compact card; the
+    // overflow cluster opens the Quick Status Drawer.
+    m_view->onSecondaryTaken = [this] {
+        if (!m_slots.secondary)
+            return;
+        m_focusedId = m_slots.secondary->id;
+        m_current = *m_slots.secondary;
+        m_view->setActivity(m_current, true);
+        m_view->setExpansion(IslandExpansion::Card);
+        setExpanded(true);
+    };
+    m_view->onOverflowTaken = [this] {
+        m_view->setExpansion(IslandExpansion::Drawer);
+        setExpanded(true);
+    };
 
     // Escape collapses the expanded island, as the shell's other overlays.
     m_window->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { setExpanded(false); });
@@ -139,10 +154,13 @@ void Island::setIslandEnabled(bool enabled)
         settings.setValue("Shell/Island", enabled);
     });
     if (enabled) {
-        // Bring the island back with the activity it was showing, if any.
-        if (!m_window->isShown() && !m_current.id.empty()) {
-            IslandActivity activity = m_current;
-            present(std::move(activity));
+        // Bring the island back with the activities it was showing, if any.
+        if (!m_window->isShown() && !m_activities.empty()) {
+            m_view->setPresence(0.0);
+            m_window->show();
+            place();
+            applyGlass();
+            playPresence(0.0, 1.0);
         }
     } else if (m_window->isShown()) {
         // Glide it out; the window hides when the presence rests at 0.
@@ -199,134 +217,141 @@ void Island::onServicesChanged()
 {
     if (!m_services)
         return;
+
+    // Media: mirror the MPRIS state as a media activity. `changed` also fires
+    // for volume, Wi-Fi and the rest, so an unchanged media state is skipped.
     const MediaState media = m_services->media();
-    // Skip a no-op: `changed` also fires for volume, Wi-Fi and the rest, and
-    // the media state may be unchanged, so the pill need not be rebuilt.
-    if (media == m_lastMedia)
-        return;
-    m_lastMedia = media;
-    if (!media.hasPlayer) {
-        hideActivity("media");
-        return;
+    if (media != m_lastMedia) {
+        m_lastMedia = media;
+        if (!media.hasPlayer) {
+            hideActivity("media");
+        } else {
+            IslandActivity activity;
+            activity.id = "media";
+            activity.category = IslandActivity::Category::Media;
+            // The media card always carries a scrubber; the position and
+            // length fill it (and the timestamps) when the player reports its
+            // track length. Without a length, the track shows empty.
+            activity.kind = IslandActivity::Kind::Progress;
+            activity.position = media.position;
+            activity.length = media.length;
+            activity.progress =
+                media.length > 0 ? IslandActivity::clampPercent(media.position / media.length * 100.0) : 0.0;
+            // The visualizer animates only while the music plays.
+            activity.wantsFrames = media.playing;
+            activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;
+            activity.subtitle = media.artist.empty() ? media.identity : media.artist;
+            activity.artUrl = media.artUrl;
+            // Between recording (40) and agent control (30).
+            activity.priority = 35;
+            // Icon buttons: the shell's symbolic icons render regardless of
+            // font glyph coverage.
+            activity.actions = {
+                {"⏮", "media-skip-backward-symbolic", "media-previous"},
+                {media.playing ? "⏸" : "▶",
+                 media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic",
+                 media.playing ? "media-pause" : "media-play"},
+                {"⏭", "media-skip-forward-symbolic", "media-next"},
+            };
+            updateActivity(std::move(activity));
+        }
     }
-    IslandActivity activity;
-    activity.id = "media";
-    activity.category = IslandActivity::Category::Media;
-    // The media card always carries a scrubber; the position and length fill
-    // it (and the elapsed/remaining timestamps) when the player reports its
-    // track length. Without a length, the track shows empty (indeterminate).
-    activity.kind = IslandActivity::Kind::Progress;
-    activity.position = media.position;
-    activity.length = media.length;
-    activity.progress =
-        media.length > 0 ? IslandActivity::clampPercent(media.position / media.length * 100.0) : 0.0;
-    // The visualizer and equalizer animate only while the music plays; a
-    // paused player idles the frame pulse, costing nothing.
-    activity.wantsFrames = media.playing;
-    activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;
-    activity.subtitle = media.artist.empty() ? media.identity : media.artist;
-    // The cover art, shown as a rounded square in the card; the view resolves
-    // a file:// URL or a bare path to a local file.
-    activity.artUrl = media.artUrl;
-    // Between recording (40) and agent control (30): the music is the
-    // island's headline, but a recording or an agent takes over.
-    activity.priority = 35;
-    // Icon buttons: the shell's symbolic icons render regardless of font
-    // glyph coverage, with the play/pause one the glowing centre.
-    activity.actions = {
-        {"⏮", "media-skip-backward-symbolic", "media-previous"},
-        {media.playing ? "⏸" : "▶",
-         media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic",
-         media.playing ? "media-pause" : "media-play"},
-        {"⏭", "media-skip-forward-symbolic", "media-next"},
-    };
-    // updateActivity shows it if absent, or refreshes it in place if current
-    // or queued, so repeated `changed` signals do not pile activities up.
-    updateActivity(std::move(activity));
+
+    // Privacy: a microphone or camera active shows the micro-dot indicator,
+    // which takes the bar's rank-3 slot.
+    const bool privacyActive = m_services->cameraEnabled() || m_services->microphoneEnabled();
+    if (privacyActive != m_lastPrivacyActive) {
+        m_lastPrivacyActive = privacyActive;
+        if (privacyActive) {
+            const bool camera = m_services->cameraEnabled();
+            const bool mic = m_services->microphoneEnabled();
+            IslandActivity activity;
+            activity.id = "privacy";
+            activity.category = IslandActivity::Category::CriticalAlert;
+            activity.title = tr("Privacy");
+            activity.subtitle = camera && mic
+                ? tr("Camera and microphone are active")
+                : (camera ? tr("Camera is active") : tr("Microphone is active"));
+            // Below media (35) and recording (40), above the generic default.
+            activity.priority = 25;
+            updateActivity(std::move(activity));
+        } else {
+            hideActivity("privacy");
+        }
+    }
 }
 
 void Island::showActivity(IslandActivity activity)
 {
-    if (!m_current.id.empty() && activity.id == m_current.id) {
-        updateActivity(std::move(activity));
+    if (activity.id.empty())
         return;
+    // The concurrent registry: replace in place when the id is already shown,
+    // otherwise add. The bar re-arbitrates by priority.
+    for (IslandActivity &existing : m_activities) {
+        if (existing.id == activity.id) {
+            existing = std::move(activity);
+            refreshSlots();
+            return;
+        }
     }
-    if (m_current.id.empty()) {
-        present(std::move(activity));
-        return;
-    }
-    // Queued by priority: before the first activity that ranks no higher.
-    auto it = m_queue.begin();
-    while (it != m_queue.end() && it->priority >= activity.priority)
-        ++it;
-    m_queue.insert(it, std::move(activity));
-    emitPropertiesChanged();
+    m_activities.push_back(std::move(activity));
+    refreshSlots();
 }
 
 void Island::updateActivity(IslandActivity activity)
 {
-    if (m_current.id == activity.id) {
-        m_current = std::move(activity);
-        m_view->setActivity(m_current, true);
-        if (m_window->isShown())
-            place();
-        emitPropertiesChanged();
-        return;
-    }
-    for (IslandActivity &queued : m_queue) {
-        if (queued.id == activity.id) {
-            queued = std::move(activity);
-            return;
-        }
-    }
     showActivity(std::move(activity));
 }
 
 void Island::hideActivity(std::string id)
 {
-    if (m_current.id == id) {
-        m_current = IslandActivity{};
-        m_expanded = false;
-        m_collapseTimer.stop();
-        advanceQueue();
-        emitPropertiesChanged();
+    auto it = std::find_if(m_activities.begin(), m_activities.end(),
+                           [&id](const IslandActivity &a) { return a.id == id; });
+    if (it == m_activities.end())
         return;
+    m_activities.erase(it);
+    refreshSlots();
+}
+
+void Island::refreshSlots()
+{
+    m_slots = islandArbitrate(m_activities);
+    // The focused activity if it is still registered, else the primary.
+    const IslandActivity *focused = nullptr;
+    if (!m_focusedId.empty()) {
+        for (const auto &a : m_activities)
+            if (a.id == m_focusedId)
+                focused = &a;
     }
-    for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
-        if (it->id == id) {
-            m_queue.erase(it);
-            return;
+    if (!focused)
+        focused = m_slots.primary;
+    m_current = focused ? *focused : IslandActivity{};
+    m_view->setSlots(m_slots);
+    m_view->setActivity(m_current, true);
+
+    if (m_activities.empty()) {
+        // Nothing left: glide the island out, then hide it.
+        if (m_window->isShown()) {
+            m_expanded = false;
+            m_collapseTimer.stop();
+            playPresence(1.0, 0.0);
+        }
+    } else if (m_islandEnabled) {
+        if (!m_window->isShown()) {
+            // The island appears: it springs in from a small, hidden state.
+            m_expanded = false;
+            m_view->setPresence(0.0);
+            m_window->show();
+            place();
+            applyGlass();
+            playPresence(0.0, 1.0);
+        } else {
+            // Already shown: a slot came or went, so the geometry may change.
+            place();
+            applyGlass();
         }
     }
-}
-
-void Island::advanceQueue()
-{
-    if (!m_queue.empty()) {
-        present(std::move(m_queue.front()));
-        m_queue.pop_front();
-        return;
-    }
-    // Nothing left: glide the island out, then hide it.
-    playPresence(1.0, 0.0);
-}
-
-void Island::present(IslandActivity activity)
-{
-    m_current = std::move(activity);
-    m_expanded = false;
-    // The island appears at rest: the first activity snaps, the next ones
-    // glide (updateActivity).
-    m_view->setActivity(m_current, false);
-    place();
-    applyGlass();
-    // The Settings > Desktop toggle: while it is off the island stays hidden,
-    // but the activity is still tracked so re-enabling can show it.
-    if (!m_islandEnabled)
-        return;
-    m_window->show();
-    // …and springs in: it fades and scales up from a small, hidden state.
-    playPresence(0.0, 1.0);
+    emitPropertiesChanged();
 }
 
 void Island::playPresence(double from, double to)
@@ -367,15 +392,14 @@ void Island::setExpanded(bool expanded)
 
 IslandState Island::state() const
 {
-    // Split mode and transient alerts are wired in later increments; until
-    // then the island is Hidden, Compact or Expanded.
-    if (!m_window->isShown() || m_current.id.empty())
+    if (!m_window->isShown() || m_activities.empty())
         return IslandState::Hidden;
     if (m_transient)
         return IslandState::TransientAlert;
-    if (m_splitActive)
-        return IslandState::Split;
-    return m_expanded ? IslandState::Expanded : IslandState::Compact;
+    if (m_expanded)
+        return IslandState::Expanded;
+    // Collapsed: a single activity is Compact, several the Split bar.
+    return m_slots.visibleCount() > 1 ? IslandState::Split : IslandState::Compact;
 }
 
 void Island::place()

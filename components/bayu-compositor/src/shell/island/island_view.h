@@ -133,6 +133,13 @@ private:
     uint64_t m_lastNs = 0;
 };
 
+// What the expanded island shows: the focused activity's rich card, or the
+// Quick Status Drawer aggregating the overflow cluster's tasks.
+enum class IslandExpansion {
+    Card,   // the focused activity's card (primary or secondary)
+    Drawer, // the Quick Status Drawer (the overflow tasks)
+};
+
 // The island's surface: the pill and the card. It paints the icon and the
 // progress track, holds the text and the action pills, and hears the
 // pointer and the hover; what the island does with them is the Island's.
@@ -147,9 +154,17 @@ public:
     void setActivity(const IslandActivity &activity, bool animate);
     const IslandActivity &activity() const { return m_activity; }
 
-    // Collapsed (the pill) or expanded (the card).
+    // The collapsed bar's arbitrated slots (Rule of 2 + Overflow): the primary
+    // pill, the secondary bubble, the privacy dot and the overflow cluster.
+    void setSlots(const IslandSlots &slots);
+    const IslandSlots &slots() const { return m_slots; }
+
+    // Collapsed (the bar) or expanded (the card or drawer).
     void setExpanded(bool expanded, bool animate);
     bool expanded() const { return m_expanded; }
+    // What the expanded island shows; the Island sets it (a card for the
+    // primary or secondary slot, the drawer for the overflow cluster).
+    void setExpansion(IslandExpansion expansion);
     // The geometry drawn now, during a morph.
     const IslandGeometry &drawnGeometry() const { return m_drawn; }
     // Entrance/exit: presence 0 (hidden, small) to 1 (shown, full) — the
@@ -163,6 +178,10 @@ public:
     std::function<void(const std::string &)> onActionTaken;
     // The scrubber: taken with the fraction (0..1) of the track pressed.
     std::function<void(double)> onSeek;
+    // The collapsed bar's secondary bubble and overflow cluster, taken on
+    // click: the former focuses a compact card, the latter opens the drawer.
+    std::function<void()> onSecondaryTaken;
+    std::function<void()> onOverflowTaken;
 
 protected:
     void paint(ui::Painter &painter) override;
@@ -180,15 +199,24 @@ private:
     // Seeks on a press over the media scrubber, when the card has one.
     void seekAt(const ui::PointerEvent &event);
     bool onScrubber(const ui::PointerEvent &event) const;
+    // The collapsed bar's layout: the primary pill, secondary bubble, privacy
+    // dot and overflow cluster, with spring elastic gaps.
+    void layoutBar(double p);
+    // The Quick Status Drawer's layout: a stacked list of the overflow tasks.
+    void layoutDrawer(double p);
 
     IslandActivity m_activity;
+    IslandSlots m_slots;
     bool m_expanded = false;
+    IslandExpansion m_expansion = IslandExpansion::Card;
     IslandGeometry m_drawn;
     // The morph's two ends, and where the morph is now (0 collapsed, 1 expanded).
     IslandGeometry m_collapsedGeometry;
     IslandGeometry m_expandedGeometry;
     double m_morphProgress = 0;
     std::unique_ptr<IslandMorph> m_morph;
+    // The bar's elastic gap between slots, spring-driven to 5 px.
+    IslandSpring m_gapSpring;
 
     // The content's views and what paint() needs from layout().
     ui::ImageView *m_art = nullptr;
@@ -200,10 +228,20 @@ private:
     ui::Label *m_progressRemaining = nullptr;
     IslandActionView *m_close = nullptr;
     std::vector<IslandActionView *> m_actions;
+    // The collapsed bar's secondary bubble and overflow cluster; the bar's
+    // per-slot hit rects (secondary, privacy dot, overflow) for pointer routing.
+    ui::Label *m_secondary = nullptr;
+    IslandActionView *m_overflow = nullptr;
+    ui::RectF m_secondaryRect;
+    ui::RectF m_privacyRect;
+    ui::RectF m_overflowRect;
+    // The Quick Status Drawer's stacked rows, one label per overflow task.
+    std::vector<ui::Label *> m_drawerRows;
     // Measurements cached in rebuildContent, so layout() during a morph
     // costs no text measuring.
     ui::SizeF m_titleSize;
     ui::SizeF m_eyebrowSize;
+    ui::SizeF m_secondarySize;
     std::vector<double> m_actionWidths;
     std::vector<double> m_actionHeights;
     ui::RectF m_iconRect;

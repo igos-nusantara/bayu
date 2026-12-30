@@ -69,17 +69,21 @@ public:
     // in step with what the services report now.
     void setServices(ControlCenterServices *services);
 
-    // The activity API, also served on org.bayu.Island. An activity with
-    // the current one's id updates it in place; a lower-priority one while
-    // a higher one owns the island waits in the queue.
+    // The activity API, also served on org.bayu.Island. Activities are
+    // concurrent: the island keeps them all and arbitrates the collapsed bar
+    // by the Rule of 2 + Overflow (see islandArbitrate). An activity with an
+    // existing id updates it in place.
     void showActivity(IslandActivity activity);
     void updateActivity(IslandActivity activity);
     void hideActivity(std::string id);
 
     const IslandActivity &activity() const { return m_current; }
-    bool hasActivity() const { return !m_current.id.empty(); }
+    bool hasActivity() const { return !m_activities.empty(); }
     bool expanded() const { return m_expanded; }
     void setExpanded(bool expanded);
+
+    // The collapsed bar's arbitrated slots (Rule of 2 + Overflow).
+    const IslandSlots &slots() const { return m_slots; }
 
     // The island's current state in the activity state machine.
     IslandState state() const;
@@ -88,8 +92,10 @@ public:
     IslandView *view() const { return m_view; }
 
 private:
-    void present(IslandActivity activity);
-    void advanceQueue();
+    // Re-arbitrates the registry into the collapsed bar's slots and pushes
+    // them (and the focused activity) to the view, showing or hiding the
+    // window as the registry empties or fills.
+    void refreshSlots();
     void place();
     void applyGlass();
     void actionTaken(const std::string &id);
@@ -106,14 +112,19 @@ private:
     std::string m_settingsPath;
     std::unique_ptr<ShellWindow> m_window;
     IslandView *m_view = nullptr;
+    // The concurrent activity registry and its arbitrated collapsed-bar slots.
+    std::vector<IslandActivity> m_activities;
+    IslandSlots m_slots;
+    // The focused activity, shown as the expanded card; the primary by
+    // default, or whichever slot the user focused.
     IslandActivity m_current;
+    // The focused activity's id, so a focus survives a registry change; empty
+    // means the primary.
+    std::string m_focusedId;
     // The Settings > Desktop toggle; the island only shows while this is on.
     bool m_islandEnabled = true;
-    // Waiting activities, the highest priority first.
-    std::deque<IslandActivity> m_queue;
     bool m_expanded = false;
-    // Split mode (two concurrent activities) and a transient alert showing.
-    bool m_splitActive = false;
+    // A transient alert showing (auto-expanding then collapsing).
     bool m_transient = false;
     // The geometry drawn now, as the view reports it.
     IslandGeometry m_geometry;
@@ -124,12 +135,14 @@ private:
     double m_presenceTo = 1;
     std::unique_ptr<base::dbus::Object> m_service;
     std::vector<base::Subscription> m_subscriptions;
-    // The session's services the island mirrors, and the subscription to
-    // their `changed`.
+    // The session's services the island mirrors, and their subscription.
     ControlCenterServices *m_services = nullptr;
     base::Subscription m_servicesSub;
     // The last media state mirrored, so an unchanged one is not rebuilt.
     MediaState m_lastMedia;
+    // Whether the privacy indicator was showing last, so an unchanged one is
+    // not rebuilt.
+    bool m_lastPrivacyActive = false;
 };
 
 } // namespace bayu::shell

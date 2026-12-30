@@ -321,6 +321,142 @@ TEST(IslandStyleTest, formatTime)
     EXPECT_EQ(islandFormatTime(59.6), "01:00");
 }
 
+// --- islandArbitrate (Rule of 2 + Overflow) ---
+//
+// The slots hold pointers into the input vector, so each test keeps its
+// activities in a named vector that outlives the slots (as the Island's
+// registry member does).
+
+TEST(IslandArbitrateTest, emptySetHasNoSlots)
+{
+    const std::vector<IslandActivity> none;
+    const IslandSlots slots = islandArbitrate(none);
+    EXPECT_EQ(slots.primary, nullptr);
+    EXPECT_EQ(slots.secondary, nullptr);
+    EXPECT_EQ(slots.privacy, nullptr);
+    EXPECT_TRUE(slots.overflow.empty());
+    EXPECT_EQ(slots.visibleCount(), 0);
+}
+
+TEST(IslandArbitrateTest, oneActivityIsThePrimary)
+{
+    IslandActivity a;
+    a.id = "media";
+    a.priority = 35;
+    const std::vector<IslandActivity> activities{a};
+    const IslandSlots slots = islandArbitrate(activities);
+    ASSERT_NE(slots.primary, nullptr);
+    EXPECT_EQ(slots.primary->id, "media");
+    EXPECT_EQ(slots.secondary, nullptr);
+    EXPECT_TRUE(slots.overflow.empty());
+    EXPECT_EQ(slots.visibleCount(), 1);
+}
+
+TEST(IslandArbitrateTest, twoActivitiesArePrimaryAndSecondary)
+{
+    IslandActivity media, timer;
+    media.id = "media";
+    media.priority = 35;
+    timer.id = "timer";
+    timer.priority = 20;
+    const std::vector<IslandActivity> activities{media, timer};
+    const IslandSlots slots = islandArbitrate(activities);
+    EXPECT_EQ(slots.primary->id, "media");
+    EXPECT_EQ(slots.secondary->id, "timer");
+    EXPECT_TRUE(slots.overflow.empty());
+    EXPECT_EQ(slots.visibleCount(), 2);
+}
+
+TEST(IslandArbitrateTest, threeActivitiesAddOneOverflow)
+{
+    IslandActivity a, b, c;
+    a.id = "a";
+    a.priority = 30;
+    b.id = "b";
+    b.priority = 20;
+    c.id = "c";
+    c.priority = 10;
+    const std::vector<IslandActivity> activities{a, b, c};
+    const IslandSlots slots = islandArbitrate(activities);
+    EXPECT_EQ(slots.primary->id, "a");
+    EXPECT_EQ(slots.secondary->id, "b");
+    ASSERT_EQ(slots.overflow.size(), 1u);
+    EXPECT_EQ(slots.overflow[0]->id, "c");
+    EXPECT_EQ(slots.visibleCount(), 3);
+}
+
+TEST(IslandArbitrateTest, fiveActivitiesAggregateThreeOverflow)
+{
+    std::vector<IslandActivity> activities;
+    for (int i = 0; i < 5; ++i) {
+        IslandActivity a;
+        a.id = "a" + std::to_string(i);
+        a.priority = 50 - i * 10;
+        activities.push_back(std::move(a));
+    }
+    const IslandSlots slots = islandArbitrate(activities);
+    EXPECT_EQ(slots.primary->id, "a0");
+    EXPECT_EQ(slots.secondary->id, "a1");
+    ASSERT_EQ(slots.overflow.size(), 3u);
+    // The bar shows the pill, the bubble and the overflow cluster.
+    EXPECT_EQ(slots.visibleCount(), 3);
+}
+
+TEST(IslandArbitrateTest, highestPriorityWinsRegardlessOfOrder)
+{
+    IslandActivity low, high;
+    low.id = "low";
+    low.priority = 10;
+    high.id = "high";
+    high.priority = 90;
+    const std::vector<IslandActivity> activities{low, high};
+    const IslandSlots slots = islandArbitrate(activities);
+    EXPECT_EQ(slots.primary->id, "high");
+    EXPECT_EQ(slots.secondary->id, "low");
+}
+
+TEST(IslandArbitrateTest, privacyTakesTheMicroDotSlot)
+{
+    IslandActivity media, privacy, battery;
+    media.id = "media";
+    media.priority = 35;
+    privacy.id = "privacy-camera";
+    privacy.priority = 25;
+    battery.id = "battery";
+    battery.priority = 15;
+    const std::vector<IslandActivity> activities{media, privacy, battery};
+    const IslandSlots slots = islandArbitrate(activities);
+    ASSERT_NE(slots.privacy, nullptr);
+    EXPECT_EQ(slots.privacy->id, "privacy-camera");
+    // The privacy indicator does not take the primary or secondary slots.
+    EXPECT_EQ(slots.primary->id, "media");
+    EXPECT_EQ(slots.secondary->id, "battery");
+    EXPECT_TRUE(slots.overflow.empty());
+}
+
+// --- islandDrawerGeometry ---
+
+TEST(IslandStyleTest, drawerGeometryScalesWithOverflow)
+{
+    std::vector<IslandActivity> acts(3);
+    IslandSlots slots;
+    for (int i = 0; i < 3; ++i)
+        slots.overflow.push_back(&acts[i]);
+    const IslandGeometry geo = islandDrawerGeometry(slots);
+    EXPECT_DOUBLE_EQ(geo.width, IslandMetrics::kDrawerWidth);
+    // Two paddings plus one 32 px row per overflow task.
+    EXPECT_DOUBLE_EQ(geo.height, 2 * IslandMetrics::kPadding + 3 * 32);
+    EXPECT_DOUBLE_EQ(geo.radius, IslandMetrics::kExpandedBottomRadius);
+}
+
+TEST(IslandStyleTest, drawerHasAMinimumHeight)
+{
+    const IslandSlots slots; // no overflow tasks
+    const IslandGeometry geo = islandDrawerGeometry(slots);
+    EXPECT_GE(geo.height, 80.0);
+    EXPECT_DOUBLE_EQ(geo.width, IslandMetrics::kDrawerWidth);
+}
+
 // --- buildDockedIslandPath ---
 
 TEST(IslandDockedPathTest, boundsMatchTheContainer)

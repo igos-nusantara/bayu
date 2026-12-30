@@ -45,6 +45,10 @@ struct IslandMetrics
     static constexpr double kContentPaddingV = 14;
     // The compact density narrows the expanded card.
     static constexpr double kCompactWidth = 300;
+    // The Quick Status Drawer's width, a narrow stacked list.
+    static constexpr double kDrawerWidth = 360;
+    // The collapsed bar's elastic gap between slots, spring-driven.
+    static constexpr double kElasticGap = 5;
     // The non-media row layout's padding and spacing.
     static constexpr double kPadding = 14;
     static constexpr double kCollapsedIconSize = 20;
@@ -71,6 +75,71 @@ struct IslandGeometry
     double height = 0;
     double radius = 0;
 };
+
+// The collapsed bar's slots under the Rule of 2 + Overflow. The highest
+// priority activity is the primary pill, the second the detached bubble, a
+// privacy indicator the micro-dot, and the rest aggregate into the overflow
+// cluster (+N). Pure data, so the arbitration can be tested without a view.
+struct IslandSlots
+{
+    const IslandActivity *primary = nullptr;   // rank 1: the pill
+    const IslandActivity *secondary = nullptr; // rank 2: the bubble
+    const IslandActivity *privacy = nullptr;   // rank 3: the micro-dot
+    std::vector<const IslandActivity *> overflow; // rank 4+: the +N cluster
+
+    // How many activities the bar shows in total (the overflow counts as one
+    // cluster, however many it aggregates).
+    int visibleCount() const
+    {
+        int n = 0;
+        if (primary)
+            ++n;
+        if (secondary)
+            ++n;
+        if (privacy)
+            ++n;
+        if (!overflow.empty())
+            ++n;
+        return n;
+    }
+};
+
+// Arbitrates a set of concurrent activities into the collapsed bar's slots,
+// highest priority first. A privacy indicator (an id starting with "privacy")
+// takes the micro-dot slot wherever it ranks; the rest fill the Rule of 2 +
+// Overflow. Pure, so a test can check it without a view.
+inline IslandSlots islandArbitrate(const std::vector<IslandActivity> &activities)
+{
+    IslandSlots slots;
+    if (activities.empty())
+        return slots;
+
+    // The privacy indicator takes the micro-dot slot; the rest arbitrate.
+    std::vector<const IslandActivity *> rest;
+    rest.reserve(activities.size());
+    for (const auto &activity : activities) {
+        if (activity.id.rfind("privacy", 0) == 0) {
+            if (!slots.privacy)
+                slots.privacy = &activity;
+        } else {
+            rest.push_back(&activity);
+        }
+    }
+    if (rest.empty())
+        return slots;
+
+    // Highest priority first; a stable sort keeps equal priorities in arrival
+    // order.
+    std::stable_sort(rest.begin(), rest.end(), [](const IslandActivity *a, const IslandActivity *b) {
+        return a->priority > b->priority;
+    });
+    slots.primary = rest[0];
+    if (rest.size() > 1)
+        slots.secondary = rest[1];
+    for (size_t i = 2; i < rest.size(); ++i)
+        slots.overflow.push_back(rest[i]);
+    return slots;
+}
 
 // The expanded card's height by the activity. The media card is the fixed
 // 136 px 3-column layout; the others stack the title row plus the subtitle,
@@ -123,6 +192,17 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
     // fixed in buildDockedIslandPath. Collapsed, the pill is fully round.
     const double radius = expanded ? IslandMetrics::kExpandedBottomRadius : height / 2;
     return IslandGeometry{width, height, radius};
+}
+
+// The Quick Status Drawer's geometry: a narrow panel dropping out of the top
+// panel, a stacked list one row per overflow task. Pure, so a test can check
+// it without a view.
+inline IslandGeometry islandDrawerGeometry(const IslandSlots &slots)
+{
+    constexpr double kRowHeight = 32;
+    const double pad = IslandMetrics::kPadding;
+    const double height = std::max(2 * pad + slots.overflow.size() * kRowHeight, 80.0);
+    return IslandGeometry{IslandMetrics::kDrawerWidth, height, IslandMetrics::kExpandedBottomRadius};
 }
 
 // The island's docked container outline. Collapsed (height within the top
