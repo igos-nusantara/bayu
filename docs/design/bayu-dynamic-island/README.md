@@ -83,6 +83,7 @@ like the panel's floating state (`kFloatingBottom = 16`).
 
 | Activity | Source | Signal |
 |---|---|---|
+| Now playing (media) | any MPRIS player | `ControlCenterServices::media()` |
 | Android app launch | lapis / `ApplicationLauncher` | task windows, `org.bayu.AppRuntime` |
 | Android image download | Lapis Manager / Bayu Store | D-Bus `org.bayu.Island` |
 | Screen recording | `ScreenCapture` | `setRecording` |
@@ -124,10 +125,12 @@ the island without a new exporter. v1 does not depend on it.
 
 - **Shape**: a pill, fully rounded when collapsed (`height / 2`), 12–16 px
   radius when expanded (`kFloatingRadius = 12` is the precedent).
-- **Surface**: glass blur (`render/glass.h`), light or dark by what the
-  wallpaper shows behind it, like the status bar's contents.
-- **Ink**: auto-contrast — near-black on light fills, white on dark ones,
-  the same rule as the tray card's `contrastInk`.
+- **Surface**: a dark, near-opaque pill in both themes — Apple's Dynamic
+  Island is a black cutout — with light content over it. A glass blur
+  (`render/glass.h`) keeps a subtle depth.
+- **Ink**: light over the dark pill — a white title, a dimmer subtitle and
+  percent, and light action pills with dark ink by the contrast rule. The
+  activity's accent carries through its icon.
 - **Sizes**: collapsed 36 px high; expanded 360 px wide (`compact`: 300),
   matching the tray card's `SummaryMetrics`.
 - **Motion**: spring-driven, see [Animation and motion](#animation-and-motion).
