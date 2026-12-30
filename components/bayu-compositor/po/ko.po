@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 07:05+0700\n"
+"POT-Creation-Date: 2026-12-30 08:18+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -337,6 +337,27 @@ msgstr "에이전트 제어"
 #: src/shell/island/island.cpp
 msgid "Computer control is running"
 msgstr "컴퓨터 제어가 실행 중입니다"
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Now playing"
+msgstr "재생 중 아님"
+
+#: src/shell/island/island.cpp
+msgid "Previous"
+msgstr "이전"
+
+#: src/shell/island/island.cpp
+msgid "Pause"
+msgstr "일시정지"
+
+#: src/shell/island/island.cpp
+msgid "Play"
+msgstr "재생"
+
+#: src/shell/island/island.cpp
+msgid "Next"
+msgstr "다음"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"

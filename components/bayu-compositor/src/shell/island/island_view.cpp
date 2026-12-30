@@ -160,15 +160,20 @@ IslandView::IslandView()
     // Content clips to the morphing card, so the expanded-only rows are
     // revealed as the island grows instead of overflowing it.
     setClipsChildren(true);
+    // The Dynamic Island look: a dark pill in both themes, so the content is
+    // light over it — white title, a slightly dimmer subtitle and percent.
     m_title = addChild<ui::Label>();
     m_title->setWeight(600);
     m_title->setElide(ui::Label::Elide::Right);
+    m_title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
     m_subtitle = addChild<ui::Label>();
     m_subtitle->setFontSize(12);
     m_subtitle->setElide(ui::Label::Elide::Right);
+    m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
     m_progress = addChild<ui::Label>();
     m_progress->setFontSize(12);
     m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
+    m_progress->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
     m_close = addChild<IslandActionView>("✕");
     m_close->onTaken = [this] {
         if (onActionTaken)
@@ -218,10 +223,9 @@ void IslandView::rebuildContent()
     } else {
         m_progress->setText({});
     }
-    // The pills: light on dark mode, dark on light, the ink over them by
+    // The pills sit on the dark island, so they are light with dark ink by
     // the island's contrast rule.
-    const bool dark = ui::Theme::current().darkMode;
-    const uint32_t fill = dark ? 0xF2F2F2u : 0x1A1A1Au;
+    const uint32_t fill = 0xF2F2F2u;
     m_close->setFill(fill);
     m_actionWidths.clear();
     for (size_t i = 0; i < m_actions.size(); ++i) {
@@ -369,8 +373,8 @@ void IslandView::layout()
 
 void IslandView::paint(ui::Painter &painter)
 {
-    const bool dark = ui::Theme::current().darkMode;
-    // The icon: the activity's accent, or the theme's blue.
+    // The icon: the activity's accent, or the theme's blue. It pops over the
+    // dark island.
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
     if (m_iconRect.width > 0)
         painter.fillEllipse(m_iconRect, icon);
@@ -381,8 +385,8 @@ void IslandView::paint(ui::Painter &painter)
         painter.save();
         painter.multiplyOpacity(m_morphProgress);
         const ui::RoundedShape pill{IslandMetrics::kProgressHeight / 2, 0, ui::Corners::Circular};
-        const ui::Color track = dark ? ui::Color::rgb(0xFFFFFF).withAlpha(0.25)
-                                     : ui::Color::rgb(0x000000).withAlpha(0.12);
+        // The track is light over the dark island.
+        const ui::Color track = ui::Color::rgb(0xFFFFFF).withAlpha(0.25);
         painter.drawRoundedRect(m_progressRect, pill, track);
         const double fill = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
         const ui::RectF fillRect{m_progressRect.x,

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 07:05+0700\n"
+"POT-Creation-Date: 2026-12-30 08:18+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -337,6 +337,27 @@ msgstr "Kontrol agenten"
 #: src/shell/island/island.cpp
 msgid "Computer control is running"
 msgstr "Kontrol komputer keur lumaku"
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Now playing"
+msgstr "Teu Keur Maénkeun"
+
+#: src/shell/island/island.cpp
+msgid "Previous"
+msgstr "Sateuacna"
+
+#: src/shell/island/island.cpp
+msgid "Pause"
+msgstr "Jeda"
+
+#: src/shell/island/island.cpp
+msgid "Play"
+msgstr "Puter"
+
+#: src/shell/island/island.cpp
+msgid "Next"
+msgstr "Saterusna"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"

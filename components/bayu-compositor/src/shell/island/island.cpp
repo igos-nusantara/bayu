@@ -13,6 +13,7 @@
 #include "base/settings.h"
 #include "core/main_loop.h"
 #include "shell/common/file_thread.h"
+#include "shell/controlcenter/control_center_services.h"
 #include "shell/island/island_view.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
@@ -176,6 +177,53 @@ void Island::setAgentControl(bool active)
     }
 }
 
+void Island::setServices(ControlCenterServices *services)
+{
+    if (m_services == services)
+        return;
+    m_servicesSub.reset();
+    m_services = services;
+    if (!m_services)
+        return;
+    // Mirror what the services report now, and follow their changes.
+    onServicesChanged();
+    m_servicesSub = m_services->changed.connect([this] { onServicesChanged(); });
+}
+
+void Island::onServicesChanged()
+{
+    if (!m_services)
+        return;
+    const MediaState media = m_services->media();
+    // Skip a no-op: `changed` also fires for volume, Wi-Fi and the rest, and
+    // the media state may be unchanged, so the pill need not be rebuilt.
+    if (media == m_lastMedia)
+        return;
+    m_lastMedia = media;
+    if (!media.hasPlayer) {
+        hideActivity("media");
+        return;
+    }
+    IslandActivity activity;
+    activity.id = "media";
+    activity.kind = IslandActivity::Kind::Status;
+    activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;
+    activity.subtitle = media.artist.empty() ? media.identity : media.artist;
+    // Between recording (40) and agent control (30): the music is the
+    // island's headline, but a recording or an agent takes over.
+    activity.priority = 35;
+    activity.actions = {
+        {tr("Previous"), "media-skip-backward-symbolic", "media-previous"},
+        {media.playing ? tr("Pause") : tr("Play"),
+         media.playing ? "media-pause-symbolic" : "media-playback-start-symbolic",
+         media.playing ? "media-pause" : "media-play"},
+        {tr("Next"), "media-skip-forward-symbolic", "media-next"},
+    };
+    // updateActivity shows it if absent, or refreshes it in place if current
+    // or queued, so repeated `changed` signals do not pile activities up.
+    updateActivity(std::move(activity));
+}
+
 void Island::showActivity(IslandActivity activity)
 {
     if (!m_current.id.empty() && activity.id == m_current.id) {
@@ -314,17 +362,10 @@ void Island::place()
 
 void Island::applyGlass()
 {
-    const bool dark = ui::Theme::current().darkMode;
-    // The OSD's popup glass, tinted by the activity's accent when it has one.
-    render::GlassParams glass = dark ? popupGlass(0.10, 0.10, 0.11, 0.75)
-                                     : popupGlass(0.90, 0.90, 0.92, 0.72);
-    if (m_current.accent) {
-        const uint32_t rgb = *m_current.accent;
-        glass.tintRed = double((rgb >> 16) & 0xFF) / 255.0;
-        glass.tintGreen = double((rgb >> 8) & 0xFF) / 255.0;
-        glass.tintBlue = double(rgb & 0xFF) / 255.0;
-        glass.tintAlpha = 0.35;
-    }
+    // The Dynamic Island look: a dark, near-opaque pill in both light and dark
+    // themes, as Apple's island is a black cutout with light content. The
+    // activity's accent carries through its icon, so the glass stays dark.
+    render::GlassParams glass = popupGlass(0.07, 0.07, 0.08, 0.90);
     m_window->setBackgroundBlur(
             base::Rect(0, 0, int(std::lround(m_geometry.width)), int(std::lround(m_geometry.height))),
             int(std::lround(m_geometry.radius)),
@@ -338,6 +379,18 @@ void Island::actionTaken(const std::string &id)
     if (id == "close") {
         hideActivity(m_current.id);
         return;
+    }
+    // The media controls drive the session's media service; its `changed`
+    // comes back through onServicesChanged and refreshes the pill.
+    if (m_services && m_current.id == "media") {
+        if (id == "media-previous")
+            m_services->mediaPrevious();
+        else if (id == "media-play")
+            m_services->mediaPlay();
+        else if (id == "media-pause")
+            m_services->mediaPause();
+        else if (id == "media-next")
+            m_services->mediaNext();
     }
     if (m_service)
         m_service->emitSignal("ActionTaken", m_current.id, id);

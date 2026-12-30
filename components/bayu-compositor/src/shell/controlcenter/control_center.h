@@ -45,6 +45,9 @@ public:
     static std::unique_ptr<ControlCenter> create(Shell *shell, StatusBar &statusBar,
                                                  NotificationSettings *notifications);
 
+    // The session's services, which the island mirrors as activities.
+    ControlCenterServices *services() const { return m_services.get(); }
+
     // --- StatusBarPanels ---
     bool hasPanel(Panel panel) const override;
     void openPanel(Panel panel, ShellWindow *bar, const base::Rect &anchor) override;

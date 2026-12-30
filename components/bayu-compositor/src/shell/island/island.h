@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/signal.h"
+#include "shell/controlcenter/control_center_services.h"
 #include "shell/island/island_activity.h"
 #include "shell/island/island_style.h"
 #include "shell/shell.h"
@@ -27,6 +28,7 @@ namespace bayu::shell {
 
 class IslandView;
 class ShellWindow;
+class ControlCenterServices;
 
 // The Dynamic Island: the pill and the card at the top centre of the
 // screen, showing one activity at a time. It serves org.bayu.Island at
@@ -51,6 +53,12 @@ public:
     void setRecording(bool recording);
     void setAgentControl(bool active);
 
+    // The session's services (media, privacy, battery, connectivity), which
+    // the island mirrors as activities. Set once after the control centre is
+    // built; the island follows their `changed` signal and keeps its activities
+    // in step with what the services report now.
+    void setServices(ControlCenterServices *services);
+
     // The activity API, also served on org.bayu.Island. An activity with
     // the current one's id updates it in place; a lower-priority one while
     // a higher one owns the island waits in the queue.
@@ -72,6 +80,8 @@ private:
     void place();
     void applyGlass();
     void actionTaken(const std::string &id);
+    // Regenerates the mirrored activities from the services' current state.
+    void onServicesChanged();
     void emitPropertiesChanged();
     // Springs the island's presence (the view's opacity and scale) from
     // `from` to `to`; an exit hides the window when it rests at 0.
@@ -98,6 +108,12 @@ private:
     double m_presenceTo = 1;
     std::unique_ptr<base::dbus::Object> m_service;
     std::vector<base::Subscription> m_subscriptions;
+    // The session's services the island mirrors, and the subscription to
+    // their `changed`.
+    ControlCenterServices *m_services = nullptr;
+    base::Subscription m_servicesSub;
+    // The last media state mirrored, so an unchanged one is not rebuilt.
+    MediaState m_lastMedia;
 };
 
 } // namespace bayu::shell

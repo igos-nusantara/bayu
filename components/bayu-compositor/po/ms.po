@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 07:05+0700\n"
+"POT-Creation-Date: 2026-12-30 08:18+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -337,6 +337,27 @@ msgstr "Kawalan ejen"
 #: src/shell/island/island.cpp
 msgid "Computer control is running"
 msgstr "Kawalan komputer sedang berjalan"
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Now playing"
+msgstr "Tidak Dimainkan"
+
+#: src/shell/island/island.cpp
+msgid "Previous"
+msgstr "Sebelumnya"
+
+#: src/shell/island/island.cpp
+msgid "Pause"
+msgstr "Jeda"
+
+#: src/shell/island/island.cpp
+msgid "Play"
+msgstr "Main"
+
+#: src/shell/island/island.cpp
+msgid "Next"
+msgstr "Seterusnya"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"

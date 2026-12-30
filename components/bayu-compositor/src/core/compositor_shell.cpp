@@ -730,6 +730,9 @@ void CompositorShell::initShell()
             [island, screenshot] { island->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
             shell::ControlCenter::create(m_shell.get(), bar->statusBar(), &notifications->notifications().settings()));
+    // The island mirrors the session's media (Now Playing), privacy and power
+    // as activities, following the services' `changed`.
+    island->setServices(controlCenter->services());
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(

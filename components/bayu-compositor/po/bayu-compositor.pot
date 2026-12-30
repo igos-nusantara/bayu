@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 07:05+0700\n"
+"POT-Creation-Date: 2026-12-30 08:18+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -338,6 +338,26 @@ msgstr ""
 
 #: src/shell/island/island.cpp
 msgid "Computer control is running"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Now playing"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Previous"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Pause"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Play"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Next"
 msgstr ""
 
 #: src/shell/launcher/launcher_search_field.cpp
