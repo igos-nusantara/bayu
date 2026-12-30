@@ -1713,11 +1713,10 @@ void IslandView::paint(ui::Painter &painter)
                            && m_expansion != IslandExpansion::Compact;
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
-    // A soft downward drop shadow seats the card on the desktop before the
-    // glass tint lands on it — kept light and wide-blurred so it reads as a
-    // gentle depth cue rather than a hard band behind the docked shape.
-    painter.drawShadow(ui::RectF{bounds.x, bounds.y, bounds.width, bounds.height}, 24, 26,
-                       ui::Color::rgb(0x000000u).withAlpha(0.20), ui::PointF{0, 5});
+    // No drop shadow: the docked card is flush with the top panel, and a
+    // rounded-rect shadow bloomed outside the top corners and below the
+    // silhouette as a muddy halo. The translucent glass tint, backdrop blur
+    // and luminous border define the card on their own.
     painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.88));
 
     // The luminous border: a thin 1 px ring (the outer and inner outlines,
