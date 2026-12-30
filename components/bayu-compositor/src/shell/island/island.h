@@ -30,6 +30,16 @@ class IslandView;
 class ShellWindow;
 class ControlCenterServices;
 
+// The island's state in the activity state machine. Every transition between
+// them is driven by island_spring.h and stays interruptible mid-flight.
+enum class IslandState {
+    Hidden,         // no activity, or gliding out
+    Compact,        // one activity, at rest (the pill)
+    Split,          // two concurrent activities: primary pill + secondary bubble
+    TransientAlert, // a brief event, auto-expanding then collapsing after a timeout
+    Expanded,       // the rich interactive card
+};
+
 // The Dynamic Island: the pill and the card at the top centre of the
 // screen, showing one activity at a time. It serves org.bayu.Island at
 // /Island — Show, Update and Hide take an activity map, Active and
@@ -71,6 +81,9 @@ public:
     bool expanded() const { return m_expanded; }
     void setExpanded(bool expanded);
 
+    // The island's current state in the activity state machine.
+    IslandState state() const;
+
     ShellWindow *window() const { return m_window.get(); }
     IslandView *view() const { return m_view; }
 
@@ -99,6 +112,9 @@ private:
     // Waiting activities, the highest priority first.
     std::deque<IslandActivity> m_queue;
     bool m_expanded = false;
+    // Split mode (two concurrent activities) and a transient alert showing.
+    bool m_splitActive = false;
+    bool m_transient = false;
     // The geometry drawn now, as the view reports it.
     IslandGeometry m_geometry;
     base::Timer m_collapseTimer;

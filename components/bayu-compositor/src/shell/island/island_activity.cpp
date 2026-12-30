@@ -33,6 +33,8 @@ bool IslandActivity::fromVariantMap(const dbus::VariantMap &map, IslandActivity 
 
     if (const dbus::Variant *kind = find(map, "kind"))
         out.kind = kindFromString(kind->value<std::string>());
+    if (const dbus::Variant *category = find(map, "category"))
+        out.category = categoryFromString(category->value<std::string>());
     if (const dbus::Variant *icon = find(map, "icon"))
         out.icon = icon->value<std::string>();
     if (const dbus::Variant *artUrl = find(map, "artUrl"))
@@ -71,6 +73,7 @@ dbus::VariantMap IslandActivity::toVariantMap() const
     dbus::VariantMap map;
     map["id"] = dbus::Variant(id);
     map["kind"] = dbus::Variant(kind == Kind::Progress ? "progress" : kind == Kind::Toggle ? "toggle" : "status");
+    map["category"] = dbus::Variant(categoryToString(category));
     map["icon"] = dbus::Variant(icon);
     map["artUrl"] = dbus::Variant(artUrl);
     map["title"] = dbus::Variant(title);
@@ -100,6 +103,41 @@ IslandActivity::Kind IslandActivity::kindFromString(const std::string &kind)
     if (kind == "toggle")
         return Kind::Toggle;
     return Kind::Status;
+}
+
+IslandActivity::Category IslandActivity::categoryFromString(const std::string &category)
+{
+    // Kebab-case and camelCase both read, as the D-Bus payloads vary.
+    if (category == "critical-alert" || category == "criticalAlert")
+        return Category::CriticalAlert;
+    if (category == "transient-hud" || category == "transientHud")
+        return Category::TransientHUD;
+    if (category == "active-call-recording" || category == "activeCallRecording")
+        return Category::ActiveCallRecording;
+    if (category == "live-progress" || category == "liveProgress")
+        return Category::LiveProgress;
+    if (category == "media")
+        return Category::Media;
+    return Category::Idle;
+}
+
+const char *IslandActivity::categoryToString(IslandActivity::Category category)
+{
+    switch (category) {
+    case Category::CriticalAlert:
+        return "critical-alert";
+    case Category::TransientHUD:
+        return "transient-hud";
+    case Category::ActiveCallRecording:
+        return "active-call-recording";
+    case Category::LiveProgress:
+        return "live-progress";
+    case Category::Media:
+        return "media";
+    case Category::Idle:
+        break;
+    }
+    return "idle";
 }
 
 std::optional<uint32_t> IslandActivity::parseAccent(const std::string &accent)

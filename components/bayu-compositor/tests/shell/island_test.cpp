@@ -178,6 +178,50 @@ TEST(IslandActivityTest, roundTripsThroughTheMap)
     EXPECT_EQ(parsed.actions[0].id, "open");
 }
 
+TEST(IslandActivityTest, parsesCategory)
+{
+    dbus::VariantMap map;
+    map["id"] = dbus::Variant(std::string("x"));
+    map["category"] = dbus::Variant(std::string("critical-alert"));
+    IslandActivity activity;
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_EQ(activity.category, IslandActivity::Category::CriticalAlert);
+
+    // camelCase also reads.
+    map["category"] = dbus::Variant(std::string("transientHud"));
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_EQ(activity.category, IslandActivity::Category::TransientHUD);
+
+    // An unknown category falls back to Idle.
+    map["category"] = dbus::Variant(std::string("nonsense"));
+    ASSERT_TRUE(IslandActivity::fromVariantMap(map, activity));
+    EXPECT_EQ(activity.category, IslandActivity::Category::Idle);
+}
+
+TEST(IslandActivityTest, roundTripsTheCategory)
+{
+    for (IslandActivity::Category category :
+         {IslandActivity::Category::CriticalAlert, IslandActivity::Category::TransientHUD,
+          IslandActivity::Category::ActiveCallRecording, IslandActivity::Category::LiveProgress,
+          IslandActivity::Category::Media, IslandActivity::Category::Idle}) {
+        IslandActivity activity;
+        activity.id = "x";
+        activity.category = category;
+        const dbus::VariantMap map = activity.toVariantMap();
+        IslandActivity parsed;
+        ASSERT_TRUE(IslandActivity::fromVariantMap(map, parsed));
+        EXPECT_EQ(parsed.category, category);
+    }
+}
+
+TEST(IslandActivityTest, wantsFrameCallbackDefaultsOff)
+{
+    IslandActivity activity;
+    EXPECT_FALSE(activity.wants_frame_callback());
+    activity.wantsFrames = true;
+    EXPECT_TRUE(activity.wants_frame_callback());
+}
+
 // --- island_style ---
 
 TEST(IslandStyleTest, expandedHeightGrowsWithContent)

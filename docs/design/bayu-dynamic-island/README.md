@@ -41,6 +41,106 @@ expanded:   ┌─────────────────────�
 - No always-on ambient display; the island is hidden when idle.
 - No custom theming beyond an accent colour and a density.
 
+## v2 redesign: a universal activity hub
+
+v1 showed one activity. v2 turns the island into a **universal, extensible
+system hub**: any Bayu service or app presents live state through one shared
+architecture, visual language and spring engine. Everything stays pure C++20
+on the existing Skia / EGL + GLESv2 stack — no external UI or animation
+libraries; `island_spring.h` is the only motion engine.
+
+### Activity architecture
+
+Every activity is an `IslandActivity` carrying:
+
+- `id` — the provider's own string; the same id updates in place.
+- `category` — a semantic tier (below); `priority` orders within and across.
+- `wants_frame_callback()` — true while the activity needs continuous frames
+  (a visualizer, an animated equalizer, a live countdown). The island ticks
+  the compositor's frame callbacks **only** when an active activity wants
+  them, so an idle or static island costs nothing.
+
+**Categories**, highest first (the priority tiers):
+
+| Category | For | Example |
+|---|---|---|
+| `CriticalAlert` | things that must not be missed | low battery, privacy alert |
+| `TransientHUD` | brief feedback that auto-collapses | volume change, Wi-Fi connected |
+| `ActiveCallRecording` | ongoing call / recording | screen recording, agent control |
+| `LiveProgress` | progress that completes | download, PackageKit update |
+| `Media` | Now Playing | MPRIS music |
+| `Idle` | nothing | — |
+
+Each activity supplies a **compact view** (leading + trailing slots flanking
+the notch) and an **expanded view** (a rich interactive card). When two
+activities run at once the island can enter **Split mode**: a primary pill
+plus a secondary circular bubble.
+
+### State machine
+
+| State | Shown when | Shape |
+|---|---|---|
+| Hidden / Idle | no activity | nothing (or a minimal anchor) |
+| Compact | one activity, at rest | pill, ~180–260 × 36 |
+| Split | two concurrent activities | primary pill + secondary bubble |
+| Transient alert | a brief event fires | auto-expanding toast, collapses after a timeout |
+| Expanded | hover / click / trigger | rich card, ~420–720 × 120–180, sized by the activity |
+
+Every transition between states is driven by `island_spring.h` and stays
+**interruptible mid-flight** — a new target re-anchors the spring, it never
+snaps.
+
+### Shared visual language (Skia glassmorphism)
+
+One cohesive shell for all activities:
+
+- **Morphing notch geometry**: a single continuous `SkPath` anchored at the
+  top centre with a concave inverted-U cutout around the notch, smooth cubic
+  bézier fillets (`cubicTo`). Outer corner radius 18–28 px; width, height and
+  radius interpolate through the spring on every state and activity change.
+- **Dark glassmorphism**: clip to the container path, backdrop blur
+  (`SkImageFilters::Blur`, σ 18–24) where the render pass supports it, then a
+  deep translucent dark tint (`SkColorSetARGB(200, 14, 16, 26)`).
+- **Luminous border**: a 1.0–1.5 px stroke along the container path with a
+  linear gradient — cyan `#5CE1E6` → violet `#9B6BFF` → magenta `#E066FF` at
+  ~40 % alpha. Activities tint the accent subtly (emerald for charging,
+  amber/red for low battery or privacy).
+- **Elevation shadow**: a soft outer drop shadow (`SkImageFilters::DropShadowOnly`,
+  dy 14, σ 22, `rgba(0,0,0,0.55)`).
+- **Typography**: a clean hierarchy — a tracked uppercase 10 px eyebrow, a
+  bold 15–16 px title, a muted 13 px subtitle, and HarfBuzz `tnum` tabular
+  numerals for every timer, percentage and metric.
+
+### Built-in system activities
+
+| Activity | Source | Compact | Expanded / alert |
+|---|---|---|---|
+| Media (reference rich) | MPRIS | mini album art + 4-bar equalizer | 3-column card: art + `NOW PLAYING` eyebrow + title + artist + gradient scrubber (elapsed / −remaining, interactive seek) · multi-layer sine-wave visualizer · previous / glowing gradient-ring play-pause / next + micro-actions |
+| Volume HUD | PipeWire | — | transient spring volume bar, gradient fill, mute icon, sink switcher |
+| Battery | UPower | — | transient: charging pulse (emerald), % + time-to-full/empty; low-battery amber/red |
+| Connectivity | NetworkManager / BlueZ | transient / compact | Wi-Fi / Bluetooth connected (device icon + battery %) |
+| Background progress | PackageKit | circular progress ring | linear bar + status label |
+| Live activities & privacy | `org.bayu.Island` | — | notifications / quick alerts (icon, title, body, actions), timers / stopwatch (live tabular countdown), privacy indicators (camera / mic / screen-share dot + quick-stop) |
+
+### Interaction
+
+- Hover or click to expand; `Escape` or a click outside collapses.
+- The scroll wheel over the island cycles between stacked active activities
+  (or adjusts volume while the Audio HUD is focused).
+- All transitions are spring-driven and interruptible.
+- The Wayland input region (`wl_region`) is recomputed to the animated
+  bounding box, so clicks outside the island pass through cleanly.
+
+### Testing
+
+- Activity manager: priority arbitration, stacking, timeout expiry.
+- `SkPath` notch geometry bounds across Compact, Split and Expanded.
+- `island_spring.h`: convergence and mid-flight target interruption.
+- D-Bus payload parsing: MPRIS time, UPower %, PackageKit progress, generic
+  `org.bayu.Island` activity.
+- Runtime: zero unnecessary redraws when idle or paused; seamless
+  glassmorphism and a continuous notch border on GLESv2, no clipping artifacts.
+
 ## Behaviour
 
 ### States

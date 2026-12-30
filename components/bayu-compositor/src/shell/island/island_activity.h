@@ -27,6 +27,17 @@ struct IslandActivity
         Toggle,
     };
 
+    // The semantic tier of an activity, highest first. `priority` orders
+    // within and across categories; the category names the kind of thing.
+    enum class Category {
+        CriticalAlert,       // must not be missed: low battery, privacy
+        TransientHUD,        // brief feedback that auto-collapses
+        ActiveCallRecording, // ongoing call / recording
+        LiveProgress,        // progress that completes
+        Media,               // Now Playing
+        Idle,                // nothing
+    };
+
     struct Action
     {
         std::string label;
@@ -37,6 +48,12 @@ struct IslandActivity
     // The exporter's own string; an update with the same id replaces.
     std::string id;
     Kind kind = Kind::Status;
+    // The semantic tier (see Category); Idle for an unset activity.
+    Category category = Category::Idle;
+    // True while the activity needs continuous frames (an animated visualizer,
+    // equalizer or live countdown), so the island keeps ticking the
+    // compositor's frame callbacks. False lets an idle island cost nothing.
+    bool wantsFrames = false;
     // A standard icon name, empty for none.
     std::string icon;
     // Cover art for a media activity (album art), a file path or URL; empty
@@ -66,8 +83,16 @@ struct IslandActivity
     // The map back out, for the Active property.
     base::dbus::VariantMap toVariantMap() const;
 
+    // Whether the activity needs continuous frames (an animated visualizer,
+    // equalizer or live countdown). The island schedules 60fps+ redraws only
+    // while an active activity wants them; otherwise it ticks only while the
+    // morph spring moves.
+    bool wants_frame_callback() const { return wantsFrames; }
+
     // Pure helpers, unit-tested without a bus.
     static Kind kindFromString(const std::string &kind);
+    static Category categoryFromString(const std::string &category);
+    static const char *categoryToString(Category category);
     static std::optional<uint32_t> parseAccent(const std::string &accent);
     static double clampPercent(double percent);
 };

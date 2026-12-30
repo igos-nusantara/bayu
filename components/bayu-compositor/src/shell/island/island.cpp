@@ -207,6 +207,7 @@ void Island::onServicesChanged()
     IslandActivity activity;
     activity.id = "media";
     activity.kind = IslandActivity::Kind::Status;
+    activity.category = IslandActivity::Category::Media;
     activity.title = media.title.empty() ? std::string(tr("Now playing")) : media.title;
     activity.subtitle = media.artist.empty() ? media.identity : media.artist;
     // The cover art, shown as a rounded square in the card; the view resolves
@@ -345,6 +346,19 @@ void Island::setExpanded(bool expanded)
     else
         m_collapseTimer.stop();
     emitPropertiesChanged();
+}
+
+IslandState Island::state() const
+{
+    // Split mode and transient alerts are wired in later increments; until
+    // then the island is Hidden, Compact or Expanded.
+    if (!m_window->isShown() || m_current.id.empty())
+        return IslandState::Hidden;
+    if (m_transient)
+        return IslandState::TransientAlert;
+    if (m_splitActive)
+        return IslandState::Split;
+    return m_expanded ? IslandState::Expanded : IslandState::Compact;
 }
 
 void Island::place()
