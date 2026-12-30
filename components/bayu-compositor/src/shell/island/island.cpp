@@ -379,16 +379,21 @@ IslandState Island::state() const
 
 void Island::place()
 {
-    // Multi-output: the island lives on the primary output, as the main
-    // display carries the session's overlays. output({}) is the primary one.
+    // The island docks into the top-centre of the primary output's top panel:
+    // collapsed it sits flush inside the panel, expanded it springs down out
+    // of the panel's bottom edge. The panel's exclusive zone is untouched, so
+    // maximised windows below never resize or shift. output({}) is primary.
     const Shell::Output *output = m_shell->output({});
     if (!output)
         return;
-    const base::Rect area = m_shell->workArea(*output);
+    const base::Rect screen = output->bounds;
     const int width = int(std::lround(m_geometry.width));
     const int height = int(std::lround(m_geometry.height));
-    m_window->setGeometry(base::Rect(int(std::lround(area.x() + (area.width() - width) / 2.0)),
-                                     area.y() + int(IslandMetrics::kTopMargin),
+    // Centred horizontally; vertically, centred in the panel while it fits
+    // inside it, flush with the screen's top once it protrudes below.
+    const double top = screen.y() + std::max(0.0, (IslandMetrics::kDockPanelHeight - height) / 2.0);
+    m_window->setGeometry(base::Rect(int(std::lround(screen.x() + (screen.width() - width) / 2.0)),
+                                     int(std::lround(top)),
                                      width,
                                      height));
 }

@@ -21,26 +21,41 @@ namespace bayu::shell {
 // of each state, and the ink over a fill. The rules mirror the tray
 // summary card's (the compact width, the auto-contrast ink).
 
-// The island's metrics, in logical pixels. The collapsed pill is fully
-// round at its own height; the expanded card matches the tray summary
-// card's widths.
+// The island's metrics, in logical pixels. The island docks into the top
+// panel: collapsed it sits flush inside the panel as a fully round pill,
+// expanded it springs down out of the panel's bottom edge as a wide, short
+// card. The rules mirror the tray summary card's (the auto-contrast ink).
 struct IslandMetrics
 {
-    static constexpr double kCollapsedHeight = 36;
-    // The expanded card's corner radius, in the 18–28 px notch band.
-    static constexpr double kExpandedRadius = 22;
-    static constexpr double kComfortableWidth = 360;
+    // The top panel's height. The island docks into it: the collapsed pill
+    // lives entirely inside it, the expanded card protrudes below it.
+    static constexpr double kDockPanelHeight = 32;
+    // The collapsed pill sits flush inside the panel (<= panelHeight - 4),
+    // never protruding onto the windows below.
+    static constexpr double kCollapsedHeight = 26;
+    // The expanded media card: a wide, short, horizontal 3-column card.
+    static constexpr double kExpandedWidth = 640;
+    static constexpr double kExpandedHeight = 136;
+    // The expanded card's corners: soft shoulders where it meets the panel,
+    // large rounded bottoms. No notch — this is a desktop panel, not a notch.
+    static constexpr double kExpandedShoulderRadius = 14;
+    static constexpr double kExpandedBottomRadius = 24;
+    // The expanded card's content padding.
+    static constexpr double kContentPaddingH = 16;
+    static constexpr double kContentPaddingV = 14;
+    // The compact density narrows the expanded card.
     static constexpr double kCompactWidth = 300;
+    // The non-media row layout's padding and spacing.
     static constexpr double kPadding = 14;
     static constexpr double kCollapsedIconSize = 20;
-    // The expanded card's icon / album art is the hero of the card, so it is
-    // generous: a rounded square of cover art for media, a tinted circle otherwise.
-    static constexpr double kExpandedIconSize = 44;
+    // The expanded card's album art is the hero: a 48 px rounded square.
+    static constexpr double kExpandedIconSize = 48;
     static constexpr double kActionHeight = 26;
-    // The media card's controls are round buttons: the play/pause one is the
-    // glowing 44 px centre, the skips flank it. The actions row reserves it.
+    // The media card's controls: the play/pause button, the skips flank it.
     static constexpr double kMediaActionHeight = 44;
-    static constexpr double kProgressHeight = 6;
+    static constexpr double kMediaActionSmall = 36;
+    // The scrubber track is a thin 4 px gradient bar.
+    static constexpr double kProgressHeight = 4;
     static constexpr double kRowSpacing = 10;
     // The gap below the status bar, as the OSD's kTopMargin.
     static constexpr double kTopMargin = 6;
@@ -57,25 +72,27 @@ struct IslandGeometry
     double radius = 0;
 };
 
-// The expanded card's height by the activity: the title row, plus the
-// subtitle, the progress track and the actions row when the activity has
-// them. Pure, so a test can check it without a view.
+// The expanded card's height by the activity. The media card is the fixed
+// 136 px 3-column layout; the others stack the title row plus the subtitle,
+// the progress track and the actions row when the activity has them. Pure,
+// so a test can check it without a view.
 inline double islandExpandedHeight(const IslandActivity &activity)
 {
+    if (activity.category == IslandActivity::Category::Media)
+        return IslandMetrics::kExpandedHeight;
     double height = 2 * IslandMetrics::kPadding + IslandMetrics::kExpandedIconSize;
     if (!activity.subtitle.empty())
         height += IslandMetrics::kRowSpacing + 16;
     if (activity.kind == IslandActivity::Kind::Progress)
         height += IslandMetrics::kRowSpacing + 16;
     if (!activity.actions.empty())
-        height += IslandMetrics::kRowSpacing
-                  + (activity.category == IslandActivity::Category::Media ? IslandMetrics::kMediaActionHeight
-                                                                          : IslandMetrics::kActionHeight);
+        height += IslandMetrics::kRowSpacing + IslandMetrics::kActionHeight;
     return height;
 }
 
-// The scrubber's timestamps: "m:ss", or "h:mm:ss" over an hour, from seconds.
-// Pure, so a test can check it without a view.
+// The scrubber's timestamps: "mm:ss" (zero-padded for tabular numerals), or
+// "h:mm:ss" over an hour, from seconds. Pure, so a test can check it without
+// a view.
 inline std::string islandFormatTime(double seconds)
 {
     const int64_t total = int64_t(std::llround(std::max(seconds, 0.0)));
@@ -87,61 +104,69 @@ inline std::string islandFormatTime(double seconds)
         std::snprintf(buffer, sizeof buffer, "%lld:%02lld:%02lld", static_cast<long long>(hours),
                       static_cast<long long>(minutes), static_cast<long long>(secs));
     else
-        std::snprintf(buffer, sizeof buffer, "%lld:%02lld", static_cast<long long>(minutes),
+        std::snprintf(buffer, sizeof buffer, "%02lld:%02lld", static_cast<long long>(minutes),
                       static_cast<long long>(secs));
     return buffer;
 }
 
-// The geometry of one state: the pill when collapsed (its own height,
-// fully round, a width the title measures into), the card when expanded.
+// The geometry of one state: the pill when collapsed (flush inside the top
+// panel, its own height, fully round, a width the title measures into), the
+// card when expanded (docked out of the panel's bottom edge). Pure.
 inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool expanded, double titleWidth)
 {
     const double width = expanded
-                ? (activity.compact ? IslandMetrics::kCompactWidth : IslandMetrics::kComfortableWidth)
+                ? (activity.compact ? IslandMetrics::kCompactWidth : IslandMetrics::kExpandedWidth)
                 : std::clamp(titleWidth + 2 * IslandMetrics::kPadding + IslandMetrics::kCollapsedIconSize + 8,
                              IslandMetrics::kMinCollapsedWidth, IslandMetrics::kMaxCollapsedWidth);
     const double height = expanded ? islandExpandedHeight(activity) : IslandMetrics::kCollapsedHeight;
-    const double radius = expanded ? IslandMetrics::kExpandedRadius : height / 2;
+    // The morph's single radius is the card's bottom radius; the shoulders are
+    // fixed in buildDockedIslandPath. Collapsed, the pill is fully round.
+    const double radius = expanded ? IslandMetrics::kExpandedBottomRadius : height / 2;
     return IslandGeometry{width, height, radius};
 }
 
-// The island's container outline: a rounded rect whose top edge carries a
-// smooth concave inverted-U cutout — the notch — at its centre, built from
-// cubic bezier fillets. Pure geometry, so a test can check its bounds without
-// a scene. `radius` rounds the four corners; the cutout dips into the shape.
-inline ui::Path islandNotchPath(double width, double height, double radius)
+// The island's docked container outline. Collapsed (height within the top
+// panel) it is a fully round pill sitting flush inside the panel. Expanded it
+// springs down out of the panel's bottom edge: a flat top flush at y = 0, soft
+// concave shoulder fillets (shoulderRadius) where the sides meet the panel,
+// and large rounded bottom corners (bottomRadius) — no notch, a clean desktop
+// silhouette. Pure geometry, so a test can check its bounds without a scene.
+inline ui::Path buildDockedIslandPath(double width, double height, double panelHeight, double bottomRadius,
+                                      double shoulderRadius)
 {
     // The cubic approximation of a quarter circle (kappa).
     constexpr double k = 0.5523;
-    const double r = std::min(radius, std::min(width, height) / 2.0);
-    const double cx = width / 2.0;
-    // The notch: its half-width and how deep it dips, bounded by the shape.
-    const double notchHalf = std::clamp(width * 0.17, 36.0, 96.0);
-    const double notchDepth = std::min(height * 0.32, r * 0.9);
+
+    // Flush pill: the island sits entirely inside the top panel.
+    if (height <= panelHeight + 0.5) {
+        const double r = std::min(height / 2.0, width / 2.0);
+        ui::Path path;
+        path.addRoundedRect(ui::RectF{0, 0, width, height}, r, r);
+        return path;
+    }
+
+    // Docked expansion: flat top at y = 0, shoulder fillets, rounded bottom.
+    const double shoulder = std::min(shoulderRadius, std::min(width, height) / 2.0);
+    const double bottom = std::min(bottomRadius, std::min(width, height) / 2.0);
 
     ui::Path path;
-    path.moveTo(r, 0);
-    // Top edge to the notch's left shoulder.
-    path.lineTo(cx - notchHalf, 0);
-    // The concave cutout: dip down and back up through smooth cubic fillets.
-    path.cubicTo(cx - notchHalf * 0.45, 0, cx - notchHalf * 0.45, notchDepth, cx, notchDepth);
-    path.cubicTo(cx + notchHalf * 0.45, notchDepth, cx + notchHalf * 0.45, 0, cx + notchHalf, 0);
-    // Top edge to the top-right corner.
-    path.lineTo(width - r, 0);
-    // Top-right corner.
-    path.cubicTo(width - r + r * k, 0, width, r - r * k, width, r);
-    // Right edge.
-    path.lineTo(width, height - r);
+    // Top edge, flat and flush at y = 0, from the top-left shoulder.
+    path.moveTo(shoulder, 0);
+    path.lineTo(width - shoulder, 0);
+    // Top-right shoulder: the flat top curves into the right edge.
+    path.cubicTo(width - shoulder + shoulder * k, 0, width, shoulder - shoulder * k, width, shoulder);
+    // Right edge, straight down to the bottom-right corner.
+    path.lineTo(width, height - bottom);
     // Bottom-right corner.
-    path.cubicTo(width, height - r + r * k, width - r + r * k, height, width - r, height);
+    path.cubicTo(width, height - bottom + bottom * k, width - bottom + bottom * k, height, width - bottom, height);
     // Bottom edge.
-    path.lineTo(r, height);
+    path.lineTo(bottom, height);
     // Bottom-left corner.
-    path.cubicTo(r - r * k, height, 0, height - r + r * k, 0, height - r);
-    // Left edge.
-    path.lineTo(0, r);
-    // Top-left corner.
-    path.cubicTo(0, r - r * k, r - r * k, 0, r, 0);
+    path.cubicTo(bottom - bottom * k, height, 0, height - bottom + bottom * k, 0, height - bottom);
+    // Left edge, straight up to the top-left shoulder.
+    path.lineTo(0, shoulder);
+    // Top-left shoulder.
+    path.cubicTo(0, shoulder - shoulder * k, shoulder - shoulder * k, 0, shoulder, 0);
     path.close();
     return path;
 }

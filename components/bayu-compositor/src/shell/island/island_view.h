@@ -67,6 +67,10 @@ public:
     // A round icon button (the media controls): a circle of `diameter` with
     // the glyph centred and a luminous ring, instead of the label-sized pill.
     void setCircular(bool circular, double diameter = 36);
+    // The primary control (play/pause): a dark glass disc with a luminous
+    // gradient ring. The secondary controls (skip) are transparent with a
+    // subtle hover disc. Defaults to false.
+    void setPrimary(bool primary);
     // An SVG icon file drawn in place of the label. The media controls use the
     // shell's symbolic icons rather than font glyphs, whose coverage varies by
     // font (the play/pause/skip glyphs are missing from many).
@@ -89,6 +93,7 @@ private:
     uint32_t m_fill = 0x1A1A1A;
     bool m_circular = false;
     double m_diameter = 36;
+    bool m_primary = false;
     std::string m_iconFile;
     bool m_pressed = false;
 };
@@ -191,6 +196,8 @@ private:
     ui::Label *m_title = nullptr;
     ui::Label *m_subtitle = nullptr;
     ui::Label *m_progress = nullptr;
+    // The scrubber's remaining-time timestamp, right of the elapsed one.
+    ui::Label *m_progressRemaining = nullptr;
     IslandActionView *m_close = nullptr;
     std::vector<IslandActionView *> m_actions;
     // Measurements cached in rebuildContent, so layout() during a morph
@@ -201,6 +208,9 @@ private:
     std::vector<double> m_actionHeights;
     ui::RectF m_iconRect;
     ui::RectF m_progressRect;
+    // The media visualizer's clip zone (column 2), so the waves never bleed
+    // into the text or the controls.
+    ui::RectF m_visualizerRect;
     // The media visualizer: its animation phase and the pulse that advances
     // it while the activity wants continuous frames.
     double m_visualizerPhase = 0;

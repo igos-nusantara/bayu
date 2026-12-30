@@ -103,6 +103,8 @@ void IslandMorph::tick(uint64_t frameTimeNs)
 
 IslandActionView::IslandActionView(std::string label)
 {
+    // The skip controls show a subtle disc on hover, so track the pointer.
+    setTracksHover(true);
     m_label = addChild<ui::Label>();
     m_label->setText(std::move(label));
     m_label->setFontSize(12);
@@ -135,6 +137,12 @@ void IslandActionView::setCircular(bool circular, double diameter)
     requestPaint();
 }
 
+void IslandActionView::setPrimary(bool primary)
+{
+    m_primary = primary;
+    requestPaint();
+}
+
 void IslandActionView::setIconFile(std::string file)
 {
     m_iconFile = std::move(file);
@@ -159,24 +167,33 @@ void IslandActionView::layout()
 void IslandActionView::paint(ui::Painter &painter)
 {
     const ui::RectF rect = localRect();
-    const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
     if (!m_circular) {
+        // The label-sized pill: a solid fill, the label's ink over it by the
+        // island's contrast rule.
+        const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
         painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular}, fill);
-    } else {
-        // The round media control: a soft glow under it, the circle, and a
-        // luminous gradient ring like the shell's border — the play button's
-        // halo is what makes it the card's centre.
-        painter.drawShadow(rect, rect.width / 2, 6, ui::Color::rgb(0x9B6BFFu).withAlpha(0.30));
-        painter.fillEllipse(rect, fill);
-        constexpr double kRingWidth = 1.6;
+        if (!m_iconFile.empty()) {
+            const double side = std::min(rect.width, rect.height) * 0.56;
+            painter.drawSvg(m_iconFile,
+                            ui::RectF{rect.x + (rect.width - side) / 2.0,
+                                      rect.y + (rect.height - side) / 2.0,
+                                      side, side},
+                            ui::Color::rgb(islandContrastInk(m_fill)));
+        }
+        return;
+    }
+
+    // The round media control, dark glass.
+    if (m_primary) {
+        // Play/pause: a dark translucent disc with a 2 px luminous gradient
+        // ring (cyan -> violet -> magenta), the card's centrepiece.
+        painter.fillEllipse(rect, ui::Color::rgb(0x141826u).withAlpha(m_pressed ? 0.7 : 0.85));
+        constexpr double kRing = 2;
         ui::Path ring;
         ring.setFillRule(ui::Path::FillRule::EvenOdd);
         ring.addEllipse(rect);
         ui::Path inner;
-        inner.addEllipse(ui::RectF{rect.x + kRingWidth,
-                                   rect.y + kRingWidth,
-                                   rect.width - 2 * kRingWidth,
-                                   rect.height - 2 * kRingWidth});
+        inner.addEllipse(ui::RectF{rect.x + kRing, rect.y + kRing, rect.width - 2 * kRing, rect.height - 2 * kRing});
         ring.addPath(inner);
         ui::LinearGradient gradient;
         gradient.start = {rect.x, rect.y};
@@ -185,16 +202,19 @@ void IslandActionView::paint(ui::Painter &painter)
                           {0.5, ui::Color::rgb(0x9B6BFFu)},
                           {1.0, ui::Color::rgb(0xE066FFu)}};
         painter.fillPath(ring, gradient);
+    } else if (m_pressed || isHovered()) {
+        // Skip: transparent, with a subtle white disc on hover or press.
+        painter.fillEllipse(rect, ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.14 : 0.08));
     }
-    // The icon, when set, stands in for the label's glyph — drawn over the
-    // fill, at a little over half the button, so it sits clear of the ring.
+    // The icon, white over the dark glass, at half the button so it sits clear
+    // of the ring.
     if (!m_iconFile.empty()) {
-        const double side = std::min(rect.width, rect.height) * 0.56;
+        const double side = std::min(rect.width, rect.height) * 0.5;
         painter.drawSvg(m_iconFile,
                         ui::RectF{rect.x + (rect.width - side) / 2.0,
                                   rect.y + (rect.height - side) / 2.0,
                                   side, side},
-                        std::nullopt);
+                        ui::Color::rgb(0xFFFFFFu));
     }
 }
 
@@ -234,20 +254,25 @@ IslandView::IslandView()
     m_eyebrow->setFontSize(10);
     m_eyebrow->setWeight(600);
     m_eyebrow->setElide(ui::Label::Elide::Right);
-    m_eyebrow->setColor(ui::ColorRecipe(ui::Color::rgb(0x9A9A9Au)));
+    m_eyebrow->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
     m_title = addChild<ui::Label>();
     m_title->setFontSize(15);
     m_title->setWeight(700);
     m_title->setElide(ui::Label::Elide::Right);
     m_title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
     m_subtitle = addChild<ui::Label>();
-    m_subtitle->setFontSize(13);
+    m_subtitle->setFontSize(12);
     m_subtitle->setElide(ui::Label::Elide::Right);
-    m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(0xC9C9C9u)));
+    m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
     m_progress = addChild<ui::Label>();
-    m_progress->setFontSize(12);
+    m_progress->setFontSize(11);
     m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
     m_progress->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
+    // The scrubber's remaining-time timestamp, right of the elapsed one.
+    m_progressRemaining = addChild<ui::Label>();
+    m_progressRemaining->setFontSize(11);
+    m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Right);
+    m_progressRemaining->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
     m_close = addChild<IslandActionView>("×");
     m_close->onTaken = [this] {
         if (onActionTaken)
@@ -321,26 +346,29 @@ void IslandView::rebuildContent()
     m_eyebrow->setText(eyebrow);
     m_title->setText(m_activity.title);
     m_subtitle->setText(m_activity.subtitle);
-    if (m_activity.kind == IslandActivity::Kind::Progress) {
-        if (m_activity.category == IslandActivity::Category::Media && m_activity.length > 0) {
-            // The media scrubber's timestamps: elapsed / remaining.
-            char stamps[40];
-            std::snprintf(stamps, sizeof stamps, "%s / −%s",
-                          islandFormatTime(m_activity.position).c_str(),
-                          islandFormatTime(m_activity.length - m_activity.position).c_str());
-            m_progress->setText(stamps);
-        } else {
-            char percent[8];
-            std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
-            m_progress->setText(percent);
-        }
+    // The scrubber: the media card shows elapsed and remaining timestamps
+    // (tabular numerals); the other activities show a percent.
+    const bool mediaScrubber = m_activity.kind == IslandActivity::Kind::Progress &&
+                               m_activity.category == IslandActivity::Category::Media && m_activity.length > 0;
+    if (mediaScrubber) {
+        m_progress->setText(islandFormatTime(m_activity.position));
+        m_progress->setTextAlignment(ui::Label::TextAlignment::Left);
+        m_progressRemaining->setText("-" + islandFormatTime(m_activity.length - m_activity.position));
+        m_progressRemaining->setVisible(true);
+    } else if (m_activity.kind == IslandActivity::Kind::Progress) {
+        char percent[8];
+        std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
+        m_progress->setText(percent);
+        m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
+        m_progressRemaining->setVisible(false);
     } else {
         m_progress->setText({});
+        m_progressRemaining->setVisible(false);
     }
-    // The pills sit on the dark island, so they are light with dark ink by
-    // the island's contrast rule.
-    const uint32_t fill = 0xF2F2F2u;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media;
+    // The media controls are dark glass; the other activities' pills are
+    // light with dark ink by the island's contrast rule.
+    const uint32_t fill = mediaCard ? 0x141826u : 0xF2F2F2u;
     m_close->setFill(fill);
     m_actionWidths.clear();
     m_actionHeights.clear();
@@ -350,12 +378,16 @@ void IslandView::rebuildContent()
             m_actions[i]->setLabel(action.label);
             m_actions[i]->setFill(fill);
             if (mediaCard) {
-                // The media controls are round: the middle one (play/pause)
-                // is the glowing centre, the skips flank it, smaller.
+                // The media controls are round dark glass: the middle one
+                // (play/pause) is the primary with the luminous ring, the
+                // skips flank it, transparent.
                 const bool primary = m_activity.actions.size() == 3 && i == 1;
-                m_actions[i]->setCircular(true, primary ? IslandMetrics::kMediaActionHeight : 36);
+                m_actions[i]->setCircular(true, primary ? IslandMetrics::kMediaActionHeight
+                                                        : IslandMetrics::kMediaActionSmall);
+                m_actions[i]->setPrimary(primary);
             } else {
                 m_actions[i]->setCircular(false);
+                m_actions[i]->setPrimary(false);
             }
             // The shell's symbolic icons rather than font glyphs, whose
             // coverage varies by font (the play/pause/skip glyphs are missing
@@ -450,68 +482,118 @@ void IslandView::layout()
                                titleWidth,
                                titleHeight};
 
-    // The expanded arrangement: title row, subtitle, progress, actions. The
-    // subtitle and progress rows are reserved only when the activity has them,
-    // so the card is exactly as tall as its content (islandExpandedHeight).
     const bool hasSubtitle = !m_activity.subtitle.empty();
     const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
     const bool hasEyebrow = m_eyebrowSize.width > 0;
-    const double eIcon = IslandMetrics::kExpandedIconSize;
-    // The eyebrow stacks over the title to the right of the icon, so the row
-    // is as tall as that text stack (or the icon or close button, whichever
-    // is taller).
-    const double eyebrowHeight = hasEyebrow ? m_eyebrowSize.height : 0;
-    const double textStack = eyebrowHeight + (hasEyebrow ? 2 : 0) + titleHeight;
-    const double rowHeight = std::max({eIcon, textStack, kCloseSize});
-    double y = pad;
-    const ui::RectF eIconRect{pad, y + (rowHeight - eIcon) / 2.0, eIcon, eIcon};
-    const double textX = pad + eIcon + kIconGap;
-    const double textWidth = rect.width - 2 * pad - eIcon - kIconGap - kCloseSize - kTitleCloseGap;
-    const double stackTop = y + (rowHeight - textStack) / 2.0;
-    const ui::RectF eEyebrowRect{textX, stackTop, textWidth, eyebrowHeight};
-    const ui::RectF eTitleRect{textX, stackTop + eyebrowHeight + (hasEyebrow ? 2 : 0), textWidth, titleHeight};
-    const ui::RectF eCloseRect{rect.width - pad - kCloseSize,
-                                y + (rowHeight - kCloseSize) / 2.0,
-                                kCloseSize,
-                                kCloseSize};
-    y += rowHeight + IslandMetrics::kRowSpacing;
-
-    const ui::RectF eSubtitleRect{pad, y, rect.width - 2 * pad, kSubtitleHeight};
-    if (hasSubtitle)
-        y += kSubtitleHeight + IslandMetrics::kRowSpacing;
-
-    // The media scrubber's timestamps need a wider label than a percent.
-    const bool hasTimestamps = hasProgress && m_activity.category == IslandActivity::Category::Media &&
-                               m_activity.length > 0;
-    const double percentWidth = hasTimestamps ? 118 : kPercentWidth;
-    const double trackWidth = rect.width - 2 * pad - percentWidth - kActionGap;
-    const ui::RectF eProgressRect{pad,
-                                  y + (kSubtitleHeight - IslandMetrics::kProgressHeight) / 2.0,
-                                  trackWidth,
-                                  IslandMetrics::kProgressHeight};
-    const ui::RectF ePercentRect{rect.width - pad - percentWidth, y, percentWidth, kSubtitleHeight};
-    if (hasProgress)
-        y += kSubtitleHeight + IslandMetrics::kRowSpacing;
-
-    std::vector<ui::RectF> eActionRects;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media;
-    // The media controls sit centred as a group (skip, play, skip); the
-    // other activities' pills start at the padding, left-aligned.
-    double x = pad;
+
+    // The expanded arrangement's rectangles, computed per layout below and
+    // crossfaded in with the morph.
+    ui::RectF eIconRect, eTitleRect, eEyebrowRect, eSubtitleRect, eCloseRect, eProgressRect, eElapsedRect,
+        eRemainingRect, visualizerRect;
+    std::vector<ui::RectF> eActionRects;
+
     if (mediaCard) {
-        double total = 0;
+        // The 3-column card: track info & scrubber | visualizer | controls,
+        // inside the padded content area. Explicit, disjoint zones — nothing
+        // is drawn at a hardcoded offset that could overlap.
+        const double padH = IslandMetrics::kContentPaddingH;
+        const double padV = IslandMetrics::kContentPaddingV;
+        const double contentW = rect.width - 2 * padH;
+        const double contentH = rect.height - 2 * padV;
+        const double col1W = contentW * 0.42;
+        const double col2W = contentW * 0.28;
+        const double col3W = contentW - col1W - col2W;
+        const double col1X = padH;
+        const double col2X = padH + col1W;
+        const double col3X = padH + col1W + col2W;
+        const double topY = padV;
+
+        // Column 1, top row: the album art beside the eyebrow / title / artist
+        // stack, vertically centred together.
+        const double eIcon = IslandMetrics::kExpandedIconSize;
+        const double eyebrowH = hasEyebrow ? m_eyebrowSize.height : 0;
+        const double artistH = hasSubtitle ? kSubtitleHeight : 0;
+        const double textStack = eyebrowH + (hasEyebrow ? 2 : 0) + titleHeight + (hasSubtitle ? 4 : 0) + artistH;
+        const double topRowH = std::max(eIcon, textStack);
+        eIconRect = {col1X, topY + (topRowH - eIcon) / 2.0, eIcon, eIcon};
+        const double textX = col1X + eIcon + 12;
+        const double textW = col1W - eIcon - 12;
+        const double stackTop = topY + (topRowH - textStack) / 2.0;
+        double ty = stackTop;
+        eEyebrowRect = {textX, ty, textW, eyebrowH};
+        ty += eyebrowH + (hasEyebrow ? 2 : 0);
+        eTitleRect = {textX, ty, textW, titleHeight};
+        ty += titleHeight + (hasSubtitle ? 4 : 0);
+        eSubtitleRect = {textX, ty, textW, artistH};
+
+        // Column 1, bottom row: the gradient scrubber with its timestamps —
+        // elapsed left, remaining right.
+        const double trackY = topY + topRowH + 14;
+        eProgressRect = {col1X, trackY, col1W, IslandMetrics::kProgressHeight};
+        const double tsY = trackY + IslandMetrics::kProgressHeight + 4;
+        eElapsedRect = {col1X, tsY, col1W / 2.0, kSubtitleHeight};
+        eRemainingRect = {col1X + col1W / 2.0, tsY, col1W / 2.0, kSubtitleHeight};
+
+        // Column 2: the visualizer's clip zone, so the waves never bleed into
+        // the text or the controls.
+        visualizerRect = {col2X, topY, col2W, contentH};
+
+        // Column 3: the controls, centred as a group (skip, play, skip).
+        double controlsW = 0;
         for (size_t i = 0; i < m_actions.size(); ++i)
             if (m_actionWidths[i] > 0)
-                total += m_actionWidths[i] + kActionGap;
-        x = std::max(pad, (rect.width - total + kActionGap) / 2.0);
-    }
-    for (size_t i = 0; i < m_actions.size(); ++i) {
-        if (m_actionWidths[i] > 0) {
-            const double h = mediaCard ? m_actionHeights[i] : IslandMetrics::kActionHeight;
-            // The round buttons centre in the taller media actions row.
-            const double yOff = mediaCard ? (IslandMetrics::kMediaActionHeight - h) / 2.0 : 0;
-            eActionRects.push_back(ui::RectF{x, y + yOff, m_actionWidths[i], h});
-            x += m_actionWidths[i] + kActionGap;
+                controlsW += m_actionWidths[i] + kActionGap;
+        if (controlsW > 0)
+            controlsW -= kActionGap;
+        double cx = col3X + (col3W - controlsW) / 2.0;
+        const double cy = topY + (contentH - IslandMetrics::kMediaActionHeight) / 2.0;
+        for (size_t i = 0; i < m_actions.size(); ++i) {
+            if (m_actionWidths[i] > 0) {
+                const double h = m_actionHeights[i];
+                eActionRects.push_back({cx, cy + (IslandMetrics::kMediaActionHeight - h) / 2.0,
+                                        m_actionWidths[i], h});
+                cx += m_actionWidths[i] + kActionGap;
+            }
+        }
+
+        // The close button, top-right of the card.
+        eCloseRect = {rect.width - padH - kCloseSize, topY, kCloseSize, kCloseSize};
+    } else {
+        // The row layout: title row, subtitle, progress, actions — each row
+        // reserved only when the activity has it, so the card is exactly as
+        // tall as its content (islandExpandedHeight).
+        const double eIcon = IslandMetrics::kExpandedIconSize;
+        const double eyebrowH = hasEyebrow ? m_eyebrowSize.height : 0;
+        const double textStack = eyebrowH + (hasEyebrow ? 2 : 0) + titleHeight;
+        const double rowHeight = std::max({eIcon, textStack, kCloseSize});
+        double y = pad;
+        eIconRect = {pad, y + (rowHeight - eIcon) / 2.0, eIcon, eIcon};
+        const double textX = pad + eIcon + kIconGap;
+        const double textWidth = rect.width - 2 * pad - eIcon - kIconGap - kCloseSize - kTitleCloseGap;
+        const double stackTop = y + (rowHeight - textStack) / 2.0;
+        eEyebrowRect = {textX, stackTop, textWidth, eyebrowH};
+        eTitleRect = {textX, stackTop + eyebrowH + (hasEyebrow ? 2 : 0), textWidth, titleHeight};
+        eCloseRect = {rect.width - pad - kCloseSize, y + (rowHeight - kCloseSize) / 2.0, kCloseSize, kCloseSize};
+        y += rowHeight + IslandMetrics::kRowSpacing;
+
+        eSubtitleRect = {pad, y, rect.width - 2 * pad, kSubtitleHeight};
+        if (hasSubtitle)
+            y += kSubtitleHeight + IslandMetrics::kRowSpacing;
+
+        const double trackWidth = rect.width - 2 * pad - kPercentWidth - kActionGap;
+        eProgressRect = {pad, y + (kSubtitleHeight - IslandMetrics::kProgressHeight) / 2.0,
+                         trackWidth, IslandMetrics::kProgressHeight};
+        eElapsedRect = {rect.width - pad - kPercentWidth, y, kPercentWidth, kSubtitleHeight};
+        if (hasProgress)
+            y += kSubtitleHeight + IslandMetrics::kRowSpacing;
+
+        double x = pad;
+        for (size_t i = 0; i < m_actions.size(); ++i) {
+            if (m_actionWidths[i] > 0) {
+                eActionRects.push_back({x, y, m_actionWidths[i], IslandMetrics::kActionHeight});
+                x += m_actionWidths[i] + kActionGap;
+            }
         }
     }
 
@@ -531,8 +613,15 @@ void IslandView::layout()
 
     m_progress->setVisible(hasProgress);
     m_progress->setOpacity(hasProgress ? p : 0);
-    m_progress->setGeometry(ePercentRect);
+    m_progress->setGeometry(eElapsedRect);
+    // On the media card, the remaining-time timestamp sits right of elapsed;
+    // the visualizer's clip zone is column 2.
+    const bool showRemaining = hasProgress && mediaCard;
+    m_progressRemaining->setVisible(showRemaining);
+    m_progressRemaining->setOpacity(showRemaining ? p : 0);
+    m_progressRemaining->setGeometry(eRemainingRect);
     m_progressRect = hasProgress ? eProgressRect : ui::RectF{};
+    m_visualizerRect = mediaCard ? visualizerRect : ui::RectF{};
 
     m_close->setVisible(true);
     m_close->setOpacity(p);
@@ -553,106 +642,99 @@ void IslandView::paint(ui::Painter &painter)
 {
     const ui::RectF bounds = localRect();
 
-    // The glassmorphism shell: a deep translucent dark tint clipped to the
-    // notch-shaped container, then a luminous gradient border along it. The
-    // window's backdrop blur shows through the tint.
-    const ui::Path shell = islandNotchPath(bounds.width, bounds.height, m_drawn.radius);
-    painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.78));
+    // The docked glassmorphism shell: a deep translucent dark tint over the
+    // window's backdrop blur, in the docked container shape — a flush pill
+    // inside the top panel, or a card springing down out of it — with a
+    // luminous gradient border.
+    const bool mediaCard = m_activity.category == IslandActivity::Category::Media;
+    const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
+                                                 m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
+    painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.82));
 
-    // The luminous border: a thin ring (the outer and inner outlines, even-odd)
-    // filled with the cyan -> violet -> magenta accent gradient.
-    constexpr double kBorderWidth = 1.2;
+    // The luminous border: a thin 1 px ring (the outer and inner outlines,
+    // even-odd) filled with the cyan -> violet -> magenta accent gradient.
+    constexpr double kBorderWidth = 1.0;
     ui::Path ring;
     ring.setFillRule(ui::Path::FillRule::EvenOdd);
-    ring.addPath(islandNotchPath(bounds.width, bounds.height, m_drawn.radius));
-    ui::Path inner = islandNotchPath(bounds.width - 2 * kBorderWidth, bounds.height - 2 * kBorderWidth,
-                                     std::max(m_drawn.radius - kBorderWidth, 0.0));
+    ring.addPath(shell);
+    ui::Path inner = buildDockedIslandPath(bounds.width - 2 * kBorderWidth, bounds.height - 2 * kBorderWidth,
+                                           IslandMetrics::kDockPanelHeight,
+                                           std::max(m_drawn.radius - kBorderWidth, 0.0),
+                                           std::max(IslandMetrics::kExpandedShoulderRadius - kBorderWidth, 0.0));
     inner.translate(kBorderWidth, kBorderWidth);
     ring.addPath(inner);
     ui::LinearGradient border;
     border.start = {0, 0};
     border.end = {bounds.width, 0};
-    border.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(0.42)},
-                    {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.42)},
-                    {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.42)}};
+    border.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(0.40)},
+                    {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.40)},
+                    {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.40)}};
     painter.fillPath(ring, border);
 
-    // The media visualizer: layered sine-wave ribbons in the design's accent
-    // family. They drift while the activity wants frames and sit flatter
-    // (damped) when it does not, as a subtle animated backdrop behind the
-    // card's content. The sine fades to nothing at the horizontal edges.
-    if (m_activity.category == IslandActivity::Category::Media &&
-        bounds.height > IslandMetrics::kCollapsedHeight + 8) {
+    // The media visualizer: layered sine-wave ribbons clipped to column 2, so
+    // they never bleed into the text or the controls. They drift while the
+    // activity wants frames and sit flatter (damped) when it does not. The
+    // sine fades to zero amplitude at the column's left and right edges.
+    if (mediaCard && m_visualizerRect.width > 0 && bounds.height > IslandMetrics::kCollapsedHeight + 8) {
         constexpr double kPi = 3.14159265358979323846;
-        const double midY = bounds.y + bounds.height * 0.5;
-        // Kept subtle — a low-amplitude, low-alpha backdrop — so the waves
-        // read as texture behind the content rather than crossing the text.
-        const double baseAmp = bounds.height * (m_activity.wants_frame_callback() ? 0.13 : 0.05);
-        const uint32_t ribbonColors[] = {0x5CE1E6u, 0x4AA8FAu, 0x9B6BFFu, 0xE066FFu};
-        for (int i = 0; i < 4; ++i) {
+        const ui::RectF zone = m_visualizerRect;
+        const double midY = zone.y + zone.height * 0.5;
+        const double baseAmp = zone.height * (m_activity.wants_frame_callback() ? 0.30 : 0.10);
+        const uint32_t ribbonColors[] = {0x5CE1E6u, 0x4AA8FAu, 0x9B6BFFu, 0xE066FFu, 0xB86BFFu};
+        painter.save();
+        painter.clipRoundedRect(zone, 8);
+        for (int i = 0; i < 5; ++i) {
             ui::Path wave;
-            const double amp = baseAmp * (1.0 - i * 0.16);
-            const double freq = 1.6 + i * 0.6;
+            const double amp = baseAmp * (1.0 - i * 0.12);
+            const double freq = 1.6 + i * 0.5;
             const double phase = m_visualizerPhase * (1.0 + i * 0.25) + i * 1.1;
             constexpr int kSteps = 48;
             for (int s = 0; s <= kSteps; ++s) {
                 const double t = double(s) / kSteps;
-                const double x = bounds.x + t * bounds.width;
+                const double x = zone.x + t * zone.width;
                 const double y = midY + std::sin(t * freq * 2.0 * kPi + phase) * amp * std::sin(t * kPi);
                 if (s == 0)
                     wave.moveTo(x, y);
                 else
                     wave.lineTo(x, y);
             }
-            painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.22), 1.4);
-        }
-    }
-
-    // The equalizer: four bars beside the eyebrow, dancing while the music
-    // plays and resting low when it does not. They fade in with the morph.
-    if (m_activity.category == IslandActivity::Category::Media &&
-        bounds.height > IslandMetrics::kCollapsedHeight + 8 && m_morphProgress > 0.05) {
-        const double eqX = m_iconRect.x + m_iconRect.width + kIconGap + m_eyebrowSize.width + 10;
-        const double eqMidY = m_iconRect.y + m_iconRect.height / 2.0;
-        constexpr double kBarWidth = 3;
-        constexpr double kBarGap = 2.5;
-        constexpr double kMaxBarHeight = 14;
-        const double lively = m_activity.wants_frame_callback() ? 1.0 : 0.25;
-        const uint32_t barColors[] = {0x5CE1E6u, 0x4AA8FAu, 0x9B6BFFu, 0xE066FFu};
-        painter.save();
-        painter.multiplyOpacity(m_morphProgress);
-        for (int i = 0; i < 4; ++i) {
-            const double wobble = 0.5 + 0.5 * std::sin(m_visualizerPhase * (2.2 + i * 0.7) + i * 1.7);
-            const double h = std::max(kMaxBarHeight * (0.3 + 0.7 * wobble) * lively, 2.0);
-            painter.fillRoundedRect(ui::RectF{eqX + i * (kBarWidth + kBarGap), eqMidY - h / 2.0, kBarWidth, h},
-                                    1.5,
-                                    ui::Color::rgb(barColors[i]));
+            painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.5), 1.6);
         }
         painter.restore();
     }
 
-    // The icon: the activity's accent, or the theme's blue. It pops over the
-    // dark island. When the album art resolved to a local file, the ImageView
-    // takes this place and the tinted circle is not drawn.
+    // The icon fallback: when no album art resolved, the activity's accent
+    // (or the theme's blue) is drawn — a rounded square for media (the cover
+    // art's shape), a circle otherwise.
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
-    if (m_iconRect.width > 0 && m_art->source().empty())
-        painter.fillEllipse(m_iconRect, icon);
+    if (m_iconRect.width > 0 && m_art->source().empty()) {
+        if (mediaCard)
+            painter.fillRoundedRect(m_iconRect, 10, icon);
+        else
+            painter.fillEllipse(m_iconRect, icon);
+    }
 
-    // The progress track and its fill, when the card is open on a progress;
-    // they fade in with the morph.
+    // The scrubber: the track and its fill, fading in with the morph. The
+    // media card's fill is a cyan -> violet gradient; the others a solid accent.
     if (m_activity.kind == IslandActivity::Kind::Progress && m_progressRect.width > 0 && m_morphProgress > 0.05) {
         painter.save();
         painter.multiplyOpacity(m_morphProgress);
-        const ui::RoundedShape pill{IslandMetrics::kProgressHeight / 2, 0, ui::Corners::Circular};
+        const double r = IslandMetrics::kProgressHeight / 2.0;
         // The track is light over the dark island.
-        const ui::Color track = ui::Color::rgb(0xFFFFFF).withAlpha(0.25);
-        painter.drawRoundedRect(m_progressRect, pill, track);
+        const ui::Color track = ui::Color::rgb(0xFFFFFF).withAlpha(0.18);
+        painter.drawRoundedRect(m_progressRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, track);
         const double fill = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
-        const ui::RectF fillRect{m_progressRect.x,
-                                 m_progressRect.y,
-                                 m_progressRect.width * fill,
+        const ui::RectF fillRect{m_progressRect.x, m_progressRect.y, m_progressRect.width * fill,
                                  m_progressRect.height};
-        painter.drawRoundedRect(fillRect, pill, icon);
+        if (mediaCard) {
+            ui::LinearGradient grad;
+            grad.start = {m_progressRect.x, 0};
+            grad.end = {m_progressRect.x + m_progressRect.width, 0};
+            grad.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)}, {1.0, ui::Color::rgb(0xB86BFFu)}};
+            painter.fillRoundedRect(fillRect, r, grad);
+        } else {
+            painter.drawRoundedRect(fillRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, icon);
+        }
         painter.restore();
     }
 }

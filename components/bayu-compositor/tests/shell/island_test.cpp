@@ -274,8 +274,8 @@ TEST(IslandStyleTest, geometryForTheTwoStates)
     EXPECT_DOUBLE_EQ(pill.radius, IslandMetrics::kCollapsedHeight / 2);
 
     const IslandGeometry card = islandGeometryFor(activity, true, 80.0);
-    EXPECT_DOUBLE_EQ(card.width, IslandMetrics::kComfortableWidth);
-    EXPECT_DOUBLE_EQ(card.radius, IslandMetrics::kExpandedRadius);
+    EXPECT_DOUBLE_EQ(card.width, IslandMetrics::kExpandedWidth);
+    EXPECT_DOUBLE_EQ(card.radius, IslandMetrics::kExpandedBottomRadius);
     EXPECT_DOUBLE_EQ(card.height, islandExpandedHeight(activity));
 }
 
@@ -285,7 +285,7 @@ TEST(IslandStyleTest, compactNarrowsTheCard)
     activity.compact = true;
     const IslandGeometry card = islandGeometryFor(activity, true, 80.0);
     EXPECT_DOUBLE_EQ(card.width, IslandMetrics::kCompactWidth);
-    EXPECT_LT(card.width, IslandMetrics::kComfortableWidth);
+    EXPECT_LT(card.width, IslandMetrics::kExpandedWidth);
 }
 
 TEST(IslandStyleTest, contrastInk)
@@ -294,57 +294,74 @@ TEST(IslandStyleTest, contrastInk)
     EXPECT_EQ(islandContrastInk(0x1A1A1Au), 0xFFFFFFu); // dark fill: white ink
 }
 
-TEST(IslandStyleTest, mediaActionsRowReservesTheRoundControls)
+TEST(IslandStyleTest, mediaCardIsTheFixedThreeColumnHeight)
 {
-    IslandActivity status;
-    status.title = "Recording";
-    status.actions.push_back({"Open", "", "open"});
-
-    IslandActivity media = status;
+    IslandActivity media;
+    media.id = "media";
     media.category = IslandActivity::Category::Media;
+    media.actions.push_back({"⏮", "", "media-previous"});
+    media.actions.push_back({"▶", "", "media-play"});
+    media.actions.push_back({"⏭", "", "media-next"});
 
-    // The media card's round controls are taller than the text pills, so its
-    // actions row reserves more.
-    const double extra = islandExpandedHeight(media) - islandExpandedHeight(status);
-    EXPECT_DOUBLE_EQ(extra, IslandMetrics::kMediaActionHeight - IslandMetrics::kActionHeight);
-    EXPECT_EQ(IslandMetrics::kMediaActionHeight, 44.0);
+    // The media card is the fixed wide, short 3-column layout, whatever its
+    // actions; the other activities stack their rows instead.
+    EXPECT_DOUBLE_EQ(islandExpandedHeight(media), IslandMetrics::kExpandedHeight);
+    EXPECT_EQ(IslandMetrics::kExpandedHeight, 136.0);
+    EXPECT_EQ(IslandMetrics::kExpandedWidth, 640.0);
 }
 
 TEST(IslandStyleTest, formatTime)
 {
-    EXPECT_EQ(islandFormatTime(0), "0:00");
-    EXPECT_EQ(islandFormatTime(83), "1:23");
+    // Zero-padded minutes for tabular numerals; hours not padded.
+    EXPECT_EQ(islandFormatTime(0), "00:00");
+    EXPECT_EQ(islandFormatTime(83), "01:23");
     EXPECT_EQ(islandFormatTime(3723), "1:02:03");
     // Negatives clamp to zero; the seconds round.
-    EXPECT_EQ(islandFormatTime(-5), "0:00");
-    EXPECT_EQ(islandFormatTime(59.6), "1:00");
+    EXPECT_EQ(islandFormatTime(-5), "00:00");
+    EXPECT_EQ(islandFormatTime(59.6), "01:00");
 }
 
-// --- islandNotchPath ---
+// --- buildDockedIslandPath ---
 
-TEST(IslandNotchPathTest, boundsMatchTheContainer)
+TEST(IslandDockedPathTest, boundsMatchTheContainer)
 {
-    // Compact, Split and Expanded-ish sizes.
-    for (const auto &[w, h, r] : {std::tuple{180.0, 36.0, 18.0},
-                                  std::tuple{260.0, 36.0, 18.0},
-                                  std::tuple{360.0, 134.0, 22.0},
-                                  std::tuple{640.0, 145.0, 22.0}}) {
-        const auto path = islandNotchPath(w, h, r);
+    // The flush pill (collapsed) and the docked card (expanded), across
+    // protrusion heights from zero to full.
+    const double panel = IslandMetrics::kDockPanelHeight;
+    for (const auto &[w, h, bottom, shoulder] : {std::tuple{200.0, 26.0, 13.0, 14.0},   // pill, inside panel
+                                                 std::tuple{640.0, 136.0, 24.0, 14.0},  // expanded media card
+                                                 std::tuple{640.0, 40.0, 24.0, 14.0},   // just protruding
+                                                 std::tuple{300.0, 100.0, 24.0, 14.0}}) { // compact card
+        const auto path = buildDockedIslandPath(w, h, panel, bottom, shoulder);
         const auto bounds = path.boundingRect();
-        EXPECT_NEAR(bounds.x, 0.0, 0.5);
-        EXPECT_NEAR(bounds.y, 0.0, 0.5);
-        EXPECT_NEAR(bounds.width, w, 0.5);
-        EXPECT_NEAR(bounds.height, h, 0.5);
+        EXPECT_NEAR(bounds.x, 0.0, 0.5) << "w=" << w << " h=" << h;
+        EXPECT_NEAR(bounds.y, 0.0, 0.5) << "w=" << w << " h=" << h;
+        EXPECT_NEAR(bounds.width, w, 0.5) << "w=" << w << " h=" << h;
+        EXPECT_NEAR(bounds.height, h, 0.5) << "w=" << w << " h=" << h;
     }
 }
 
-TEST(IslandNotchPathTest, theNotchDipsIntoTheShape)
+TEST(IslandDockedPathTest, flushPillIsFullyRound)
 {
-    const auto path = islandNotchPath(360.0, 134.0, 22.0);
-    // Top-centre, just below the top edge: in the concave notch, outside the fill.
-    EXPECT_FALSE(path.contains({180.0, 4.0}));
-    // Lower down, in the body: inside.
-    EXPECT_TRUE(path.contains({180.0, 80.0}));
+    // Collapsed (height within the panel): a fully round pill, no notch.
+    const auto path = buildDockedIslandPath(200.0, 26.0, IslandMetrics::kDockPanelHeight, 24.0, 14.0);
+    // The centre is inside the pill.
+    EXPECT_TRUE(path.contains({100.0, 13.0}));
+    // A corner is outside (rounded).
+    EXPECT_FALSE(path.contains({1.0, 1.0}));
+}
+
+TEST(IslandDockedPathTest, expandedCardHasFlatTopNoHole)
+{
+    // The docked card's top edge is flat and flush at y = 0 — no concave
+    // notch hole — with rounded bottom corners.
+    const auto path = buildDockedIslandPath(640.0, 136.0, IslandMetrics::kDockPanelHeight, 24.0, 14.0);
+    // Top-centre, just below the top edge: inside (flat top, no hole).
+    EXPECT_TRUE(path.contains({320.0, 4.0}));
+    // The body: inside.
+    EXPECT_TRUE(path.contains({320.0, 80.0}));
+    // The very bottom corner is rounded (outside).
+    EXPECT_FALSE(path.contains({2.0, 134.0}));
 }
 
 } // namespace
