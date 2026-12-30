@@ -577,7 +577,9 @@ void Island::refreshHubData()
         for (const AudioOutput &output : m_services->outputs())
             data.audioOutputs.push_back({output.id, output.name, output.isDefault});
         data.batteryPercent = m_services->chargePercent();
-        data.batteryStatus = batteryStatusText(m_services->batteryStatus());
+        const std::string rawStatus = m_services->batteryStatus();
+        data.batteryStatus = batteryStatusText(rawStatus);
+        data.charging = rawStatus == "charging";
         data.onBattery = m_services->onBattery();
     }
     if (nightLightActive)

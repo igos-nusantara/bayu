@@ -524,6 +524,24 @@ TEST(IslandDockedPathTest, expandedCardHasFlatTopNoHole)
     EXPECT_FALSE(path.contains({2.0, 134.0}));
 }
 
+TEST(IslandDockedPathTest, expandedCardHasConcaveShoulderAtThePanelLine)
+{
+    // At the top panel's bottom edge (y = 32) the sides ease inward into a
+    // concave shoulder fillet, so the silhouette is narrower there than at
+    // the flush top; the flat top and the body below stay inside.
+    const auto path = buildDockedIslandPath(640.0, 136.0, IslandMetrics::kDockPanelHeight, 24.0, 14.0);
+    // The flat top and the body are inside.
+    EXPECT_TRUE(path.contains({320.0, 2.0}));
+    EXPECT_TRUE(path.contains({320.0, 100.0}));
+    // Above the shoulder the side is still out at the full width.
+    EXPECT_TRUE(path.contains({638.0, 8.0}));
+    // At the panel line the right side has bowed inward (bow = 7): a point
+    // just inside the top corner's x is outside the silhouette there.
+    EXPECT_FALSE(path.contains({638.0, 32.0}));
+    // A little further in, the body at the panel line is inside.
+    EXPECT_TRUE(path.contains({620.0, 32.0}));
+}
+
 // --- IslandCalendar (idle hub mini-calendar) ---
 
 TEST(IslandCalendarTest, daysInMonthHandlesLeapYears)

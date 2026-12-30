@@ -235,16 +235,29 @@ inline ui::Path buildDockedIslandPath(double width, double height, double panelH
         return path;
     }
 
-    // Docked expansion: flat top at y = 0, shoulder fillets, rounded bottom.
-    const double shoulder = std::min(shoulderRadius, std::min(width, height) / 2.0);
+    // Docked expansion. The top edge is flat and flush at y = 0 with sharp
+    // corners (not a floating rounded rectangle); where the sides meet the
+    // top panel's bottom edge (y = panelHeight) a smooth concave shoulder
+    // fillet (shoulderRadius) curves the silhouette; only the two bottom
+    // corners are rounded (bottomRadius).
     const double bottom = std::min(bottomRadius, std::min(width, height) / 2.0);
+    // The shoulder must fit between the flat top and the bottom corner, so it
+    // never exceeds half the space the body has below the top edge.
+    const double shoulder = std::min(shoulderRadius, std::min(width / 2.0, (height - bottom) / 2.0));
+    // Keep the shoulder centred on the panel's bottom edge, within the body.
+    const double panelY = std::clamp(panelHeight, shoulder, height - bottom - shoulder);
+    // The shoulder's inward bow (the fillet's depth into the silhouette).
+    const double bow = shoulder * 0.5;
 
     ui::Path path;
-    // Top edge, flat and flush at y = 0, from the top-left shoulder.
-    path.moveTo(shoulder, 0);
-    path.lineTo(width - shoulder, 0);
-    // Top-right shoulder: the flat top curves into the right edge.
-    path.cubicTo(width - shoulder + shoulder * k, 0, width, shoulder - shoulder * k, width, shoulder);
+    // Flat top edge, flush at y = 0, sharp corners.
+    path.moveTo(0, 0);
+    path.lineTo(width, 0);
+    // Right edge, straight down to the shoulder.
+    path.lineTo(width, panelY - shoulder);
+    // Right concave shoulder: the edge bows gently inward at the panel line.
+    path.cubicTo(width, panelY - shoulder * 0.5, width - bow, panelY - shoulder * 0.35, width - bow, panelY);
+    path.cubicTo(width - bow, panelY + shoulder * 0.35, width, panelY + shoulder * 0.5, width, panelY + shoulder);
     // Right edge, straight down to the bottom-right corner.
     path.lineTo(width, height - bottom);
     // Bottom-right corner.
@@ -253,10 +266,13 @@ inline ui::Path buildDockedIslandPath(double width, double height, double panelH
     path.lineTo(bottom, height);
     // Bottom-left corner.
     path.cubicTo(bottom - bottom * k, height, 0, height - bottom + bottom * k, 0, height - bottom);
-    // Left edge, straight up to the top-left shoulder.
-    path.lineTo(0, shoulder);
-    // Top-left shoulder.
-    path.cubicTo(0, shoulder - shoulder * k, shoulder - shoulder * k, 0, shoulder, 0);
+    // Left edge, straight up to the shoulder.
+    path.lineTo(0, panelY + shoulder);
+    // Left concave shoulder, mirroring the right.
+    path.cubicTo(0, panelY + shoulder * 0.5, bow, panelY + shoulder * 0.35, bow, panelY);
+    path.cubicTo(bow, panelY - shoulder * 0.35, 0, panelY - shoulder * 0.5, 0, panelY - shoulder);
+    // Left edge, straight up to the sharp top-left corner.
+    path.lineTo(0, 0);
     path.close();
     return path;
 }

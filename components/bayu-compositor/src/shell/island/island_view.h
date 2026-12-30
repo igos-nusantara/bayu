@@ -109,6 +109,20 @@ public:
     // font (the play/pause/skip glyphs are missing from many).
     void setIconFile(std::string file);
 
+    // The button's visual style. Pill (default) is the label-sized capsule the
+    // media controls use; Card and Toggle are the idle hub's rounded-rectangle
+    // surfaces (10 px / 12 px corners, translucent fill + hairline border);
+    // Ghost is a borderless text button (a subtle pill only on hover).
+    enum class Style { Pill, Card, Toggle, Ghost };
+    void setStyle(Style style);
+    // Whether a Toggle-style button is on: lit with its cyan accent fill and a
+    // glowing accent border instead of the resting translucent surface.
+    void setActive(bool active);
+    // The crisp 16 px vector icon a Toggle-style button draws at its left, so
+    // no tile is text-only.
+    enum class ToggleIcon { None, Moon, Sun, Stopwatch, Speaker };
+    void setToggleIcon(ToggleIcon icon);
+
     // Taken on release; the island decides what it means.
     std::function<void()> onTaken;
 
@@ -120,8 +134,13 @@ protected:
     void layout() override;
     void pointerPress(const ui::PointerEvent &event) override;
     void pointerRelease(const ui::PointerEvent &event) override;
+    void hoverChanged() override;
 
 private:
+    // Draws the Toggle-style button's 16 px vector icon centred at (cx, cy),
+    // in `ink`: a crescent, a sun, a stopwatch or a speaker with sound waves.
+    void paintToggleIcon(ui::Painter &painter, double cx, double cy, const ui::Color &ink) const;
+
     ui::Label *m_label = nullptr;
     uint32_t m_fill = 0x1A1A1A;
     bool m_circular = false;
@@ -129,6 +148,9 @@ private:
     bool m_primary = false;
     std::string m_iconFile;
     bool m_pressed = false;
+    Style m_style = Style::Pill;
+    bool m_active = false;
+    ToggleIcon m_toggleIcon = ToggleIcon::None;
 };
 
 // Steps the media visualizer while the activity wants continuous frames: it
@@ -209,6 +231,7 @@ struct IslandIdleHubData
     int batteryPercent = 0;
     std::string batteryStatus; // e.g. "Mengisi" (charging)
     bool onBattery = false;
+    bool charging = false; // drives the battery glyph's fill and lightning bolt
 };
 
 // What the expanded island shows: the focused activity's rich card, a
@@ -348,9 +371,11 @@ private:
     // re-laid-out per setIdleHubData / morph.
     IslandIdleHubData m_hubData;
     // The collapsed idle pill's badge state (State 01): the unread count and
-    // the Do Not Disturb flag.
+    // the Do Not Disturb flag. The count renders in a small label over the
+    // amber badge disc painted in paint().
     int m_unreadCount = 0;
     bool m_dndActive = false;
+    ui::Label *m_hubBadgeLabel = nullptr;
     ui::Label *m_hubMonth = nullptr;             // "DESEMBER 2026"
     IslandActionView *m_hubCalPrev = nullptr;    // "<"
     IslandActionView *m_hubCalNext = nullptr;    // ">"

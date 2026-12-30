@@ -191,6 +191,123 @@ void IslandActionView::setIconFile(std::string file)
     requestPaint();
 }
 
+void IslandActionView::setStyle(Style style)
+{
+    m_style = style;
+    // Restyle the label to suit the surface: the hub's Card and Toggle use a
+    // left-aligned label (the vector icon is drawn beside it by the island),
+    // the Ghost is a quiet centred text button, the Pill keeps the default.
+    switch (style) {
+    case Style::Card:
+        m_label->setTextAlignment(ui::Label::TextAlignment::Left);
+        m_label->setFontSize(12);
+        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+        break;
+    case Style::Toggle:
+        m_label->setTextAlignment(ui::Label::TextAlignment::Left);
+        m_label->setFontSize(11.5);
+        m_label->setWrap(true);
+        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0xE8E8E8u)));
+        break;
+    case Style::Ghost:
+        m_label->setTextAlignment(ui::Label::TextAlignment::Center);
+        m_label->setFontSize(11);
+        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+        break;
+    case Style::Pill:
+    default:
+        break;
+    }
+    requestLayout();
+    requestPaint();
+}
+
+void IslandActionView::setActive(bool active)
+{
+    m_active = active;
+    requestPaint();
+}
+
+void IslandActionView::setToggleIcon(ToggleIcon icon)
+{
+    m_toggleIcon = icon;
+    requestPaint();
+}
+
+void IslandActionView::paintToggleIcon(ui::Painter &painter, double cx, double cy,
+                                       const ui::Color &ink) const
+{
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kStroke = 1.5;
+    switch (m_toggleIcon) {
+    case ToggleIcon::Moon: {
+        // Crescent: a disc with an offset disc cut out (even-odd).
+        ui::Path moon;
+        moon.setFillRule(ui::Path::FillRule::EvenOdd);
+        moon.addEllipse(ui::RectF{cx - 7, cy - 7, 14, 14});
+        moon.addEllipse(ui::RectF{cx - 3.5, cy - 9.5, 14, 14});
+        painter.fillPath(moon, ink);
+        break;
+    }
+    case ToggleIcon::Sun: {
+        // Sun / warm light: a filled centre disc with eight short rays.
+        painter.fillEllipse(ui::RectF{cx - 3.5, cy - 3.5, 7, 7}, ink);
+        ui::Path rays;
+        for (int a = 0; a < 8; ++a) {
+            const double ang = a * kPi / 4.0;
+            rays.moveTo(cx + 5.5 * std::cos(ang), cy + 5.5 * std::sin(ang));
+            rays.lineTo(cx + 7.5 * std::cos(ang), cy + 7.5 * std::sin(ang));
+        }
+        painter.fillPath(rays.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::Stopwatch: {
+        // Stopwatch: a body ring, a stem button on top and a hand.
+        ui::Path body;
+        body.addEllipse(ui::RectF{cx - 6, cy - 4.5, 12, 12});
+        painter.fillPath(body.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        painter.fillRect(ui::RectF{cx - 1.5, cy - 8, 3, 3}, ink);
+        ui::Path hand;
+        hand.moveTo(cx, cy + 1.5);
+        hand.lineTo(cx, cy - 1.5);
+        painter.fillPath(hand.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::Speaker: {
+        // Speaker: a filled cone plus two sound-wave arcs.
+        ui::Path spk;
+        spk.moveTo(cx - 7, cy - 2.5);
+        spk.lineTo(cx - 4, cy - 2.5);
+        spk.lineTo(cx - 0.5, cy - 5.5);
+        spk.lineTo(cx - 0.5, cy + 5.5);
+        spk.lineTo(cx - 4, cy + 2.5);
+        spk.lineTo(cx - 7, cy + 2.5);
+        spk.close();
+        painter.fillPath(spk, ink);
+        ui::Path w1;
+        w1.moveTo(cx + 2, cy - 3);
+        w1.cubicTo(cx + 4.5, cy - 1.5, cx + 4.5, cy + 1.5, cx + 2, cy + 3);
+        painter.fillPath(w1.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        ui::Path w2;
+        w2.moveTo(cx + 4, cy - 5);
+        w2.cubicTo(cx + 7.5, cy - 2.5, cx + 7.5, cy + 2.5, cx + 4, cy + 5);
+        painter.fillPath(w2.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::None:
+    default:
+        break;
+    }
+}
+
+void IslandActionView::hoverChanged()
+{
+    // The ghost button's label brightens over the subtle hover pill.
+    if (m_style == Style::Ghost)
+        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(isHovered() ? 0xFFFFFFu : 0x8E95A8u)));
+    ui::View::hoverChanged();
+}
+
 ui::SizeF IslandActionView::sizeHint() const
 {
     if (m_circular)
@@ -201,17 +318,76 @@ ui::SizeF IslandActionView::sizeHint() const
 
 void IslandActionView::layout()
 {
-    m_label->setGeometry(localRect());
+    const ui::RectF rect = localRect();
+    // The hub's surfaces inset their label so the text never touches the edge:
+    // the Card keeps a 10 px margin; the Toggle leaves room for the 16 px
+    // vector icon (12 px padding + 16 px icon + 8 px gap) on the left and a
+    // 10 px margin on the right.
+    double left = 0, right = 0, top = 0, bottom = 0;
+    if (m_style == Style::Card) {
+        left = right = 10;
+        top = bottom = 8;
+    } else if (m_style == Style::Toggle) {
+        left = 36;
+        right = 10;
+        top = bottom = 6;
+    }
+    m_label->setGeometry(ui::RectF{rect.x + left, rect.y + top, rect.width - left - right,
+                                   rect.height - top - bottom});
 }
 
 void IslandActionView::paint(ui::Painter &painter)
 {
     const ui::RectF rect = localRect();
     if (!m_circular) {
-        // The label-sized pill: a solid fill, the label's ink over it by the
-        // island's contrast rule.
-        const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
-        painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular}, fill);
+        // The style picks the surface; the label's ink was set in setStyle.
+        switch (m_style) {
+        case Style::Card: {
+            // A translucent card: a 5 % white surface with a hairline border,
+            // brightening on hover and press.
+            const double a = m_pressed ? 0.10 : (isHovered() ? 0.08 : 0.05);
+            painter.drawRoundedRect(rect, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(a), 1,
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.08));
+            break;
+        }
+        case Style::Toggle: {
+            // The quick controls: a 12 px rounded rectangle (never a capsule).
+            // Resting it is a 6 % white surface with a 10 % border; active it
+            // lights with the cyan accent and a glowing accent border. Hover
+            // and press brighten the fill.
+            const bool lit = isHovered() || m_pressed;
+            const ui::Color fill = m_active
+                ? ui::Color::rgb(0x5CE1E6u).withAlpha(lit ? 0.24 : 0.18)
+                : ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.13 : (isHovered() ? 0.11 : 0.06));
+            const ui::Color border = m_active
+                ? ui::Color::rgb(0x5CE1E6u).withAlpha(0.65)
+                : ui::Color::rgb(0xFFFFFFu).withAlpha(0.10);
+            painter.drawRoundedRect(rect, ui::RoundedShape{12, 0, ui::Corners::Circular}, fill, 1, border);
+            // The crisp vector icon at the tile's left (12 px padding, optically
+            // centred), so no tile is text-only.
+            if (m_toggleIcon != ToggleIcon::None)
+                paintToggleIcon(painter, rect.x + 12 + 8, rect.y + rect.height / 2.0,
+                                ui::Color::rgb(m_active ? 0xFFFFFFu : 0xE8E8E8u));
+            break;
+        }
+        case Style::Ghost: {
+            // A borderless text button: no surface until hovered or pressed,
+            // when a subtle pill appears behind the label.
+            if (isHovered() || m_pressed)
+                painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular},
+                                        ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.12 : 0.08));
+            break;
+        }
+        case Style::Pill:
+        default: {
+            // The label-sized pill: a solid fill, the label's ink over it by
+            // the island's contrast rule.
+            const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
+            painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular}, fill);
+            break;
+        }
+        }
         if (!m_iconFile.empty()) {
             const double side = std::min(rect.width, rect.height) * 0.56;
             painter.drawSvg(m_iconFile,
@@ -299,6 +475,8 @@ IslandView::IslandView()
     m_title->setFontSize(15);
     m_title->setWeight(700);
     m_title->setElide(ui::Label::Elide::Right);
+    // Tabular numerals so the idle clock's digits never jitter as they tick.
+    m_title->setFontFeatures({{"tnum", 1}});
     m_title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
     m_subtitle = addChild<ui::Label>();
     m_subtitle->setFontSize(12);
@@ -349,21 +527,26 @@ IslandView::IslandView()
     // The idle hub's views (State 02): a mini calendar, a notification stack
     // and quick toggles + a battery row. Created once, hidden until the hub
     // is laid out; their text is filled by setIdleHubData.
+    //
+    // Column 1 — the mini calendar. The month nav are 24 px circular hit
+    // targets; their chevrons are crisp vector strokes drawn in paint(), not
+    // font glyphs whose coverage varies.
     m_hubMonth = addChild<ui::Label>();
     m_hubMonth->setFontSize(12);
     m_hubMonth->setWeight(700);
     m_hubMonth->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_hubMonth->setFontFeatures({{"tnum", 1}});
     m_hubMonth->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
     m_hubMonth->setVisible(false);
-    m_hubCalPrev = addChild<IslandActionView>("‹");
-    m_hubCalPrev->setFill(0x141826u);
+    m_hubCalPrev = addChild<IslandActionView>();
+    m_hubCalPrev->setCircular(true, 24);
     m_hubCalPrev->setVisible(false);
     m_hubCalPrev->onTaken = [this] {
         if (onCalendarPrev)
             onCalendarPrev();
     };
-    m_hubCalNext = addChild<IslandActionView>("›");
-    m_hubCalNext->setFill(0x141826u);
+    m_hubCalNext = addChild<IslandActionView>();
+    m_hubCalNext->setCircular(true, 24);
     m_hubCalNext->setVisible(false);
     m_hubCalNext->onTaken = [this] {
         if (onCalendarNext)
@@ -378,10 +561,12 @@ IslandView::IslandView()
         wd->setVisible(false);
         m_hubWeekdays.push_back(wd);
     }
-    for (int i = 0; i < 42; ++i) { // date cells
+    for (int i = 0; i < 42; ++i) { // date cells, tabular numerals
         ui::Label *d = addChild<ui::Label>();
         d->setFontSize(11);
+        d->setFontFeatures({{"tnum", 1}});
         d->setTextAlignment(ui::Label::TextAlignment::Center);
+        d->setVerticallyCentered(true);
         d->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
         d->setVisible(false);
         m_hubDates.push_back(d);
@@ -390,28 +575,34 @@ IslandView::IslandView()
     m_hubFooter->setFontSize(11);
     m_hubFooter->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
     m_hubFooter->setVisible(false);
+    // The unified section eyebrows: 10.5 px, semibold, tracked (0.06 em),
+    // muted #8E95A8 — identical across all three columns.
     m_hubNotifHeader = addChild<ui::Label>();
-    m_hubNotifHeader->setFontSize(10);
+    m_hubNotifHeader->setFontSize(10.5);
     m_hubNotifHeader->setWeight(600);
+    m_hubNotifHeader->setLetterSpacing(0.6);
+    m_hubNotifHeader->setFontFeatures({{"tnum", 1}});
     m_hubNotifHeader->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
     m_hubNotifHeader->setVisible(false);
-    // The quick controls' header, styled like the notification stack's.
     m_hubQuickHeader = addChild<ui::Label>();
-    m_hubQuickHeader->setFontSize(10);
+    m_hubQuickHeader->setFontSize(10.5);
     m_hubQuickHeader->setWeight(600);
+    m_hubQuickHeader->setLetterSpacing(0.6);
     m_hubQuickHeader->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
     m_hubQuickHeader->setVisible(false);
+    // "Hapus Semua": a clean ghost text button, no heavy dark pill.
     m_hubClearAll = addChild<IslandActionView>();
-    m_hubClearAll->setFill(0x141826u);
+    m_hubClearAll->setStyle(IslandActionView::Style::Ghost);
     m_hubClearAll->setVisible(false);
     m_hubClearAll->onTaken = [this] {
         if (onNotificationTaken)
             onNotificationTaken("clear");
     };
-    for (int i = 0; i < 4; ++i) { // notification rows: a clickable pill with
-                                  // the app icon, title, time and body over it
+    // Column 2 — three notification cards: a translucent card surface with the
+    // app icon, bold title, tabular time and body preview over it.
+    for (int i = 0; i < 3; ++i) {
         IslandActionView *row = addChild<IslandActionView>();
-        row->setFill(0x141826u);
+        row->setStyle(IslandActionView::Style::Card);
         row->setVisible(false);
         const std::string id = std::to_string(i);
         row->onTaken = [this, id] {
@@ -421,26 +612,27 @@ IslandView::IslandView()
         m_hubNotifRows.push_back(row);
         ui::ImageView *icon = addChild<ui::ImageView>();
         icon->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
-        icon->setCornerRadius(6);
+        icon->setCornerRadius(8);
         icon->setVisible(false);
         m_hubNotifIcons.push_back(icon);
         ui::Label *title = addChild<ui::Label>();
-        title->setFontSize(12);
-        title->setWeight(600);
+        title->setFontSize(12.5);
+        title->setWeight(700);
         title->setElide(ui::Label::Elide::Right);
         title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
         title->setVisible(false);
         m_hubNotifTitles.push_back(title);
         ui::Label *time = addChild<ui::Label>();
         time->setFontSize(11);
+        time->setFontFeatures({{"tnum", 1}});
         time->setTextAlignment(ui::Label::TextAlignment::Right);
-        time->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+        time->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
         time->setVisible(false);
         m_hubNotifTimes.push_back(time);
         ui::Label *body = addChild<ui::Label>();
-        body->setFontSize(11);
+        body->setFontSize(11.5);
         body->setElide(ui::Label::Elide::Right);
-        body->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+        body->setColor(ui::ColorRecipe(ui::Color::rgb(0x94A3B8u)));
         body->setVisible(false);
         m_hubNotifBodies.push_back(body);
     }
@@ -449,15 +641,28 @@ IslandView::IslandView()
     m_hubNotifEmpty->setTextAlignment(ui::Label::TextAlignment::Center);
     m_hubNotifEmpty->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
     m_hubNotifEmpty->setVisible(false);
-    for (int i = 0; i < 4; ++i) { // quick toggles
+    // Column 3 — the 2x2 quick toggles: 12 px rounded rectangles, each with a
+    // crisp vector icon (set in setIdleHubData) and a lit active state.
+    for (int i = 0; i < 4; ++i) {
         IslandActionView *toggle = addChild<IslandActionView>();
+        toggle->setStyle(IslandActionView::Style::Toggle);
         toggle->setVisible(false);
         m_hubToggles.push_back(toggle);
     }
     m_hubBattery = addChild<ui::Label>();
     m_hubBattery->setFontSize(11);
-    m_hubBattery->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+    m_hubBattery->setFontFeatures({{"tnum", 1}});
+    m_hubBattery->setColor(ui::ColorRecipe(ui::Color::rgb(0x94A3B8u)));
     m_hubBattery->setVisible(false);
+    // The collapsed pill's badge count, over the amber disc painted in paint().
+    m_hubBadgeLabel = addChild<ui::Label>();
+    m_hubBadgeLabel->setFontSize(9);
+    m_hubBadgeLabel->setWeight(700);
+    m_hubBadgeLabel->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_hubBadgeLabel->setVerticallyCentered(true);
+    m_hubBadgeLabel->setFontFeatures({{"tnum", 1}});
+    m_hubBadgeLabel->setColor(ui::ColorRecipe(ui::Color::rgb(0x0E101Au)));
+    m_hubBadgeLabel->setVisible(false);
     // An empty activity snaps to the pill's minimum, so the first frame is
     // never zero-sized.
     updateGeometry(false);
@@ -555,6 +760,11 @@ void IslandView::setIdleBadge(int unreadCount, bool dndActive)
         return;
     m_unreadCount = unreadCount;
     m_dndActive = dndActive;
+    // The crisp count over the amber badge disc; two digits fit the 14 px disc,
+    // larger counts collapse to "99+".
+    if (m_hubBadgeLabel)
+        m_hubBadgeLabel->setText(unreadCount > 99 ? "99+" : std::to_string(unreadCount));
+    requestLayout();
     requestPaint();
 }
 
@@ -580,14 +790,17 @@ void IslandView::setIdleHubData(const IslandIdleHubData &data)
                          loc.toString(base::DateTime::fromSecondsSinceEpoch(nowSec),
                                       base::Locale::FormatType::Short));
 
-    // Column 2 — the notification stack.
-    m_hubNotifHeader->setText(std::string(tr("Notifications")) + " (" + std::to_string(data.unreadCount) + ")");
+    // Column 2 — the notification stack. The eyebrow is uppercased to match
+    // the unified section-header style.
+    std::string notifHeader = std::string(tr("Notifications")) + " (" + std::to_string(data.unreadCount) + ")";
+    for (char &c : notifHeader)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    m_hubNotifHeader->setText(notifHeader);
     m_hubClearAll->setLabel(tr("Clear all"));
     const size_t shown = std::min(m_hubNotifTitles.size(), data.notifications.size());
     for (size_t i = 0; i < m_hubNotifTitles.size(); ++i) {
         const bool has = i < shown;
         m_hubNotifRows[i]->setVisible(has);
-        m_hubNotifIcons[i]->setVisible(has && !data.notifications[i].appIcon.empty());
         m_hubNotifTitles[i]->setVisible(has);
         m_hubNotifTimes[i]->setVisible(has);
         m_hubNotifBodies[i]->setVisible(has && !data.notifications[i].body.empty());
@@ -595,46 +808,57 @@ void IslandView::setIdleHubData(const IslandIdleHubData &data)
             m_hubNotifTitles[i]->setText(data.notifications[i].title);
             m_hubNotifTimes[i]->setText(data.notifications[i].timeText);
             m_hubNotifBodies[i]->setText(data.notifications[i].body);
-            if (!data.notifications[i].appIcon.empty()) {
-                // The icon is an icon name or a local file; only a resolvable
-                // path is set, so a bare icon name leaves the row's tint blank.
-                std::string icon = data.notifications[i].appIcon;
-                if (base::url::isLocalFile(icon))
-                    icon = base::url::toLocalFile(icon).value_or(icon);
-                else if (!icon.starts_with("/"))
-                    icon.clear();
-                m_hubNotifIcons[i]->setSource(icon);
-            }
+            // The app icon is an icon name or a local file; only a resolvable
+            // path is shown — a bare icon name falls back to the vector bell
+            // the island paints, so the left edge is never a blank gap.
+            std::string icon = data.notifications[i].appIcon;
+            if (base::url::isLocalFile(icon))
+                icon = base::url::toLocalFile(icon).value_or(icon);
+            else if (!icon.starts_with("/"))
+                icon.clear();
+            m_hubNotifIcons[i]->setSource(icon);
+            m_hubNotifIcons[i]->setVisible(!icon.empty());
+        } else {
+            m_hubNotifIcons[i]->setVisible(false);
         }
     }
     m_hubNotifEmpty->setText(tr("No notifications"));
     m_hubNotifEmpty->setVisible(data.notifications.empty());
 
-    // Column 3 — the quick toggles and the battery row. The two stateful
-    // toggles light up while their feature is on; the two momentary ones keep
-    // the resting fill. Each label is a tr() literal so xgettext extracts it
-    // (a raw array passed through tr(variable) would be invisible to it).
-    m_hubQuickHeader->setText(tr("Quick controls"));
+    // Column 3 — the quick toggles and the battery row. Each toggle is a
+    // 12 px rounded rectangle with a crisp vector icon; the two stateful ones
+    // light up (active) while their feature is on. Each label is a tr()
+    // literal so xgettext extracts it.
+    std::string quickHeader = tr("Quick controls");
+    for (char &c : quickHeader)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    m_hubQuickHeader->setText(quickHeader);
     static const char *const kToggleIds[] = {"dnd", "nightlight", "timer", "audio"};
     const bool toggleStates[] = {data.doNotDisturb, data.nightLight, false, false};
     for (size_t i = 0; i < m_hubToggles.size() && i < 4; ++i) {
         const char *label = nullptr;
+        IslandActionView::ToggleIcon icon = IslandActionView::ToggleIcon::None;
         switch (i) {
         case 0:
             label = tr("Do Not Disturb");
+            icon = IslandActionView::ToggleIcon::Moon;
             break;
         case 1:
             label = tr("Night Light");
+            icon = IslandActionView::ToggleIcon::Sun;
             break;
         case 2:
             label = tr("Start timer");
+            icon = IslandActionView::ToggleIcon::Stopwatch;
             break;
         default:
             label = tr("Audio output");
+            icon = IslandActionView::ToggleIcon::Speaker;
             break;
         }
         m_hubToggles[i]->setLabel(label);
-        m_hubToggles[i]->setFill(toggleStates[i] ? 0x2E4A66u : 0x141826u);
+        m_hubToggles[i]->setToggleIcon(icon);
+        m_hubToggles[i]->setActive(toggleStates[i]);
         const std::string id = kToggleIds[i];
         m_hubToggles[i]->onTaken = [this, id] {
             if (onHubToggle)
@@ -681,7 +905,9 @@ void IslandView::layoutIdleHub(double p)
     for (size_t i = 0; i < m_hubNotifRows.size(); ++i) {
         const bool has = i < m_hubData.notifications.size() && !m_hubNotifTitles[i]->text().empty();
         m_hubNotifRows[i]->setVisible(has);
-        m_hubNotifIcons[i]->setVisible(has && !m_hubData.notifications[i].appIcon.empty());
+        // The icon shows when it resolved to a source; otherwise paint() draws
+        // the vector-bell fallback, so the left edge is never blank.
+        m_hubNotifIcons[i]->setVisible(has && !m_hubNotifIcons[i]->source().empty());
         m_hubNotifTitles[i]->setVisible(has);
         m_hubNotifTimes[i]->setVisible(has);
         m_hubNotifBodies[i]->setVisible(has && !m_hubData.notifications[i].body.empty());
@@ -692,11 +918,11 @@ void IslandView::layoutIdleHub(double p)
     m_hubBattery->setVisible(true);
 
     // Column 1 — the calendar: a header row (< month >), the weekday row, the
-    // 6×7 date grid, and the footer.
-    const double headerH = 22;
+    // 6×7 date grid, and the footer on the same baseline as column 3's battery.
+    const double headerH = 24; // the 24 px circular nav buttons
     const double navW = 24;
-    m_hubCalPrev->setGeometry({col1X, topY, navW, headerH});
-    m_hubCalNext->setGeometry({col1X + col1W - navW, topY, navW, headerH});
+    m_hubCalPrev->setGeometry({col1X, topY, navW, navW});
+    m_hubCalNext->setGeometry({col1X + col1W - navW, topY, navW, navW});
     m_hubMonth->setGeometry({col1X + navW, topY, col1W - 2 * navW, headerH});
 
     const double weekdayY = topY + headerH + 6;
@@ -715,8 +941,8 @@ void IslandView::layoutIdleHub(double p)
         const IslandCalendarDay &day = grid.days[i];
         m_hubDates[i]->setGeometry({col1X + col * cellW, gridY + row * cellH, cellW, cellH});
         m_hubDates[i]->setText(day.isBlank() ? std::string() : std::to_string(day.day));
-        // Today: a cyan -> violet glowing pill behind the number (painted in
-        // paint()), bold cyan ink; the rest the muted body colour.
+        // Today: a 26 px cyan -> violet gradient disc behind bold white text
+        // (the disc is painted in paint()); the rest the muted body colour.
         m_hubDates[i]->setColor(ui::ColorRecipe(day.isToday
                                                     ? ui::Color::rgb(0xFFFFFFu)
                                                     : ui::Color::rgb(0xD8D8D8u)));
@@ -724,45 +950,49 @@ void IslandView::layoutIdleHub(double p)
         if (day.isToday)
             m_hubTodayCell = i;
     }
-    m_hubFooter->setGeometry({col1X, gridY + 6 * cellH + 6, col1W, 16});
+    // The footer sits on the same bottom baseline as the battery row.
+    m_hubFooter->setGeometry({col1X, rect.height - padV - 16, col1W, 16});
 
-    // Column 2 — the notifications: a header row, the rows, or the empty
-    // state. Each row is a clickable pill: the app icon at its left, the bold
-    // title with the timestamp's short time at its right, the body preview
-    // below.
-    m_hubNotifHeader->setGeometry({col2X, topY, col2W * 0.6, 16});
-    m_hubClearAll->setGeometry({col2X + col2W - 90, topY - 3, 90, 22});
-    const double rowY = topY + 26;
-    const double rowH = 42;
-    const double rowGap = 4;
+    // Column 2 — the notifications: the eyebrow with the ghost "clear all" on
+    // its right, then three cards. Each card: a 28 px app icon at the left
+    // (10 px in), the bold title with the tabular time at its right, the body
+    // preview 3 px below; 10 px internal padding, 8 px between cards.
+    m_hubNotifHeader->setGeometry({col2X, topY + 3, col2W * 0.55, 16});
+    m_hubClearAll->setGeometry({col2X + col2W - 88, topY - 1, 88, 22});
+    const double rowY = topY + 27;
+    const double rowH = 48;
+    const double rowGap = 8;
     for (size_t i = 0; i < m_hubNotifRows.size(); ++i) {
         if (!m_hubNotifRows[i]->isVisible())
             continue;
         const double y = rowY + i * (rowH + rowGap);
         m_hubNotifRows[i]->setGeometry({col2X, y, col2W, rowH});
-        // The icon: 24x24, vertically centred in the row.
-        m_hubNotifIcons[i]->setGeometry({col2X + 8, y + (rowH - 24) / 2.0, 24, 24});
-        // The title (left, leaving room for the icon and the time) and the
-        // time (right); the body preview under the title.
-        m_hubNotifTitles[i]->setGeometry({col2X + 38, y + 6, col2W - 38 - 46, 16});
-        m_hubNotifTimes[i]->setGeometry({col2X + col2W - 44, y + 6, 40, 16});
-        m_hubNotifBodies[i]->setGeometry({col2X + 38, y + 23, col2W - 38 - 8, 14});
+        // The 28 px icon, 10 px in, vertically centred in the card.
+        m_hubNotifIcons[i]->setGeometry({col2X + 10, y + (rowH - 28) / 2.0, 28, 28});
+        // The text stack, 10 px right of the icon: title + tabular time on the
+        // first line, body preview 3 px below.
+        m_hubNotifTitles[i]->setGeometry({col2X + 48, y + 8, col2W - 48 - 44, 16});
+        m_hubNotifTimes[i]->setGeometry({col2X + col2W - 44, y + 8, 36, 16});
+        m_hubNotifBodies[i]->setGeometry({col2X + 48, y + 27, col2W - 48 - 10, 14});
     }
     m_hubNotifEmpty->setGeometry({col2X, rowY + 20, col2W, 20});
 
-    // Column 3 — the quick controls header, the quick toggles (2×2) and the
-    // battery row.
+    // Column 3 — the quick controls header, the 2×2 toggles (46 px minimum,
+    // 8 px gaps, 12 px corners) and the battery row with its vector glyph 8 px
+    // left of the label.
     m_hubQuickHeader->setVisible(true);
-    m_hubQuickHeader->setGeometry({col3X, topY, col3W, 16});
+    m_hubQuickHeader->setGeometry({col3X, topY + 3, col3W, 16});
     const double toggleW = (col3W - 8) / 2.0;
-    const double toggleH = 40;
-    const double togglesY = topY + 24;
+    const double toggleH = 46;
+    const double togglesY = topY + 27;
     for (size_t i = 0; i < m_hubToggles.size() && i < 4; ++i) {
         const int tx = i % 2;
         const int ty = i / 2;
         m_hubToggles[i]->setGeometry({col3X + tx * (toggleW + 8), togglesY + ty * (toggleH + 8), toggleW, toggleH});
     }
-    m_hubBattery->setGeometry({col3X, rect.height - padV - 16, col3W, 16});
+    // The battery glyph (18×10) sits 8 px left of the label, which starts at
+    // col3X + 26.
+    m_hubBattery->setGeometry({col3X + 26, rect.height - padV - 16, col3W - 26, 16});
 
     // The header labels' tracked-uppercase styling.
     m_hubNotifHeader->setWeight(600);
@@ -908,11 +1138,15 @@ void IslandView::computeGeometry()
     double barWidth = 2 * pad;
     int shown = 0;
     if (m_slots.primary) {
-        barWidth += IslandMetrics::kCollapsedIconSize + kCollapsedGap + titleWidth + 2 * pad;
-        // The idle clock's bell (or the DND moon) sits just past its title,
-        // with its glowing badge; reserve its width so the pill never clips.
-        if (m_slots.primary->id == "clock")
-            barWidth += 22;
+        const bool isClock = m_slots.primary->id == "clock";
+        // The idle clock has no art and no task indicator, so it reserves no
+        // icon slot; other primaries do. The clock's bell (or the DND moon)
+        // and its badge sit just past the title, so reserve their width.
+        if (!isClock)
+            barWidth += IslandMetrics::kCollapsedIconSize + kCollapsedGap;
+        barWidth += titleWidth + 2 * pad;
+        if (isClock)
+            barWidth += 24;
         ++shown;
     }
     if (m_slots.secondary && m_secondarySize.width > 0) {
@@ -1006,12 +1240,31 @@ void IslandView::layout()
     ui::RectF cIconRect, cTitleRect, cSecondaryRect, cPrivacyRect, cOverflowRect;
     double bx = pad;
     if (m_slots.primary) {
-        cIconRect = {bx + pad, (rect.height - cIcon) / 2.0, cIcon, cIcon};
-        cTitleRect = {bx + pad + cIcon + kCollapsedGap,
-                      (rect.height - titleHeight) / 2.0,
-                      titleWidth,
-                      titleHeight};
-        bx += 2 * pad + cIcon + kCollapsedGap + titleWidth + gap;
+        const bool isClock = m_slots.primary->id == "clock";
+        if (isClock) {
+            // The idle clock: no icon slot, the title sits at the left padding.
+            cTitleRect = {bx + pad, (rect.height - titleHeight) / 2.0, titleWidth, titleHeight};
+            bx += pad + titleWidth + pad + gap;
+        } else {
+            cIconRect = {bx + pad, (rect.height - cIcon) / 2.0, cIcon, cIcon};
+            cTitleRect = {bx + pad + cIcon + kCollapsedGap,
+                          (rect.height - titleHeight) / 2.0,
+                          titleWidth,
+                          titleHeight};
+            bx += 2 * pad + cIcon + kCollapsedGap + titleWidth + gap;
+        }
+        // The badge count label, over the amber disc paint() draws at the
+        // bell's top-right; it fades out as the island expands.
+        if (m_hubBadgeLabel) {
+            if (isClock && m_unreadCount > 0) {
+                const double bellY = (rect.height - 13) / 2.0;
+                m_hubBadgeLabel->setGeometry({cTitleRect.x + cTitleRect.width + 7 + 10, bellY - 5, 14, 14});
+                m_hubBadgeLabel->setVisible(true);
+                m_hubBadgeLabel->setOpacity(1.0 - m_morphProgress);
+            } else {
+                m_hubBadgeLabel->setVisible(false);
+            }
+        }
     }
     if (m_slots.secondary && m_secondarySize.width > 0) {
         cSecondaryRect = {bx, (rect.height - kSubtitleHeight) / 2.0, m_secondarySize.width, kSubtitleHeight};
@@ -1272,10 +1525,16 @@ void IslandView::paint(ui::Painter &painter)
                            && m_expansion != IslandExpansion::Compact;
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
-    painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.82));
+    // A soft downward drop shadow seats the card on the desktop before the
+    // glass tint lands on it.
+    painter.drawShadow(ui::RectF{bounds.x, bounds.y, bounds.width, bounds.height}, 24, 18,
+                       ui::Color::rgb(0x000000u).withAlpha(0.35), ui::PointF{0, 6});
+    painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.88));
 
     // The luminous border: a thin 1 px ring (the outer and inner outlines,
-    // even-odd) filled with the cyan -> violet -> magenta accent gradient.
+    // even-odd) filled with the cyan -> violet -> magenta accent gradient at
+    // 35 % alpha, fading toward the panel seam so the island melts into the
+    // top panel instead of sitting on it as a detached card.
     constexpr double kBorderWidth = 1.0;
     ui::Path ring;
     ring.setFillRule(ui::Path::FillRule::EvenOdd);
@@ -1286,17 +1545,22 @@ void IslandView::paint(ui::Painter &painter)
                                            std::max(IslandMetrics::kExpandedShoulderRadius - kBorderWidth, 0.0));
     inner.translate(kBorderWidth, kBorderWidth);
     ring.addPath(inner);
+    // The colour sweeps left-to-right while the alpha eases down toward the
+    // seam, so the border is strongest at the flush top and dissolves into
+    // the panel.
+    const double seamFade = std::clamp(IslandMetrics::kDockPanelHeight / std::max(bounds.height, 1.0), 0.0, 1.0);
     ui::LinearGradient border;
     border.start = {0, 0};
     border.end = {bounds.width, 0};
-    border.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(0.40)},
-                    {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.40)},
-                    {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.40)}};
+    border.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(0.35)},
+                    {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.35 * (1.0 - seamFade * 0.4))},
+                    {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.35 * (1.0 - seamFade * 0.7))}};
     painter.fillPath(ring, border);
 
-    // The idle hub's furniture: a hairline down each column seam, and the
-    // today cell's cyan -> violet glowing pill behind its number. Both fade
-    // in with the morph, so the pill never sits on the collapsed bar.
+    // The idle hub's furniture: a hairline down each column seam, the today
+    // cell's 26 px gradient disc, a vector-bell fallback for notification cards
+    // without an icon, and the battery glyph beside the status row. All fade in
+    // with the morph, so none sits on the collapsed bar.
     if (m_expansion == IslandExpansion::IdleHub && m_morphProgress > 0.5) {
         const double hubFade = (m_morphProgress - 0.5) * 2.0;
         const double contentW = bounds.width - 2 * IslandMetrics::kContentPaddingH;
@@ -1311,15 +1575,77 @@ void IslandView::paint(ui::Painter &painter)
             painter.fillRoundedRect(ui::RectF{seamX - 0.5, seamY, 1, seamH}, 0.5,
                                     ui::Color::rgb(0xFFFFFFu).withAlpha(0.08 * hubFade));
         }
+
+        // Today: a 26 px cyan -> violet gradient disc behind the bold white date.
         if (m_hubTodayCell >= 0 && m_hubTodayCell < 42) {
             const ui::RectF cell = m_hubDates[size_t(m_hubTodayCell)]->geometry();
-            const ui::RectF pill{cell.x + 3, cell.y + 2, cell.width - 6, cell.height - 4};
+            const double d = 26;
+            const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
             ui::LinearGradient glow;
-            glow.start = {pill.x, pill.y};
-            glow.end = {pill.x + pill.width, pill.y + pill.height};
+            glow.start = {disc.x, disc.y};
+            glow.end = {disc.x + disc.width, disc.y + disc.height};
             glow.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(hubFade)},
                           {1.0, ui::Color::rgb(0x9B6BFFu).withAlpha(hubFade)}};
-            painter.fillRoundedRect(pill, pill.height / 2, glow);
+            painter.fillRoundedRect(disc, d / 2.0, glow);
+        }
+
+        // The notification fallback: where a card's app icon did not resolve, a
+        // 28 px rounded square with a crisp vector bell stands in, so the left
+        // edge is never a blank gap.
+        for (size_t i = 0; i < m_hubNotifRows.size(); ++i) {
+            if (!m_hubNotifRows[i]->isVisible() || !m_hubNotifIcons[i]->source().empty())
+                continue;
+            const ui::RectF r = m_hubNotifRows[i]->geometry();
+            const double side = 28;
+            const ui::RectF box{r.x + 10, r.y + (r.height - side) / 2.0, side, side};
+            painter.drawRoundedRect(box, ui::RoundedShape{8, 0, ui::Corners::Circular},
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.08 * hubFade), 1,
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.10 * hubFade));
+            // A small bell centred in the box.
+            const double bcx = box.x + side / 2.0;
+            const double bcy = box.y + side / 2.0;
+            ui::Path bell;
+            bell.moveTo(bcx - 5, bcy + 3);
+            bell.cubicTo(bcx - 5, bcy - 1, bcx - 5, bcy - 6, bcx, bcy - 6);
+            bell.cubicTo(bcx + 5, bcy - 6, bcx + 5, bcy - 1, bcx + 5, bcy + 3);
+            bell.lineTo(bcx - 5, bcy + 3);
+            bell.close();
+            painter.fillPath(bell, ui::Color::rgb(0x94A3B8u).withAlpha(hubFade));
+            painter.fillEllipse(ui::RectF{bcx - 1.5, bcy + 3.5, 3, 3},
+                                ui::Color::rgb(0x94A3B8u).withAlpha(hubFade));
+        }
+
+        // The battery: an 18x10 rounded outline with a terminal nub, a dynamic
+        // fill bar and a tiny lightning bolt while charging — 8 px left of the
+        // status label.
+        if (m_hubBattery->isVisible()) {
+            const ui::RectF label = m_hubBattery->geometry();
+            const ui::RectF bat{label.x - 8 - 18, label.y + (label.height - 10) / 2.0, 18, 10};
+            const ui::Color batInk = ui::Color::rgb(0x94A3B8u).withAlpha(hubFade);
+            ui::Path outline;
+            outline.addRoundedRect(bat, 2.5, 2.5);
+            painter.fillPath(outline.stroked(1.2, ui::LineCap::Round, ui::LineJoin::Round), batInk);
+            // The terminal nub.
+            painter.fillRect(ui::RectF{bat.x + bat.width, bat.y + 3, 1.5, 4}, batInk);
+            // The dynamic fill bar: green when healthy, amber when low.
+            const double fillW = (bat.width - 3) * std::clamp(m_hubData.batteryPercent / 100.0, 0.0, 1.0);
+            const ui::Color fillInk = ui::Color::rgb(m_hubData.batteryPercent <= 20 ? 0xF59E0Bu : 0x4ADE80u)
+                                          .withAlpha(hubFade);
+            painter.fillRoundedRect(ui::RectF{bat.x + 1.5, bat.y + 1.5, fillW, bat.height - 3}, 1, fillInk);
+            // A tiny lightning bolt while charging.
+            if (m_hubData.charging) {
+                const double cx = bat.x + bat.width / 2.0;
+                const double cy = bat.y + bat.height / 2.0;
+                ui::Path bolt;
+                bolt.moveTo(cx + 1, cy - 3.5);
+                bolt.lineTo(cx - 1.5, cy + 0.5);
+                bolt.lineTo(cx, cy + 0.5);
+                bolt.lineTo(cx - 1, cy + 3.5);
+                bolt.lineTo(cx + 1.5, cy - 0.5);
+                bolt.lineTo(cx, cy - 0.5);
+                bolt.close();
+                painter.fillPath(bolt, ui::Color::rgb(0x0E101Au).withAlpha(hubFade));
+            }
         }
     }
 
@@ -1355,13 +1681,16 @@ void IslandView::paint(ui::Painter &painter)
                 painter.fillPath(moon, ui::Color::rgb(0xCBD5E1u).withAlpha(0.92 * barFade));
             } else {
                 painter.drawSvg(panel::artwork("bell-symbolic", true), ui::RectF{bx, by, side, side},
-                                ui::Color::rgb(0xFFFFFFu).withAlpha(0.85 * barFade));
+                                ui::Color::rgb(0xFFFFFFu).withAlpha(0.9 * barFade));
                 if (m_unreadCount > 0) {
-                    // The compact glowing unread badge at the bell's crown.
-                    const ui::RectF badge{bx + side - 4, by - 3, 8, 8};
-                    painter.drawShadow(badge, badge.width / 2, 3,
-                                       ui::Color::rgb(0x5CE1E6u).withAlpha(0.55 * barFade));
-                    painter.fillEllipse(badge, ui::Color::rgb(0x5CE1E6u).withAlpha(0.95 * barFade));
+                    // One clean badge: a 14 px warm-amber disc with a 1.5 px
+                    // dark cutout ring at the bell's top-right. The crisp count
+                    // label (positioned in layout) sits over it; the badge is
+                    // hidden entirely when the count is zero.
+                    const ui::RectF badge{bx + side - 3, by - 5, 14, 14};
+                    painter.drawRoundedRect(badge, ui::RoundedShape{7, 0, ui::Corners::Circular},
+                                            ui::Color::rgb(0xF59E0Bu).withAlpha(barFade), 1.5,
+                                            ui::Color::rgb(0x0E101Au).withAlpha(barFade));
                 }
             }
         }
@@ -1408,9 +1737,12 @@ void IslandView::paint(ui::Painter &painter)
     // The icon fallback: for media, a prominent cyan -> violet gradient
     // placeholder is always painted — the ImageView paints the cover art over
     // it when there is one, and it shows through when the art is absent or has
-    // not loaded. The other activities get a tinted circle.
+    // not loaded. The other activities get a tinted circle. The idle clock has
+    // no art and no task indicator, so its orphaned icon layer is skipped
+    // entirely — no stray disc on the pill or behind the hub.
+    const bool idleClock = m_activity.id == "clock";
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
-    if (m_iconRect.width > 0) {
+    if (m_iconRect.width > 0 && !idleClock) {
         if (mediaCard) {
             ui::LinearGradient grad;
             grad.start = {m_iconRect.x, m_iconRect.y};
