@@ -459,6 +459,9 @@ private:
     double m_ringPhase = 0;
     // True while a scrubber press is down, so the seek follows the drag.
     bool m_seeking = false;
+    // The last fraction sent while scrubbing, so pointer noise over the same
+    // fraction does not spam the player with duplicate seeks.
+    double m_lastSeekFraction = -1;
 };
 
 } // namespace bayu::shell

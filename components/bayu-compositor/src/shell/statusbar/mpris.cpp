@@ -262,8 +262,13 @@ void MprisPlayer::previous()
 
 void MprisPlayer::seek(double seconds)
 {
-    if (canControl())
-        m_player.send("Seek", int64_t(seconds * 1e6));
+    if (!canControl())
+        return;
+    const int64_t microseconds = int64_t(std::max(0.0, seconds) * 1e6);
+    m_player.send("Seek", microseconds);
+    // Optimistic cache: the next periodic Position query confirms the seek,
+    // while consumers see the requested position right away.
+    m_playerProperties["Position"] = dbus::Variant(microseconds);
 }
 
 static bool playing(const MprisPlayer &player)

@@ -2055,6 +2055,11 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
     };
     if (onScrubber(event)) {
         m_seeking = true;
+        m_lastSeekFraction = -1;
+    } else if (m_expanded && m_visualizerRect.width > 0 && inRect(m_visualizerRect, event.position)) {
+        // The waveform is a decorative visualizer, not a scrubber: dragging
+        // over it must neither seek nor collapse the card.
+        return;
     } else if (m_morphProgress < 0.5 && m_slots.secondary && m_secondarySize.width > 0) {
         // The secondary bubble's hit area is its bubble, a little past the label.
         const ui::RectF g = m_secondary->geometry();
@@ -2092,18 +2097,23 @@ void IslandView::pointerMove(const ui::PointerEvent &event)
 
 bool IslandView::onScrubber(const ui::PointerEvent &event) const
 {
-    // A generous band around the thin track, so a near miss still seeks;
-    // only while the card is actually open on a media scrubber.
+    // A generous vertical band around the thin track, so a near miss still
+    // seeks; horizontally it is strictly the scrubber itself (column 1), so
+    // the visualizer and controls beside it never start a seek.
+    const double left = m_progressRect.x - 2;
+    const double right = m_progressRect.x + m_progressRect.width + 2;
     return m_activity.category == IslandActivity::Category::Media && m_activity.length > 0 &&
            m_progressRect.width > 0 && m_morphProgress >= 0.5 &&
+           event.position.x >= left && event.position.x <= right &&
            event.position.y >= m_progressRect.y - 12 && event.position.y <= m_progressRect.y + m_progressRect.height + 12;
 }
 
 void IslandView::seekAt(const ui::PointerEvent &event)
 {
-    if (!onScrubber(event))
-        return;
     const double fraction = std::clamp((event.position.x - m_progressRect.x) / m_progressRect.width, 0.0, 1.0);
+    if (std::abs(fraction - m_lastSeekFraction) < 0.001)
+        return;
+    m_lastSeekFraction = fraction;
     if (onSeek)
         onSeek(fraction);
 }

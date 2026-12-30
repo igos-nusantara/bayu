@@ -158,8 +158,16 @@ Island::Island(Shell *shell, std::string settingsPath)
     m_view->onActionTaken = [this](const std::string &id) { actionTaken(id); };
     // A scrubber press seeks the player to that fraction of the track.
     m_view->onSeek = [this](double fraction) {
-        if (m_services && m_current.length > 0)
-            m_services->mediaSeek(fraction * m_current.length);
+        if (!m_services || m_current.length <= 0)
+            return;
+        const double position = std::clamp(fraction, 0.0, 1.0) * m_current.length;
+        m_services->mediaSeek(position);
+        // Follow the pointer immediately rather than waiting for the next
+        // MPRIS poll, and re-anchor the estimator at the requested position.
+        m_lastRealPosition = position;
+        m_positionAnchor = std::chrono::steady_clock::now();
+        m_lastPolledPosition = position;
+        m_view->updateScrubber(position, m_current.length);
     };
     // The collapsed bar's secondary bubble focuses its compact card; the
     // overflow cluster opens the Quick Status Drawer.
