@@ -268,4 +268,31 @@ TEST(IslandStyleTest, contrastInk)
     EXPECT_EQ(islandContrastInk(0x1A1A1Au), 0xFFFFFFu); // dark fill: white ink
 }
 
+// --- islandNotchPath ---
+
+TEST(IslandNotchPathTest, boundsMatchTheContainer)
+{
+    // Compact, Split and Expanded-ish sizes.
+    for (const auto &[w, h, r] : {std::tuple{180.0, 36.0, 18.0},
+                                  std::tuple{260.0, 36.0, 18.0},
+                                  std::tuple{360.0, 134.0, 22.0},
+                                  std::tuple{640.0, 145.0, 22.0}}) {
+        const auto path = islandNotchPath(w, h, r);
+        const auto bounds = path.boundingRect();
+        EXPECT_NEAR(bounds.x, 0.0, 0.5);
+        EXPECT_NEAR(bounds.y, 0.0, 0.5);
+        EXPECT_NEAR(bounds.width, w, 0.5);
+        EXPECT_NEAR(bounds.height, h, 0.5);
+    }
+}
+
+TEST(IslandNotchPathTest, theNotchDipsIntoTheShape)
+{
+    const auto path = islandNotchPath(360.0, 134.0, 22.0);
+    // Top-centre, just below the top edge: in the concave notch, outside the fill.
+    EXPECT_FALSE(path.contains({180.0, 4.0}));
+    // Lower down, in the body: inside.
+    EXPECT_TRUE(path.contains({180.0, 80.0}));
+}
+
 } // namespace

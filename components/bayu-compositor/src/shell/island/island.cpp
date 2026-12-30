@@ -379,10 +379,10 @@ void Island::place()
 
 void Island::applyGlass()
 {
-    // The Dynamic Island look: a dark, near-opaque pill in both light and dark
-    // themes, as Apple's island is a black cutout with light content. The
-    // activity's accent carries through its icon, so the glass stays dark.
-    render::GlassParams glass = popupGlass(0.07, 0.07, 0.08, 0.90);
+    // The glassmorphism base: a dark, translucent backdrop blur. The view
+    // paints the notch-shaped dark tint and luminous border over it, so the
+    // blurred desktop shows through for the frosted-glass look.
+    render::GlassParams glass = popupGlass(0.07, 0.07, 0.08, 0.55);
     m_window->setBackgroundBlur(
             base::Rect(0, 0, int(std::lround(m_geometry.width)), int(std::lround(m_geometry.height))),
             int(std::lround(m_geometry.radius)),

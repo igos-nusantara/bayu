@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "shell/island/island_activity.h"
+#include "ui/path.h"
 
 namespace bayu::shell {
 
@@ -23,7 +24,8 @@ namespace bayu::shell {
 struct IslandMetrics
 {
     static constexpr double kCollapsedHeight = 36;
-    static constexpr double kExpandedRadius = 14;
+    // The expanded card's corner radius, in the 18–28 px notch band.
+    static constexpr double kExpandedRadius = 22;
     static constexpr double kComfortableWidth = 360;
     static constexpr double kCompactWidth = 300;
     static constexpr double kPadding = 14;
@@ -75,6 +77,47 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
     const double height = expanded ? islandExpandedHeight(activity) : IslandMetrics::kCollapsedHeight;
     const double radius = expanded ? IslandMetrics::kExpandedRadius : height / 2;
     return IslandGeometry{width, height, radius};
+}
+
+// The island's container outline: a rounded rect whose top edge carries a
+// smooth concave inverted-U cutout — the notch — at its centre, built from
+// cubic bezier fillets. Pure geometry, so a test can check its bounds without
+// a scene. `radius` rounds the four corners; the cutout dips into the shape.
+inline ui::Path islandNotchPath(double width, double height, double radius)
+{
+    // The cubic approximation of a quarter circle (kappa).
+    constexpr double k = 0.5523;
+    const double r = std::min(radius, std::min(width, height) / 2.0);
+    const double cx = width / 2.0;
+    // The notch: its half-width and how deep it dips, bounded by the shape.
+    const double notchHalf = std::clamp(width * 0.17, 36.0, 96.0);
+    const double notchDepth = std::min(height * 0.32, r * 0.9);
+
+    ui::Path path;
+    path.moveTo(r, 0);
+    // Top edge to the notch's left shoulder.
+    path.lineTo(cx - notchHalf, 0);
+    // The concave cutout: dip down and back up through smooth cubic fillets.
+    path.cubicTo(cx - notchHalf * 0.45, 0, cx - notchHalf * 0.45, notchDepth, cx, notchDepth);
+    path.cubicTo(cx + notchHalf * 0.45, notchDepth, cx + notchHalf * 0.45, 0, cx + notchHalf, 0);
+    // Top edge to the top-right corner.
+    path.lineTo(width - r, 0);
+    // Top-right corner.
+    path.cubicTo(width - r + r * k, 0, width, r - r * k, width, r);
+    // Right edge.
+    path.lineTo(width, height - r);
+    // Bottom-right corner.
+    path.cubicTo(width, height - r + r * k, width - r + r * k, height, width - r, height);
+    // Bottom edge.
+    path.lineTo(r, height);
+    // Bottom-left corner.
+    path.cubicTo(r - r * k, height, 0, height - r + r * k, 0, height - r);
+    // Left edge.
+    path.lineTo(0, r);
+    // Top-left corner.
+    path.cubicTo(0, r - r * k, r - r * k, 0, r, 0);
+    path.close();
+    return path;
 }
 
 // The readable ink over a solid fill: near-black on light fills, white on

@@ -171,13 +171,14 @@ IslandView::IslandView()
     m_art->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
     m_art->setCornerRadius(10);
     m_title = addChild<ui::Label>();
-    m_title->setWeight(600);
+    m_title->setFontSize(15);
+    m_title->setWeight(700);
     m_title->setElide(ui::Label::Elide::Right);
     m_title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
     m_subtitle = addChild<ui::Label>();
-    m_subtitle->setFontSize(12);
+    m_subtitle->setFontSize(13);
     m_subtitle->setElide(ui::Label::Elide::Right);
-    m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
+    m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(0xC9C9C9u)));
     m_progress = addChild<ui::Label>();
     m_progress->setFontSize(12);
     m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
@@ -396,6 +397,32 @@ void IslandView::layout()
 
 void IslandView::paint(ui::Painter &painter)
 {
+    const ui::RectF bounds = localRect();
+
+    // The glassmorphism shell: a deep translucent dark tint clipped to the
+    // notch-shaped container, then a luminous gradient border along it. The
+    // window's backdrop blur shows through the tint.
+    const ui::Path shell = islandNotchPath(bounds.width, bounds.height, m_drawn.radius);
+    painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.78));
+
+    // The luminous border: a thin ring (the outer and inner outlines, even-odd)
+    // filled with the cyan -> violet -> magenta accent gradient.
+    constexpr double kBorderWidth = 1.2;
+    ui::Path ring;
+    ring.setFillRule(ui::Path::FillRule::EvenOdd);
+    ring.addPath(islandNotchPath(bounds.width, bounds.height, m_drawn.radius));
+    ui::Path inner = islandNotchPath(bounds.width - 2 * kBorderWidth, bounds.height - 2 * kBorderWidth,
+                                     std::max(m_drawn.radius - kBorderWidth, 0.0));
+    inner.translate(kBorderWidth, kBorderWidth);
+    ring.addPath(inner);
+    ui::LinearGradient border;
+    border.start = {0, 0};
+    border.end = {bounds.width, 0};
+    border.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(0.42)},
+                    {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.42)},
+                    {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.42)}};
+    painter.fillPath(ring, border);
+
     // The icon: the activity's accent, or the theme's blue. It pops over the
     // dark island. When the album art resolved to a local file, the ImageView
     // takes this place and the tinted circle is not drawn.
