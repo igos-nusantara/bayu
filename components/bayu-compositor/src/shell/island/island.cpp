@@ -36,6 +36,7 @@ static const base::LogCategory cfIsland("bayu.shell.island");
 
 // The island collapses this long after the pointer last changed over it.
 static constexpr std::chrono::milliseconds kCollapseDelay{6000};
+static constexpr std::chrono::milliseconds kPeekCollapseDelay{4000};
 
 // The current local time in milliseconds since the epoch.
 static int64_t nowEpochMs()
@@ -128,6 +129,7 @@ Island::Island(Shell *shell, std::string settingsPath)
     : m_shell(shell)
     , m_settingsPath(std::move(settingsPath))
     , m_collapseTimer(core::mainLoop())
+    , m_peekTimer(core::mainLoop())
     , m_clockTimer(core::mainLoop())
 {
     // The Settings > Desktop toggle, read now like the status bar's layout:
@@ -199,6 +201,15 @@ Island::Island(Shell *shell, std::string settingsPath)
     m_collapseTimer.setSingleShot(true);
     m_collapseTimer.setInterval(kCollapseDelay);
     m_collapseTimer.onTimeout = [this] { setExpanded(false); };
+    m_peekTimer.setSingleShot(true);
+    m_peekTimer.setInterval(kPeekCollapseDelay);
+    m_peekTimer.onTimeout = [this] {
+        // The pointer took over (the hover handler owns the collapse now):
+        // leaving the card armed it there instead.
+        if (m_view->isHovered())
+            return;
+        setExpanded(false);
+    };
 
     // The optimistic playback rebuild runs on a fresh event-loop turn, after
     // the pointer release that requested it has finished.
@@ -578,15 +589,30 @@ void Island::showActivity(IslandActivity activity)
         return;
     // The concurrent registry: replace in place when the id is already shown,
     // otherwise add. The bar re-arbitrates by priority.
+    const std::string activityId = activity.id;
+    const IslandActivity::Attention attention = activity.attention;
+    bool isNew = true;
     for (IslandActivity &existing : m_activities) {
-        if (existing.id == activity.id) {
+        if (existing.id == activityId) {
             existing = std::move(activity);
-            refreshSlots();
-            return;
+            isNew = false;
+            break;
         }
     }
-    m_activities.push_back(std::move(activity));
+    if (isNew)
+        m_activities.push_back(std::move(activity));
     refreshSlots();
+    // An activity that asks to be surfaced (a task that has run long enough,
+    // a conflict, an error) auto-expands the island once. Routine updates
+    // carry Attention::None and never do.
+    if (attention != IslandActivity::Attention::None) {
+        for (const IslandActivity &registered : m_activities) {
+            if (registered.id == activityId) {
+                maybePeek(registered);
+                break;
+            }
+        }
+    }
 }
 
 void Island::updateActivity(IslandActivity activity)
@@ -786,6 +812,7 @@ void Island::setExpanded(bool expanded)
     if (expanded == m_expanded)
         return;
     m_expanded = expanded;
+    m_peekTimer.stop();
     if (!expanded) {
         // Collapsing drops any secondary-bubble focus, so the collapsed pill
         // and the next expansion show the primary activity again.
@@ -818,6 +845,30 @@ void Island::setExpanded(bool expanded)
         m_collapseTimer.stop();
     }
     emitPropertiesChanged();
+}
+
+void Island::maybePeek(const IslandActivity &activity)
+{
+    // Never steal the card from a user who is already looking at it, and
+    // never peek while the island is disabled.
+    if (!m_islandEnabled || m_expanded)
+        return;
+    if (m_view->isHovered())
+        return;
+    // If the peeked activity is not the primary (the user is watching
+    // media), focus it so the expansion shows the file operation rather
+    // than the media card.
+    if (m_slots.primary && m_slots.primary->id != activity.id) {
+        m_focusedId = activity.id;
+        m_current = activity;
+        m_view->setActivity(m_current, true);
+        m_view->setExpansion(IslandExpansion::Compact);
+    }
+    setExpanded(true);
+    if (activity.attention == IslandActivity::Attention::Peek)
+        m_peekTimer.start();
+    // Interrupt leaves the collapse to the pointer/collapse timer like any
+    // other expansion.
 }
 
 IslandState Island::state() const

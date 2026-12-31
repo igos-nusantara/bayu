@@ -47,6 +47,19 @@ struct IslandActivity
         bool operator==(const Action &) const = default;
     };
 
+    // How strongly the island should surface a newly-shown activity. None
+    // leaves expansion to the pointer, as usual; Peek expands the island
+    // briefly and collapses it again on its own; Interrupt expands once and
+    // leaves the card to the user. Set only on state transitions (a task
+    // that has run long enough, a conflict appearing, an error arriving),
+    // never on routine progress updates. Internal to the shell: not carried
+    // on the org.bayu.Island D-Bus API.
+    enum class Attention {
+        None,
+        Peek,
+        Interrupt,
+    };
+
     // The exporter's own string; an update with the same id replaces.
     std::string id;
     Kind kind = Kind::Status;
@@ -73,6 +86,8 @@ struct IslandActivity
     std::optional<uint32_t> accent;
     // The compact density: the narrow card and the tighter metrics.
     bool compact = false;
+    // How strongly a new activity asks to be surfaced (see Attention).
+    Attention attention = Attention::None;
     // Higher takes the island from a lower one; the internal triggers
     // (recording, agent control) sit above any app's own.
     int priority = 10;

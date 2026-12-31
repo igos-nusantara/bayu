@@ -6,6 +6,7 @@
 // mapper, and the monitor following a fake org.bayu.FileOperations daemon on
 // a private session bus.
 
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -375,4 +376,96 @@ TEST(FileOperationsMonitorTest, ClosingTheCardStopsTrackingIt)
     fake.change(path, {{"progress", dbus::Variant(progressMap(false, true, 50, 100, 1, 1))}});
     test::runFor(std::chrono::milliseconds(80));
     EXPECT_EQ(shown.size(), shownCount);
+}
+
+TEST(FileOperationsMonitorTest, LongRunningSignificantTaskPeeksOnce)
+{
+    test::DBusTestClient client;
+    FakeFileOperations fake(client.connection.get());
+    constexpr uint64_t kBig = uint64_t(200) * 1024 * 1024; // 200 MB
+    const std::string path = fake.addTask("11", copySnapshot(0, kBig), /*announce=*/false);
+
+    std::vector<IslandActivity> shown;
+    FileOperationsMonitor monitor(sessionBus());
+    monitor.setUpdateInterval(std::chrono::milliseconds(5));
+    monitor.showActivity = [&](const IslandActivity &activity) { shown.push_back(activity); };
+    monitor.start();
+    ASSERT_TRUE(test::runUntil([&] { return !shown.empty(); }));
+    EXPECT_EQ(shown.back().attention, IslandActivity::Attention::None); // nothing yet
+
+    // The task keeps running well past the peek delay: one Peek, once.
+    test::runFor(std::chrono::milliseconds(1600));
+    const size_t peeks = std::count_if(shown.begin(), shown.end(), [](const IslandActivity &a) {
+        return a.attention == IslandActivity::Attention::Peek;
+    });
+    EXPECT_EQ(peeks, 1u);
+}
+
+TEST(FileOperationsMonitorTest, SmallTaskNeverPeeks)
+{
+    test::DBusTestClient client;
+    FakeFileOperations fake(client.connection.get());
+    const std::string path = fake.addTask("12", copySnapshot(0, 512), /*announce=*/false);
+
+    std::vector<IslandActivity> shown;
+    FileOperationsMonitor monitor(sessionBus());
+    monitor.setUpdateInterval(std::chrono::milliseconds(5));
+    monitor.showActivity = [&](const IslandActivity &activity) { shown.push_back(activity); };
+    monitor.start();
+    ASSERT_TRUE(test::runUntil([&] { return !shown.empty(); }));
+    test::runFor(std::chrono::milliseconds(1600));
+    const size_t surfaced = std::count_if(shown.begin(), shown.end(), [](const IslandActivity &a) {
+        return a.attention != IslandActivity::Attention::None;
+    });
+    EXPECT_EQ(surfaced, 0u);
+}
+
+TEST(FileOperationsMonitorTest, ConflictPeeksImmediatelyAndOnlyOncePerEpisode)
+{
+    test::DBusTestClient client;
+    FakeFileOperations fake(client.connection.get());
+    const std::string path = fake.addTask("13", copySnapshot(10, 100), /*announce=*/false);
+
+    std::vector<IslandActivity> shown;
+    FileOperationsMonitor monitor(sessionBus());
+    monitor.setUpdateInterval(std::chrono::milliseconds(5));
+    monitor.showActivity = [&](const IslandActivity &activity) { shown.push_back(activity); };
+    monitor.start();
+    ASSERT_TRUE(test::runUntil([&] { return !shown.empty(); }));
+    test::roundTrip(sessionBus());
+
+    fake.change(path, {{"waitingForConflict", dbus::Variant(true)}});
+    ASSERT_TRUE(test::runUntil([&] {
+        return !shown.empty() && shown.back().attention == IslandActivity::Attention::Peek;
+    }));
+    // A further progress tick during the same conflict does not re-peek.
+    fake.change(path, {{"progress", dbus::Variant(progressMap(false, true, 20, 100, 1, 1))}});
+    test::runFor(std::chrono::milliseconds(100));
+    const size_t peeks = std::count_if(shown.begin(), shown.end(), [](const IslandActivity &a) {
+        return a.attention == IslandActivity::Attention::Peek;
+    });
+    EXPECT_EQ(peeks, 1u);
+}
+
+TEST(FileOperationsMonitorTest, ErrorPeeksInterruptOnce)
+{
+    test::DBusTestClient client;
+    FakeFileOperations fake(client.connection.get());
+    const std::string path = fake.addTask("14", copySnapshot(10, 100), /*announce=*/false);
+
+    std::vector<IslandActivity> shown;
+    FileOperationsMonitor monitor(sessionBus());
+    monitor.setUpdateInterval(std::chrono::milliseconds(5));
+    monitor.showActivity = [&](const IslandActivity &activity) { shown.push_back(activity); };
+    monitor.start();
+    ASSERT_TRUE(test::runUntil([&] { return !shown.empty(); }));
+    test::roundTrip(sessionBus());
+
+    fake.finish(path, {{"finished", dbus::Variant(true)},
+                       {"errorCode", dbus::Variant(int32_t(1))},
+                       {"errorString", dbus::Variant(std::string("Disk penuh"))}});
+    ASSERT_TRUE(test::runUntil([&] {
+        return !shown.empty() && shown.back().attention == IslandActivity::Attention::Interrupt;
+    }));
+    EXPECT_EQ(shown.back().category, IslandActivity::Category::CriticalAlert);
 }

@@ -15,6 +15,13 @@ namespace dbus = base::dbus;
 
 namespace {
 
+// A task has to be at least this big (or this many items) before the island
+// peeks open for it; smaller tasks finish too quickly to be worth a pop-up.
+constexpr uint64_t kPeekTotalBytes = 10 * 1024 * 1024; // 10 MB
+constexpr uint64_t kPeekTotalItems = 20;
+// ... and it has to still be running this long after it first appeared.
+constexpr auto kPeekDelay = std::chrono::milliseconds(1200);
+
 constexpr const char *kService = "org.bayu.FileOperations";
 constexpr const char *kManagerPath = "/org/bayu/FileOperations";
 constexpr const char *kManagerInterface = "org.bayu.FileOperations.Manager1";
@@ -92,6 +99,7 @@ void FileOperationsMonitor::adopt(const std::string &path)
     entry.path = path;
     entry.activityId = activityId;
     entry.task = dbus::Proxy(m_bus, kService, path, kTaskInterface);
+    entry.firstSeen = std::chrono::steady_clock::now();
     // Subscribe before asking for the snapshot so no early update is lost.
     entry.changed = entry.task.onSignal("Changed", [this, path](const dbus::Message &message) {
         dbus::VariantMap update;
@@ -109,6 +117,12 @@ void FileOperationsMonitor::adopt(const std::string &path)
     if (!inserted)
         return;
     m_activityToPath[activityId] = path;
+    // Keep the tick alive so a long-running task is noticed even if the
+    // daemon never sends another signal.
+    ensureTick();
+    // Keep the tick alive so a long-running task is noticed even if the
+    // daemon never sends another signal.
+    ensureTick();
 
     // GetSnapshot fills the full state and is the task's first appearance.
     m_calls.track([this, path, task](std::function<void()> finished) {
@@ -183,8 +197,53 @@ void FileOperationsMonitor::publishNow(TaskEntry &entry)
         return;
     snapshot.canceling = entry.canceling;
     entry.dirty = false;
+    IslandActivity activity = fileOperationActivity(entry.activityId, snapshot);
+    if (snapshot.errorCode != 0) {
+        // First error for this task: surface it, just once.
+        if (!entry.errorPeeked) {
+            entry.errorPeeked = true;
+            activity.attention = IslandActivity::Attention::Interrupt;
+        }
+    } else if (!entry.finished && !entry.canceling) {
+        // The long-running peek is armed and fired by tick(), which keeps
+        // running until it has evaluated this task.
+        if (snapshot.waitingForConflict) {
+            // The operation is blocked on the user's choice: peek once per
+            // conflict episode.
+            if (!entry.conflictPeeked) {
+                entry.conflictPeeked = true;
+                activity.attention = IslandActivity::Attention::Peek;
+            }
+        } else {
+            entry.conflictPeeked = false; // re-arm for a future conflict
+        }
+    }
+    if (entry.peekPending) {
+        entry.peekPending = false;
+        activity.attention = IslandActivity::Attention::Peek;
+    }
     if (showActivity)
-        showActivity(fileOperationActivity(entry.activityId, snapshot));
+        showActivity(std::move(activity));
+}
+
+void FileOperationsMonitor::armLongRunningPeek(TaskEntry &entry, std::chrono::steady_clock::time_point now)
+{
+    if (entry.peeked || entry.finished || entry.canceling)
+        return;
+    if (now - entry.firstSeen < kPeekDelay)
+        return;
+    // One evaluation per task, whether or not it ends up peeking: small and
+    // instant tasks never pop the island open.
+    entry.peeked = true;
+    FileOperationSnapshot snapshot;
+    if (!fileOperationSnapshotFromMap(entry.snapshot, snapshot))
+        return;
+    const bool significant = snapshot.progress.totalsKnown
+        && (snapshot.progress.totalBytes >= kPeekTotalBytes || snapshot.progress.totalItems >= kPeekTotalItems);
+    if (significant) {
+        entry.peekPending = true;
+        entry.dirty = true;
+    }
 }
 
 void FileOperationsMonitor::tick()
@@ -204,12 +263,16 @@ void FileOperationsMonitor::tick()
             ++it;
             continue;
         }
+        armLongRunningPeek(entry, now);
         if (entry.dirty)
             publishNow(entry);
         ++it;
     }
     const bool keepTicking = std::any_of(m_tasks.begin(), m_tasks.end(), [](const auto &item) {
-        return item.second.dirty || item.second.finished;
+        // Running tasks keep the timer alive until the long-running peek
+        // has been evaluated at least once.
+        return item.second.dirty || item.second.finished
+            || (!item.second.finished && !item.second.peeked);
     });
     if (!keepTicking)
         m_tick.stop();

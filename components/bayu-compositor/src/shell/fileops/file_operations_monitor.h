@@ -61,12 +61,23 @@ private:
         bool dirty = false;
         bool canceling = false;
         std::chrono::steady_clock::time_point hideAt{};
+        // The smart auto-expand ("peek") bookkeeping: when the task first
+        // showed up, and which one-shot peeks already fired.
+        std::chrono::steady_clock::time_point firstSeen{};
+        bool peeked = false;
+        bool peekPending = false;
+        bool conflictPeeked = false;
+        bool errorPeeked = false;
     };
 
     void adopt(const std::string &path);
     void onChanged(const std::string &path, const base::dbus::VariantMap &update);
     void onFinished(const std::string &path, const base::dbus::VariantMap &snapshot);
     void publishNow(TaskEntry &entry);
+    // One-shot evaluation per running task: once it has been alive for
+    // kPeekDelay, decide whether it is significant enough to peek open the
+    // island. Fires even when the daemon sends no signals.
+    void armLongRunningPeek(TaskEntry &entry, std::chrono::steady_clock::time_point now);
     void tick();
     void ensureTick();
 

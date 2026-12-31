@@ -144,6 +144,11 @@ private:
     void onHubToggle(const std::string &id);
     void cycleAudioOutput();
     void startLocalTimer();
+    // Auto-expands the island once for an activity that asks to be surfaced
+    // (Attention::Peek/Interrupt): skipped while the pointer is over the
+    // card or the island is already expanded, and Peek re-collapses a few
+    // seconds later on its own. No-op for Attention::None.
+    void maybePeek(const IslandActivity &activity);
 
     Shell *m_shell;
     // The shell's settings file, read for Shell/Island at start and written
@@ -168,6 +173,8 @@ private:
     // The geometry drawn now, as the view reports it.
     IslandGeometry m_geometry;
     base::Timer m_collapseTimer;
+    // Auto-collapses a Peek expansion a few seconds after it opened.
+    base::Timer m_peekTimer;
     // Keeps the idle clock baseline current, so the island is never blank.
     base::Timer m_clockTimer;
     // Advances a playing track's scrubber between MPRIS property changes.
