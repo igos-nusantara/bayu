@@ -890,20 +890,27 @@ void Island::applyGlass()
 
 void Island::actionTaken(const std::string &id)
 {
+    // Copy the id: hiding or rebuilding the activity can replace the action
+    // callback that passed it, leaving the reference dangling.
+    const std::string actionId = id;
     if (m_current.id.empty())
         return;
-    if (id == "close") {
+    if (actionId == "close") {
         // The clock is the persistent baseline; its close action is ignored.
-        if (m_current.id != "clock")
-            hideActivity(m_current.id);
+        if (m_current.id != "clock") {
+            const std::string activityId = m_current.id;
+            hideActivity(activityId);
+            if (onActivityAction)
+                onActivityAction(activityId, actionId);
+        }
         return;
     }
     // The media controls drive the session's media service; its `changed`
     // comes back through onServicesChanged and refreshes the pill.
     if (m_services && m_current.id == "media") {
-        if (id == "media-previous") {
+        if (actionId == "media-previous") {
             m_services->mediaPrevious();
-        } else if (id == "media-play") {
+        } else if (actionId == "media-play") {
             m_services->mediaPlay();
             // Reflect the intent on the next event-loop turn; some players
             // (notably a Flatpak Chromium over its D-Bus proxy) emit the status
@@ -911,16 +918,18 @@ void Island::actionTaken(const std::string &id)
             // and a second click sends Pause again instead of resuming.
             m_playbackOptimisticValue = true;
             m_playbackOptimisticTimer.start();
-        } else if (id == "media-pause") {
+        } else if (actionId == "media-pause") {
             m_services->mediaPause();
             m_playbackOptimisticValue = false;
             m_playbackOptimisticTimer.start();
-        } else if (id == "media-next") {
+        } else if (actionId == "media-next") {
             m_services->mediaNext();
         }
     }
+    if (onActivityAction)
+        onActivityAction(m_current.id, actionId);
     if (m_service)
-        m_service->emitSignal("ActionTaken", m_current.id, id);
+        m_service->emitSignal("ActionTaken", m_current.id, actionId);
 }
 
 void Island::applyOptimisticPlayback(bool playing)

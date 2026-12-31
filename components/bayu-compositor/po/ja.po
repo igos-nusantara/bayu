@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 13:26+0700\n"
+"POT-Creation-Date: 2026-12-31 10:49+0700\n"
 "PO-Revision-Date: 2026-10-25 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -15,6 +15,7 @@ msgstr ""
 
 #: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/fileops/file_operation_activity.cpp
 #: src/shell/secrets/bluetooth_pairing_dialog.cpp
 #: src/shell/secrets/secret_dialog.cpp
 msgid "Cancel"
@@ -324,6 +325,150 @@ msgstr "閉じる"
 msgid "Empty Trash"
 msgstr "ゴミ箱を空にする"
 
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying {n} item to “{destination}”"
+msgid_plural "Copying {n} items to “{destination}”"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to “{destination}”"
+msgid_plural "Moving {n} items to “{destination}”"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to Trash"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to Trash"
+msgid_plural "Moving {n} items to Trash"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy, python-brace-format
+msgid "Restoring “{name}”"
+msgstr "「{name}」の PIN を入力してください。"
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Restoring {n} item"
+msgid_plural "Restoring {n} items"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting {n} item"
+msgid_plural "Deleting {n} items"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Emptying Trash"
+msgstr "ゴミ箱を空にする"
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Renaming “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating links in “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Compressing to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Extracting to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Calculating size of “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Preparing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Stopping…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Failed"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Canceled"
+msgstr "キャンセル"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Waiting for your choice"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Waiting for password"
+msgstr "パスワードを表示"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Done"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Finishing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Working…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Working on “{name}”…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {n} item"
+msgid_plural "{processed} of {n} items"
+msgstr[0] ""
+
 #: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
 msgid "Timer"
 msgstr "タイマー"
@@ -366,10 +511,6 @@ msgid "Now playing"
 msgstr "再生していません"
 
 #: src/shell/island/island.cpp
-msgid "Privacy"
-msgstr "プライバシー"
-
-#: src/shell/island/island.cpp
 msgid "Camera and microphone are active"
 msgstr "カメラとマイクがオンです"
 
@@ -380,6 +521,10 @@ msgstr "カメラがオンです"
 #: src/shell/island/island.cpp
 msgid "Microphone is active"
 msgstr "マイクがオンです"
+
+#: src/shell/island/island.cpp
+msgid "Privacy"
+msgstr "プライバシー"
 
 #: src/shell/island/island_view.cpp
 msgid "Today: "

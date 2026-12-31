@@ -65,6 +65,7 @@
 #include "shell/launcher/launcher_window.h"
 #include "shell/menubar/menu_bar_view.h"
 #include "shell/osd/osd.h"
+#include "shell/fileops/file_operations_monitor.h"
 #include "shell/island/island.h"
 #include "shell/screenshot/screen_capture.h"
 #include "shell/screenshot/screen_grabber.h"
@@ -764,6 +765,17 @@ void CompositorShell::initShell()
         if (m_nightLight)
             m_nightLight->animateTo(on ? 1.0 : 0.0, std::chrono::milliseconds(600));
     };
+    // The file manager's operations (copy/move/delete/archive) as island live
+    // activities, with a Cancel action wired back to the task.
+    m_fileOperations = std::make_unique<shell::FileOperationsMonitor>(environment.bus);
+    shell::FileOperationsMonitor *fileOperations = m_fileOperations.get();
+    m_fileOperations->showActivity = [island](const shell::IslandActivity &activity) {
+        island->showActivity(activity);
+    };
+    m_fileOperations->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
+    island->onActivityAction = [fileOperations](const std::string &activityId, const std::string &actionId) {
+        return fileOperations->handleAction(activityId, actionId);
+    };
     // The collapsed pill's bell badge follows the notification history.
     m_shellSubscriptions.push_back(notifications->notifications().history().rowsInserted.connect(
         [island](int, int) { island->refreshIdleBadge(); }));
@@ -818,6 +830,7 @@ void CompositorShell::initShell()
         statusBarService->registerServices();
         m_updates->registerService();
         m_updates->start();
+        m_fileOperations->start();
     }
 }
 
@@ -1408,6 +1421,9 @@ CompositorShell::~CompositorShell()
     // textures before the renderer.
     m_secureScene.setPictureLoader({});
     m_wallpaper = nullptr;
+    // The file-operations monitor feeds the island; it goes before the shell
+    // that owns it.
+    m_fileOperations.reset();
     m_shell.reset();
     m_windowCycle.reset();
     m_inputManager.setGestureFilter(nullptr);

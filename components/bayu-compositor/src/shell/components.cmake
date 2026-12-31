@@ -41,6 +41,17 @@ add_library(bayu-shell-island STATIC
 target_link_libraries(bayu-shell-island PUBLIC bayu-shell)
 target_link_libraries(bayu-compositor PRIVATE bayu-shell-island)
 
+# The file manager's operations (copy/move/delete/archive) mirrored into the
+# island as live progress activities with Cancel.
+add_library(bayu-shell-fileops STATIC
+    src/shell/fileops/file_operation_activity.cpp
+    src/shell/fileops/file_operation_activity.h
+    src/shell/fileops/file_operations_monitor.cpp
+    src/shell/fileops/file_operations_monitor.h
+)
+target_link_libraries(bayu-shell-fileops PUBLIC bayu-shell-island)
+target_link_libraries(bayu-compositor PRIVATE bayu-shell-fileops)
+
 # The dock: its view, window and input on the dock's backend.
 add_library(bayu-shell-dock-view STATIC
     src/shell/dock/dock_icon.cpp

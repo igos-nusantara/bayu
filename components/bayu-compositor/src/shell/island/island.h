@@ -95,6 +95,13 @@ public:
     void updateActivity(IslandActivity activity);
     void hideActivity(std::string id);
 
+    // Custom actions of activities owned by the shell's monitors (such as
+    // file operations): called with the current activity's id and the action
+    // id, and returns true when handled. The ActionTaken D-Bus signal is
+    // still emitted. A "close" action is reported after the activity has
+    // been hidden.
+    std::function<bool(const std::string &activityId, const std::string &actionId)> onActivityAction;
+
     const IslandActivity &activity() const { return m_current; }
     bool hasActivity() const { return !m_activities.empty(); }
     bool expanded() const { return m_expanded; }
