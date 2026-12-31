@@ -24,7 +24,7 @@ namespace fm {
 inline constexpr const char* kComputerUrl = "computer:///";
 // The row under Computer: the servers and the way to add one. Neither is a
 // folder; the sidebar and FolderWindow intercept both.
-inline constexpr const char* kNetworkUrl = "network-hub:///";
+inline constexpr const char* kNetworkUrl = "network:///";
 inline constexpr const char* kAddNetworkUrl = "network-add:///";
 
 // PlacesModel: the sidebar's rows. Favourites (kept in filemanager.conf

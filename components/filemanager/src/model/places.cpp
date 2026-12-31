@@ -178,7 +178,7 @@ PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Con
     computer.url = kComputerUrl;
     computer.iconName = "computer";
     computer.expandable = true;
-    computer.expanded = true;
+    computer.expanded = false;
     insertLocation(computer, kLocations);
 
     // What Computer holds: the system folders, the two shared folders, and
@@ -209,7 +209,7 @@ PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Con
     network.iconName = "folder-remote";
     network.category = kLocations;
     network.expandable = true;
-    network.expanded = true;
+    network.expanded = false;
     m_items.push_back(std::move(network));
 
     Place addNetwork;
