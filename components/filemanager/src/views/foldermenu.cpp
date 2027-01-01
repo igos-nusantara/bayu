@@ -40,6 +40,7 @@ void triggerAction(FolderModel& model, const std::string& name)
         {"terminal", [](FolderModel& m) { m.openInTerminal(); }},
         {"wallpaper", [](FolderModel& m) { m.setWallpaperSelected(); }},
         {"properties", [](FolderModel& m) { m.openPropertiesDialog(); }},
+        {"share", [](FolderModel& m) { m.openShareDialog(); }},
         {"changeBackground", [](FolderModel& m) { m.openChangeWallpaperDialog(); }},
         {"restore", [](FolderModel& m) { m.restoreFromTrash(); }},
         {"showHidden", [](FolderModel& m) { m.setShowHiddenFiles(!m.showHiddenFiles()); }},
@@ -172,7 +173,8 @@ std::unique_ptr<ui::Menu> createFolderMenu(FolderModel& model)
     separator(selection && (model.action("terminal").visible || model.action("wallpaper").visible));
     item("terminal", selection);
     item("wallpaper", selection);
-    separator(model.action("properties").visible);
+    separator(model.action("share").visible || model.action("properties").visible);
+    item("share", true);
     item("properties", true);
     return menu;
 }

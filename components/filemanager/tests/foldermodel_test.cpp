@@ -318,6 +318,7 @@ class OpenWithHost : public fm::FolderModelHost
 public:
     void openFolders(const std::vector<std::string>&) override {}
     void showProperties(const fm::FileItemList&) override {}
+    void showShare(const fm::FileItemList&) override {}
     void showOpenWith(const std::string& url) override { openWith.push_back(url); }
     void confirmDelete(const std::vector<std::string>&) override {}
     void confirmEmptyTrash() override {}

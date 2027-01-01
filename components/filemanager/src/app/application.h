@@ -61,6 +61,7 @@ public:
     FolderWindow* openFolderWindow(const FolderPage::Start& start, ui::Window* from) override;
     void openFolders(const std::vector<std::string>& paths) override;
     void showProperties(const FileItemList& items, ui::Window* parent) override;
+    void shareFolder(const std::string& path, ui::Window* parent) override;
     void showOpenWith(const std::string& url, ui::Window* parent) override;
     void confirmDelete(const std::vector<std::string>& urls, ui::Window* parent) override;
     void confirmEmptyTrash(ui::Window* parent) override;

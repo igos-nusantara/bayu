@@ -3,8 +3,11 @@
 
 #include "dialogs/propertiesdialog.h"
 #include "core/permissions.h"
+#include "core/shares.h"
 #include "core/standardfolders.h"
+#include "dialogs/sharedialog.h"
 
+#include "base/event_loop.h"
 #include "base/i18n.h"
 #include "base/locale.h"
 #include "ui/button.h"
@@ -110,6 +113,18 @@ PropertiesDialog::PropertiesDialog(FileItemList items)
                 }
             });
 
+    if (m_stat && S_ISDIR(m_stat->st_mode)) {
+        shares::listAsync([this, alive = m_alive](std::vector<shares::Share> shares, bool available) {
+            if (!*alive)
+                return;
+            m_shareLoaded = true;
+            m_shareAvailable = available;
+            m_shareName = shares::shareNameForPath(shares, m_path);
+            rebuildContent();
+            fit();
+        });
+    }
+
     setHeader(40, 4);
     setPadding(kLargeSpacing * 1.5, kSmallSpacing, kLargeSpacing * 2 - kSmallSpacing);
     setContentFactory([this] { return createContent(); }, 0, 0);
@@ -122,6 +137,7 @@ PropertiesDialog::PropertiesDialog(FileItemList items)
 
 PropertiesDialog::~PropertiesDialog()
 {
+    *m_alive = false;
     m_cancelled->store(true);
 }
 
@@ -262,6 +278,53 @@ void PropertiesDialog::addPermissions(ui::GridLayout* form, double labelWidth)
 
 }
 
+void PropertiesDialog::addSharing(ui::GridLayout* form, double labelWidth)
+{
+    auto* label = form->addChild<ui::Label>(tr("Sharing:"));
+    label->setColor(ui::ColorId::DisabledText);
+    label->setTextAlignment(ui::Label::TextAlignment::Right);
+    label->setLayoutHints({.preferredWidth = labelWidth, .horizontalAlignment = ui::Alignment::End});
+
+    if (!m_shareLoaded) {
+        form->addChild<ui::Label>(tr("Checking..."));
+        return;
+    }
+    if (!m_shareAvailable && m_shareName.empty()) {
+        auto* hint = form->addChild<ui::Label>(tr("Samba is not installed"));
+        hint->setColor(ui::ColorId::DisabledText);
+        return;
+    }
+    auto* row = form->addChild<ui::RowLayout>();
+    row->setSpacing(kSmallSpacing);
+    row->setLayoutHints({.fillWidth = true});
+    auto* status = row->addChild<ui::Label>(
+            m_shareName.empty() ? tr("Not shared") : format(tr("Shared as “{name}”"), {{"name", m_shareName}}));
+    status->setElide(ui::Label::Elide::Middle);
+    status->setLayoutHints({.fillWidth = true});
+    auto* button = row->addChild<ui::Button>(m_shareName.empty() ? tr("Share...") : tr("Manage..."));
+    button->onClicked = [this] {
+        m_shareDialog = std::make_unique<ShareDialog>(window(), m_path, m_fileName);
+        m_shareDialog->onDone = [this, alive = m_alive] {
+            if (!*alive)
+                return;
+            shares::listAsync([this, alive](std::vector<shares::Share> shares, bool available) {
+                if (!*alive)
+                    return;
+                m_shareLoaded = true;
+                m_shareAvailable = available;
+                m_shareName = shares::shareNameForPath(shares, m_path);
+                rebuildContent();
+                fit();
+            });
+            base::EventLoop::current()->post([this, alive] {
+                if (*alive)
+                    m_shareDialog.reset();
+            });
+        };
+        m_shareDialog->show();
+    };
+}
+
 void PropertiesDialog::retranslate()
 {
     setTitle(tr("Properties"));
@@ -346,6 +409,8 @@ std::unique_ptr<ui::View> PropertiesDialog::createContent()
     }
     if (m_stat)
         addPermissions(form, labelWidth);
+    if (m_stat && S_ISDIR(m_stat->st_mode))
+        addSharing(form, labelWidth);
     return layout;
 }
 

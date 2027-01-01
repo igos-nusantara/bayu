@@ -301,6 +301,11 @@ void Application::showProperties(const FileItemList& items, ui::Window* parent)
     m_dialogs->properties(items, parent);
 }
 
+void Application::shareFolder(const std::string& path, ui::Window* parent)
+{
+    m_dialogs->shareFolder(path, parent);
+}
+
 void Application::showOpenWith(const std::string& url, ui::Window* parent)
 {
     m_dialogs->openWith(url, parent);

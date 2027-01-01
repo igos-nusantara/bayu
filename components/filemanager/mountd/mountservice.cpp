@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "mountservice.h"
+#include "ftpbackend.h"
 #include "keyring.h"
+#ifdef HAVE_LIBNFS
+#include "nfsbackend.h"
+#endif
 #include "mtpbackend.h"
 #include "mtpmonitor.h"
 #include "sftpbackend.h"
@@ -29,6 +33,12 @@ static std::unique_ptr<Backend> createBackend(const RemoteUrl &url)
         return std::make_unique<SftpBackend>(url);
     if (url.scheme == "smb")
         return std::make_unique<SmbBackend>(url);
+    if (url.scheme == "ftp")
+        return std::make_unique<FtpBackend>(url);
+#ifdef HAVE_LIBNFS
+    if (url.scheme == "nfs")
+        return std::make_unique<NfsBackend>(url);
+#endif
 
     return nullptr;
 }
@@ -39,6 +49,10 @@ static int defaultPort(const std::string &scheme)
         return 22;
     if (scheme == "smb")
         return 445;
+    if (scheme == "ftp")
+        return 21;
+    if (scheme == "nfs")
+        return 2049;
     return -1;
 }
 
@@ -260,6 +274,10 @@ void MountService::mount(dbus::MethodCall &call)
     }
 
     if (!backend) {
+        if (url.scheme == "nfs") {
+            fail(tr("NFS is not supported in this build (libnfs-devel was not installed when bayu-mountd was built)."));
+            return;
+        }
         fail(format(tr("“{location}” is not a location that can be connected to."), {{"location", location}}));
         return;
     }
@@ -391,6 +409,7 @@ void MountService::unmount(dbus::MethodCall &call)
 
     Entry *entry = find(id);
     if (!entry || !entry->mount) {
+        mountsChanged();
         call.reply();
         return;
     }

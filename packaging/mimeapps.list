@@ -1,0 +1,6 @@
+# Bayu's defaults for the whole system, in /etc/xdg/mimeapps.list: the lists
+# in /usr/share/applications/mimeapps.list (shared-mime-info's, which names
+# Nautilus) come after the config directories, so this wins. Settings lets
+# each user choose again, in ~/.config/mimeapps.list.
+[Default Applications]
+inode/directory=bayu-filemanager.desktop;

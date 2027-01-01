@@ -19,6 +19,7 @@
 #include "bayu/files/volume_manager.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <set>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -76,7 +77,7 @@ std::string PlacesModel::Place::path() const
 
 std::string PlacesModel::Place::displayName() const
 {
-    return path() == "/" ? std::string(tr("Computer")) : name;
+    return path() == "/" && parent.empty() ? std::string(tr("Computer")) : name;
 }
 
 PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Connection* volumeBus)
@@ -145,14 +146,19 @@ PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Con
                         files::Volume volume = m_volumes->volume(id);
                         volume.mountPoints = {path};
                         setVolume(place, volume);
-                        changed.emit();
+                        notifyChanged();
                         deviceSetupDone.emit(path);
                         break;
                     }
                 }));
         m_subscriptions.push_back(m_volumes->operationFailed.connect(
-                [this](const std::string&, const std::string&, const std::string& message) {
-                    deviceOperationFailed.emit(message);
+                [this](const std::string& id, const std::string& op, const std::string& message) {
+                    const std::string msg = message.empty()
+                            ? format(tr("Operation “{op}” failed for “{id}”."), {{"op", op}, {"id", id}})
+                            : message;
+                    std::fprintf(stderr, "bayu-filemanager: volume %s %s failed: %s\n", id.c_str(), op.c_str(),
+                                 msg.c_str());
+                    deviceOperationFailed.emit(msg);
                 }));
         m_subscriptions.push_back(m_volumes->passphraseRejected.connect([this](const std::string& id) {
             passphraseRequested.emit(id, m_volumes->volume(id).name, true);
@@ -166,11 +172,61 @@ PlacesModel::PlacesModel(bool volumes, std::string settingsFile, base::dbus::Con
     m_items.push_back(trash);
 
     m_subscriptions.push_back(MountsClient::instance().mountsChanged.connect([this] { syncMounts(); }));
+    // This PC, at the top of the locations: the disks as cards.
+    Place computer;
+    computer.name = tr("Computer");
+    computer.url = kComputerUrl;
+    computer.iconName = "computer";
+    computer.expandable = true;
+    computer.expanded = false;
+    insertLocation(computer, kLocations);
+
+    // What Computer holds: the system folders, the two shared folders, and
+    // later the disks themselves as UDisks reports them.
+    const auto addChild = [this](const char* name, const char* path, const char* icon, const char* parent) {
+        Place child;
+        child.name = tr(name);
+        child.url = base::url::fromLocalFile(path);
+        child.iconName = icon;
+        child.category = kLocations;
+        child.parent = parent;
+        child.depth = 1;
+        m_items.push_back(std::move(child));
+    };
+    addChild("Sistem (/)", "/", "drive-harddisk", kComputerUrl);
+    const char* home = std::getenv("HOME");
+    if (home && std::string(home) != "/")
+        addChild("Beranda", home, "folder-home", kComputerUrl);
+    if (::access("/boot", R_OK | X_OK) == 0)
+        addChild("Boot", "/boot", "drive-harddisk", kComputerUrl);
+    addChild("Publik", "/srv/bayu-share/publik", "folder-publicshare", kComputerUrl);
+    addChild("Private", "/srv/bayu-share/private", "folder", kComputerUrl);
+
+    // Jaringan: the servers, after Computer's own rows, and the way to add one.
+    Place network;
+    network.name = tr("Jaringan");
+    network.url = kNetworkUrl;
+    network.iconName = "folder-remote";
+    network.category = kLocations;
+    network.expandable = true;
+    network.expanded = false;
+    m_items.push_back(std::move(network));
+
+    Place addNetwork;
+    addNetwork.name = tr("Tambah Koneksi Jaringan");
+    addNetwork.url = kAddNetworkUrl;
+    addNetwork.iconName = "list-add";
+    addNetwork.category = kLocations;
+    addNetwork.parent = kNetworkUrl;
+    addNetwork.depth = 1;
+    m_items.push_back(std::move(addNetwork));
+
     syncMounts();
     if (m_volumes) {
         for (const files::Volume& volume : m_volumes->volumes())
             deviceAdded(volume.id);
     }
+    rebuildVisible();
 }
 
 PlacesModel::~PlacesModel()
@@ -187,11 +243,57 @@ void PlacesModel::retranslate()
             place.name = tr("Trash");
             continue;
         }
+        if (place.url == kComputerUrl) {
+            place.name = tr("Computer");
+            continue;
+        }
+        if (place.url == kNetworkUrl) {
+            place.name = tr("Jaringan");
+            continue;
+        }
+        if (place.url == kAddNetworkUrl) {
+            place.name = tr("Tambah Koneksi Jaringan");
+            continue;
+        }
         const std::string standard = standardFolderName(place.path());
         if (!standard.empty())
             place.name = standard;
     }
+    notifyChanged();
+}
+
+void PlacesModel::rebuildVisible()
+{
+    m_visible.clear();
+    for (size_t i = 0; i < m_items.size(); ++i) {
+        const Place& place = m_items[i];
+        if (!place.parent.empty()) {
+            // A child shows only while its parent is there and open.
+            const auto parent = std::find_if(m_items.begin(), m_items.end(), [&place](const Place& existing) {
+                return existing.url == place.parent;
+            });
+            if (parent == m_items.end() || !parent->expanded)
+                continue;
+        }
+        m_visible.push_back(i);
+    }
+}
+
+void PlacesModel::notifyChanged()
+{
+    rebuildVisible();
     changed.emit();
+}
+
+void PlacesModel::setExpanded(const std::string& url, bool expanded)
+{
+    for (Place& place : m_items) {
+        if (place.url == url && place.expandable && place.expanded != expanded) {
+            place.expanded = expanded;
+            notifyChanged();
+            return;
+        }
+    }
 }
 
 void PlacesModel::setVolume(Place& place, const files::Volume& volume)
@@ -237,13 +339,18 @@ void PlacesModel::syncMounts()
         }
         Place place;
         setVolume(place, volume);
+        // Servers sit under Jaringan; this machine's disks under Computer.
+        if (mount.network) {
+            place.parent = kNetworkUrl;
+            place.depth = 1;
+        }
         insertLocation(place, mount.network ? kNetwork : kLocations);
     }
 
     std::erase_if(m_items, [&present](const Place& place) {
         return isMountId(place.udi) && !present.contains(place.udi);
     });
-    changed.emit();
+    notifyChanged();
 }
 
 // Sections need their rows together: Locations, then Internal Drives, then Network.
@@ -259,9 +366,14 @@ static int sectionOrder(const std::string& category)
 void PlacesModel::insertLocation(Place place, const std::string& category)
 {
     place.category = category;
-    const auto at = std::find_if(m_items.begin(), m_items.end(), [&category](const Place& existing) {
-        return sectionOrder(existing.category) > sectionOrder(category);
-    });
+    const int order = sectionOrder(category);
+    // After the last row of the same section, so the section's rows stay
+    // together and a child follows its parent.
+    auto at = m_items.end();
+    for (auto it = m_items.begin(); it != m_items.end(); ++it) {
+        if (sectionOrder(it->category) <= order)
+            at = it + 1;
+    }
     m_items.insert(at, std::move(place));
 }
 
@@ -275,14 +387,20 @@ void PlacesModel::deviceAdded(const std::string& id)
     for (Place& place : m_items) {
         if (place.udi == id) {
             setVolume(place, volume);
-            changed.emit();
+            notifyChanged();
             return;
         }
     }
     Place place;
     setVolume(place, volume);
+    // A disk of this machine is a child of Computer; a stick or a phone keeps
+    // its own section in the sidebar.
+    if (volume.system) {
+        place.parent = kComputerUrl;
+        place.depth = 1;
+    }
     insertLocation(place, volume.system ? kInternalDrives : kLocations);
-    changed.emit();
+    notifyChanged();
 }
 
 void PlacesModel::deviceRemoved(const std::string& id)
@@ -290,7 +408,7 @@ void PlacesModel::deviceRemoved(const std::string& id)
     const size_t before = m_items.size();
     std::erase_if(m_items, [&id](const Place& place) { return place.udi == id; });
     if (m_items.size() != before)
-        changed.emit();
+        notifyChanged();
 }
 
 std::vector<std::string> PlacesModel::recentServers() const
@@ -354,10 +472,22 @@ void PlacesModel::mountLocation(const std::string& address)
                 }
                 m_connecting.erase(address);
                 if (status == "mounted") {
-                    addRecentServer(address);
-                    deviceSetupDone.emit(text("path"));
+                    const std::string mp = text("path");
+                    if (!mp.empty()) {
+                        addRecentServer(address);
+                        deviceSetupDone.emit(mp);
+                    } else {
+                        const std::string msg = tr("The server mounted, but returned an empty path.");
+                        std::fprintf(stderr, "bayu-filemanager: mount %s failed: %s\n", address.c_str(), msg.c_str());
+                        deviceOperationFailed.emit(msg);
+                    }
                 } else {
-                    deviceOperationFailed.emit(text("message"));
+                    const std::string msg = text("message").empty()
+                            ? format(tr("Could not connect to “{address}” ({status})."),
+                                     {{"address", address}, {"status", status.empty() ? "failed" : status}})
+                            : text("message");
+                    std::fprintf(stderr, "bayu-filemanager: mount %s failed: %s\n", address.c_str(), msg.c_str());
+                    deviceOperationFailed.emit(msg);
                 }
             });
 }
@@ -424,7 +554,7 @@ bool PlacesModel::addFavorites(const std::vector<std::string>& urls, int before)
         m_items.insert(m_items.begin() + before++, place);
     }
     saveFavorites();
-    changed.emit();
+    notifyChanged();
     return true;
 }
 
@@ -439,7 +569,7 @@ bool PlacesModel::moveFavorite(int from, int before)
     m_items.erase(m_items.begin() + from);
     m_items.insert(m_items.begin() + (before > from ? before - 1 : before), place);
     saveFavorites();
-    changed.emit();
+    notifyChanged();
     return true;
 }
 
@@ -491,7 +621,7 @@ void PlacesModel::removeFavorite(int row)
         return;
     m_items.erase(m_items.begin() + row);
     saveFavorites();
-    changed.emit();
+    notifyChanged();
 }
 
 void PlacesModel::saveFavorites()
@@ -520,15 +650,21 @@ void PlacesModel::requestSetup(int row)
         return;
     }
     MountsClient::instance().requestMount(
-            id, {}, [this, alive = m_alive](const std::string& status, const VariantMap& details) {
+            id, {}, [this, alive = m_alive, id](const std::string& status, const VariantMap& details) {
                 if (!*alive)
                     return;
                 const auto found = details.find(status == "mounted" ? "path" : "message");
                 const std::string text = found != details.end() ? found->second.value<std::string>() : std::string();
-                if (status == "mounted")
+                if (status == "mounted" && !text.empty()) {
                     deviceSetupDone.emit(text);
-                else
-                    deviceOperationFailed.emit(text);
+                } else {
+                    const std::string msg = !text.empty()
+                            ? text
+                            : format(tr("Could not mount “{device}” ({status})."),
+                                     {{"device", id}, {"status", status.empty() ? "failed" : status}});
+                    std::fprintf(stderr, "bayu-filemanager: mount %s failed: %s\n", id.c_str(), msg.c_str());
+                    deviceOperationFailed.emit(msg);
+                }
             });
 }
 

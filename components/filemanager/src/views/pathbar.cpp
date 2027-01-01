@@ -4,6 +4,7 @@
 #include "views/colors.h"
 #include "views/pathbar.h"
 #include "model/foldermodel.h"
+#include "model/places.h"
 #include "views/completionpopup.h"
 #include "views/style.h"
 
@@ -492,6 +493,22 @@ void PathBar::updateUrl(const std::string& url)
 void PathBar::retranslate()
 {
     m_editor->setPlaceholder(tr("Search or Enter Path"));
+    if (m_url == kComputerUrl)
+        showComputerCrumb();
+    else if (m_url == kNetworkUrl)
+        showNetworkCrumb();
+}
+
+void PathBar::showComputerCrumb()
+{
+    m_url = kComputerUrl;
+    m_crumbs->setCrumbs({{tr("Komputer"), std::string(kComputerUrl)}});
+}
+
+void PathBar::showNetworkCrumb()
+{
+    m_url = kNetworkUrl;
+    m_crumbs->setCrumbs({{tr("Jaringan"), std::string(kNetworkUrl)}});
 }
 
 void PathBar::updateVisibility()

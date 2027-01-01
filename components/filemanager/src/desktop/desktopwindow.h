@@ -47,6 +47,7 @@ public:
     // FolderModelHost.
     void openFolders(const std::vector<std::string>& paths) override;
     void showProperties(const FileItemList& items) override;
+    void showShare(const FileItemList& items) override;
     void showOpenWith(const std::string& url) override;
     void confirmDelete(const std::vector<std::string>& urls) override;
     void confirmEmptyTrash() override;

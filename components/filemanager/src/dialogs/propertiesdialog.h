@@ -40,6 +40,7 @@ public:
 private:
     std::unique_ptr<ui::View> createContent();
     void addPermissions(ui::GridLayout* form, double labelWidth);
+    void addSharing(ui::GridLayout* form, double labelWidth);
     // Through chmod and chown; the item is read again after, and a failure shown.
     void changeMode(mode_t mode);
     void changeOwner(uid_t uid, gid_t gid);
@@ -65,9 +66,14 @@ private:
     bool m_canChange = false;
     bool m_administrator = false;
     std::string m_permissionNote;
+    std::string m_shareName;
+    bool m_shareLoaded = false;
+    bool m_shareAvailable = false;
+    std::unique_ptr<class ShareDialog> m_shareDialog;
     base::Job m_contentsJob;
     base::Job m_sizeJob;
     std::shared_ptr<std::atomic_bool> m_cancelled = std::make_shared<std::atomic_bool>(false);
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace fm

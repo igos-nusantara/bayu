@@ -34,6 +34,7 @@ class Host : public fm::FolderModelHost
 public:
     void openFolders(const std::vector<std::string>&) override {}
     void showProperties(const fm::FileItemList&) override { ++properties; }
+    void showShare(const fm::FileItemList&) override {}
     void showOpenWith(const std::string&) override {}
     void confirmDelete(const std::vector<std::string>&) override {}
     void confirmEmptyTrash() override {}
@@ -49,6 +50,7 @@ public:
     fm::FolderWindow* openFolderWindow(const fm::FolderPage::Start&, ui::Window*) override { return nullptr; }
     void openFolders(const std::vector<std::string>&) override {}
     void showProperties(const fm::FileItemList&, ui::Window*) override {}
+    void shareFolder(const std::string&, ui::Window*) override {}
     void showOpenWith(const std::string&, ui::Window*) override {}
     void confirmDelete(const std::vector<std::string>&, ui::Window*) override {}
     void confirmEmptyTrash(ui::Window*) override {}

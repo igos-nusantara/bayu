@@ -25,8 +25,10 @@ pkg_check_modules(LibSsh REQUIRED IMPORTED_TARGET libssh)
 pkg_check_modules(SmbClient REQUIRED IMPORTED_TARGET smbclient)
 pkg_check_modules(LibMtp REQUIRED IMPORTED_TARGET libmtp)
 pkg_check_modules(LibUdev REQUIRED IMPORTED_TARGET libudev)
+pkg_check_modules(LibNfs IMPORTED_TARGET libnfs)
 
 add_library(mountd-core STATIC
+    mountd/ftpbackend.cpp
     mountd/fusemount.cpp
     mountd/keyring.cpp
     mountd/localbackend.cpp
@@ -47,6 +49,11 @@ target_link_libraries(mountd-core PUBLIC
     PkgConfig::LibUdev
     PkgConfig::ICU
 )
+if(LibNfs_FOUND)
+    target_sources(mountd-core PRIVATE mountd/nfsbackend.cpp)
+    target_compile_definitions(mountd-core PUBLIC HAVE_LIBNFS=1)
+    target_link_libraries(mountd-core PUBLIC PkgConfig::LibNfs)
+endif()
 
 add_executable(bayu-mountd mountd/main.cpp)
 target_link_libraries(bayu-mountd PRIVATE mountd-core)
@@ -57,6 +64,11 @@ add_executable(bayu-admin-mount mountd/adminmain.cpp)
 target_link_libraries(bayu-admin-mount PRIVATE mountd-core)
 install(TARGETS bayu-admin-mount RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 install(FILES data/org.bayu.filemanager.admin.policy DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
+
+# bayu-share-admin: Samba shares in /srv/bayu-share, as root through polkit.
+add_executable(bayu-share-admin shareadmin/adminmain.cpp)
+install(TARGETS bayu-share-admin RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+install(FILES data/org.bayu.filemanager.share.policy DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
 
 configure_file(mountd/org.bayu.Mounts1.service.in org.bayu.Mounts1.service @ONLY)
 
@@ -100,15 +112,20 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.bayu.FileOperations.service
 add_library(fm-core STATIC
     src/core/config.cpp
     src/core/dates.cpp
+    src/core/discovery.cpp
+    src/core/drives.cpp
     src/core/fileitem.cpp
+    src/core/sharing.cpp
     src/core/launcher.cpp
     src/core/lister.cpp
     src/core/notifications.cpp
     src/core/permissions.cpp
+    src/core/portal_documents.cpp
     src/core/preferences.cpp
     src/core/previewkeys.cpp
     src/core/standardfolders.cpp
     src/core/mounts.cpp
+    src/core/shares.cpp
     src/core/shortcutconvention.cpp
     src/core/thumbnails.cpp
     src/model/foldercontents.cpp
@@ -127,6 +144,7 @@ target_link_libraries(fm-core PUBLIC Bayu::Toolkit Bayu::Files Bayu::FilesThumbn
 add_library(fm-ui STATIC
     src/views/colors.cpp
     src/views/completionpopup.cpp
+    src/views/computerwindow.cpp
     src/views/foldermenu.cpp
     src/views/folderpage.cpp
     src/views/folderview.cpp
@@ -146,6 +164,7 @@ add_library(fm-ui STATIC
     src/dialogs/openwithdialog.cpp
     src/dialogs/propertiesdialog.cpp
     src/dialogs/serverdialogs.cpp
+    src/dialogs/sharedialog.cpp
     src/dialogs/unlockdialog.cpp
     src/chooser/chooserwindow.cpp
     src/desktop/desktopmenuexporter.cpp

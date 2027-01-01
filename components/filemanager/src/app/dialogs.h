@@ -21,6 +21,7 @@ class Window;
 namespace fm {
 
 class FramelessDialog;
+class ShareDialog;
 
 // The file manager's dialogs. Each belongs to the window it was opened over,
 // if any, and closes with it; progress dialogs outlive their windows.
@@ -36,11 +37,13 @@ public:
     void confirmEmptyTrash(ui::Window* parent);
     void confirmLaunch(const std::string& path, ui::Window* parent);
     void properties(const FileItemList& items, ui::Window* parent);
+    // Shares a folder with the network through Samba's user shares.
+    void shareFolder(const std::string& path, ui::Window* parent);
     void openWith(const std::string& url, ui::Window* parent);
 
     // The window goes: its dialogs go with it.
     void closeOwnedBy(ui::Window* window);
-    bool isEmpty() const { return m_dialogs.empty() && m_confirms.empty(); }
+    bool isEmpty() const { return m_dialogs.empty() && m_confirms.empty() && m_shares.empty(); }
 
     // A dialog opened or closed.
     std::function<void()> onChanged;
@@ -63,6 +66,8 @@ private:
     void removeConfirm(ui::ConfirmDialog* dialog);
 
     std::vector<std::pair<std::unique_ptr<FramelessDialog>, ui::Window*>> m_dialogs;
+    // The open Share Folder dialogs, which are not frameless ones.
+    std::vector<std::unique_ptr<ShareDialog>> m_shares;
     std::vector<Confirm> m_confirms;
     base::Subscription m_taskAdded;
     base::Subscription m_languageChanged;

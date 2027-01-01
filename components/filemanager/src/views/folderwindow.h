@@ -41,6 +41,8 @@ public:
     virtual class FolderWindow* openFolderWindow(const FolderPage::Start& start, ui::Window* from) = 0;
     virtual void openFolders(const std::vector<std::string>& paths) = 0;
     virtual void showProperties(const FileItemList& items, ui::Window* parent) = 0;
+    // Shares a folder with the network through Samba's user shares.
+    virtual void shareFolder(const std::string& path, ui::Window* parent) = 0;
     virtual void showOpenWith(const std::string& url, ui::Window* parent) = 0;
     virtual void confirmDelete(const std::vector<std::string>& urls, ui::Window* parent) = 0;
     virtual void confirmEmptyTrash(ui::Window* parent) = 0;
@@ -78,6 +80,7 @@ public:
     // FolderModelHost.
     void openFolders(const std::vector<std::string>& paths) override;
     void showProperties(const FileItemList& items) override;
+    void showShare(const FileItemList& items) override;
     void showOpenWith(const std::string& url) override;
     void confirmDelete(const std::vector<std::string>& urls) override;
     void confirmEmptyTrash() override;
@@ -87,6 +90,19 @@ public:
     // The header's height: buttons 32 with 4 above and below.
     static constexpr double kHeaderInset = 40;
     static constexpr double kTabBarHeight = 38;
+
+    // The pages that replace the folder view: This PC and the network
+    // locations. Neither is a folder; both keep the sidebar and the bars.
+    enum class PlacePage {
+        None,
+        Computer,
+        Network,
+    };
+
+    // Shows This PC in the content pane, with the sidebar and bars kept.
+    void showComputer();
+    // Shows the network locations in the same pane.
+    void showNetwork();
 
 private:
     friend class FolderWindowRoot;
@@ -100,6 +116,11 @@ private:
     void insertTab(Tab tab, int index);
     void detachTab(int index, ui::PointF position);
     void adoptTab(FolderWindow* source, int index);
+    // Leaves the place page for the folder click handlers below.
+    void hidePlacePage();
+    // Both pages share one view and one history entry.
+    void showPlacePage(PlacePage page);
+    void leaveComputer();
     void setIncoming(bool incoming);
     void showTabMenu(int index, ui::PointF position);
     void syncNavigation();
@@ -137,6 +158,13 @@ private:
     std::unique_ptr<ui::Menu> m_menu;
     std::unique_ptr<ui::Toast> m_toast;
     std::unique_ptr<class ArchiveProgressDialog> m_archiveDialog;
+    // This PC or Jaringan, embedded in the pages area while it is shown.
+    class ComputerView* m_computer = nullptr;
+    PlacePage m_placePage = PlacePage::None;
+    // The folder the place page was opened from, for Back.
+    std::string m_computerReturnUrl;
+    // Forward returns to the page that was last left, if any.
+    PlacePage m_forwardPlacePage = PlacePage::None;
     std::vector<base::Subscription> m_pageSubscriptions;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

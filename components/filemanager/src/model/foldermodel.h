@@ -33,6 +33,7 @@ public:
 
     virtual void openFolders(const std::vector<std::string>& paths) = 0;
     virtual void showProperties(const FileItemList& items) = 0;
+    virtual void showShare(const FileItemList& items) = 0;
     virtual void showOpenWith(const std::string& url) = 0;
     virtual void confirmDelete(const std::vector<std::string>& urls) = 0;
     virtual void confirmEmptyTrash() = 0;
@@ -193,6 +194,7 @@ public:
     void restoreFromTrash();
     void setWallpaperSelected();
     void openPropertiesDialog();
+    void openShareDialog();
     void openInTerminal();
     void openChangeWallpaperDialog();
     void openDeleteDialog();

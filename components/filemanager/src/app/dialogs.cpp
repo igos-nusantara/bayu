@@ -7,6 +7,7 @@
 #include "dialogs/iotaskdialog.h"
 #include "dialogs/openwithdialog.h"
 #include "dialogs/propertiesdialog.h"
+#include "dialogs/sharedialog.h"
 
 #include "base/event_loop.h"
 #include "base/i18n.h"
@@ -113,6 +114,30 @@ void Dialogs::properties(const FileItemList& items, ui::Window* parent)
     raw->setParentWindow(parent);
     add(std::move(dialog), parent);
     raw->show();
+}
+
+void Dialogs::shareFolder(const std::string& path, ui::Window* parent)
+{
+    if (path.empty())
+        return;
+    auto dialog = std::make_unique<ShareDialog>(parent, path, fileName(path));
+    ShareDialog* raw = dialog.get();
+    raw->onDone = [this, raw] {
+        auto it = std::find_if(m_shares.begin(), m_shares.end(),
+                               [raw](const auto& entry) { return entry.get() == raw; });
+        if (it == m_shares.end())
+            return;
+        // Called from the dialog's own handler: it goes after it.
+        std::shared_ptr<ShareDialog> gone(std::move(*it));
+        m_shares.erase(it);
+        base::EventLoop::current()->post([gone] {});
+        if (onChanged)
+            onChanged();
+    };
+    m_shares.push_back(std::move(dialog));
+    raw->show();
+    if (onChanged)
+        onChanged();
 }
 
 void Dialogs::openWith(const std::string& url, ui::Window* parent)
