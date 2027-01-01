@@ -1,0 +1,381 @@
+// Copyright 2026 Reion Wong <reionwong@gmail.com>
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#include "shell/island/island_action_view.h"
+
+#include <utility>
+
+#include "shell/island/island_painters.h"
+#include "shell/island/island_style.h"
+#include "ui/image_view.h"
+#include "ui/keys.h"
+#include "ui/label.h"
+#include "ui/painter.h"
+
+namespace bayu::shell {
+
+IslandActionView::IslandActionView(std::string label)
+{
+    // The skip controls show a subtle disc on hover, so track the pointer.
+    setTracksHover(true);
+    m_label = addChild<ui::Label>();
+    m_label->setText(std::move(label));
+    m_label->setFontSize(12);
+    m_label->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_label->setVerticallyCentered(true);
+    m_label->setElide(ui::Label::Elide::Right);
+    // The pill crossfades with the morph's opacity; a disabled fade would
+    // fight it.
+    m_label->setFadesWhenDisabled(false);
+    m_label->setColor(ui::ColorRecipe(islandText()));
+}
+
+void IslandActionView::setLabel(std::string label)
+{
+    m_label->setText(std::move(label));
+    requestLayout();
+}
+
+void IslandActionView::setFill(uint32_t rgb)
+{
+    m_fill = rgb;
+    // The pill always sits on the obsidian notch, in both themes: its ink is
+    // the island's light-on-obsidian token (the fill itself is now also
+    // dark-on-dark, so the contrast rule agrees with it).
+    m_label->setColor(ui::ColorRecipe(islandText()));
+    requestPaint();
+}
+
+void IslandActionView::setCircular(bool circular, double diameter)
+{
+    m_circular = circular;
+    m_diameter = diameter;
+    requestLayout();
+    requestPaint();
+}
+
+void IslandActionView::setPrimary(bool primary)
+{
+    m_primary = primary;
+    requestPaint();
+}
+
+void IslandActionView::setIconFile(std::string file)
+{
+    m_iconFile = std::move(file);
+    // The icon stands in for the label's glyph; without one, the label shows.
+    m_label->setVisible(m_iconFile.empty());
+    requestPaint();
+}
+
+void IslandActionView::setStyle(Style style)
+{
+    m_style = style;
+    // Restyle the label to suit the surface: the hub's Card and Toggle use a
+    // left-aligned label (the vector icon is drawn beside it by the island),
+    // the Ghost is a quiet centred text button, the Pill keeps the default.
+    switch (style) {
+    case Style::Card:
+        m_label->setTextAlignment(ui::Label::TextAlignment::Left);
+        m_label->setFontSize(13);
+        m_label->setColor(ui::ColorRecipe(islandText()));
+        break;
+    case Style::Toggle:
+        m_label->setTextAlignment(ui::Label::TextAlignment::Left);
+        m_label->setFontSize(12);
+        // Word-friendly wrapping as a fallback; the dynamic tile width keeps
+        // typical labels on one line so words never break mid-string.
+        m_label->setWrap(true);
+        m_label->setColor(ui::ColorRecipe(islandText()));
+        break;
+    case Style::Ghost:
+        m_label->setTextAlignment(ui::Label::TextAlignment::Center);
+        m_label->setFontSize(12);
+        m_label->setColor(ui::ColorRecipe(islandMutedText()));
+        break;
+    case Style::Pill:
+    default:
+        break;
+    }
+    requestLayout();
+    requestPaint();
+}
+
+void IslandActionView::setActive(bool active)
+{
+    m_active = active;
+    requestPaint();
+}
+
+void IslandActionView::setToggleIcon(ToggleIcon icon)
+{
+    m_toggleIcon = icon;
+    requestPaint();
+}
+
+void IslandActionView::setChevron(int direction)
+{
+    m_chevron = direction < 0 ? -1 : (direction > 0 ? 1 : 0);
+    requestPaint();
+}
+
+ui::SizeF IslandActionView::labelSize() const
+{
+    return m_label->preferredSize();
+}
+
+void IslandActionView::paintToggleIcon(ui::Painter &painter, double cx, double cy,
+                                       const ui::Color &ink) const
+{
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kStroke = 1.5;
+    switch (m_toggleIcon) {
+    case ToggleIcon::Moon: {
+        // Crescent: a disc with an offset disc cut out (even-odd).
+        ui::Path moon;
+        moon.setFillRule(ui::Path::FillRule::EvenOdd);
+        moon.addEllipse(ui::RectF{cx - 7, cy - 7, 14, 14});
+        moon.addEllipse(ui::RectF{cx - 3.5, cy - 9.5, 14, 14});
+        painter.fillPath(moon, ink);
+        break;
+    }
+    case ToggleIcon::Sun: {
+        // Sun / warm light: a filled centre disc with eight short rays.
+        painter.fillEllipse(ui::RectF{cx - 3.5, cy - 3.5, 7, 7}, ink);
+        ui::Path rays;
+        for (int a = 0; a < 8; ++a) {
+            const double ang = a * kPi / 4.0;
+            rays.moveTo(cx + 5.5 * std::cos(ang), cy + 5.5 * std::sin(ang));
+            rays.lineTo(cx + 7.5 * std::cos(ang), cy + 7.5 * std::sin(ang));
+        }
+        painter.fillPath(rays.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::Stopwatch: {
+        // Stopwatch: a body ring, a stem button on top and a hand.
+        ui::Path body;
+        body.addEllipse(ui::RectF{cx - 6, cy - 4.5, 12, 12});
+        painter.fillPath(body.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        painter.fillRect(ui::RectF{cx - 1.5, cy - 8, 3, 3}, ink);
+        ui::Path hand;
+        hand.moveTo(cx, cy + 1.5);
+        hand.lineTo(cx, cy - 1.5);
+        painter.fillPath(hand.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::Speaker: {
+        // Speaker: a filled cone plus two sound-wave arcs.
+        ui::Path spk;
+        spk.moveTo(cx - 7, cy - 2.5);
+        spk.lineTo(cx - 4, cy - 2.5);
+        spk.lineTo(cx - 0.5, cy - 5.5);
+        spk.lineTo(cx - 0.5, cy + 5.5);
+        spk.lineTo(cx - 4, cy + 2.5);
+        spk.lineTo(cx - 7, cy + 2.5);
+        spk.close();
+        painter.fillPath(spk, ink);
+        ui::Path w1;
+        w1.moveTo(cx + 2, cy - 3);
+        w1.cubicTo(cx + 4.5, cy - 1.5, cx + 4.5, cy + 1.5, cx + 2, cy + 3);
+        painter.fillPath(w1.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        ui::Path w2;
+        w2.moveTo(cx + 4, cy - 5);
+        w2.cubicTo(cx + 7.5, cy - 2.5, cx + 7.5, cy + 2.5, cx + 4, cy + 5);
+        painter.fillPath(w2.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::None:
+    default:
+        break;
+    }
+}
+
+void IslandActionView::hoverChanged()
+{
+    // The ghost button's label brightens over the subtle hover pill.
+    if (m_style == Style::Ghost)
+        m_label->setColor(ui::ColorRecipe(isHovered() ? islandText() : islandMutedText()));
+    ui::View::hoverChanged();
+}
+
+ui::SizeF IslandActionView::sizeHint() const
+{
+    if (m_circular)
+        return {m_diameter, m_diameter};
+    const ui::SizeF label = m_label->preferredSize();
+    return {label.width + 2 * kActionPadding, IslandMetrics::kActionHeight};
+}
+
+void IslandActionView::layout()
+{
+    const ui::RectF rect = localRect();
+    // The hub's surfaces inset their label so the text never touches the edge:
+    // the Card keeps a 10 px margin; the Toggle leaves room for the 16 px
+    // vector icon (12 px padding + 16 px icon + 8 px gap) on the left and a
+    // 10 px margin on the right.
+    double left = 0, right = 0, top = 0, bottom = 0;
+    if (m_style == Style::Card) {
+        left = right = 10;
+        top = bottom = 8;
+    } else if (m_style == Style::Toggle) {
+        left = 36;
+        right = 10;
+        top = bottom = 6;
+    }
+    m_label->setGeometry(ui::RectF{rect.x + left, rect.y + top, rect.width - left - right,
+                                   rect.height - top - bottom});
+}
+
+void IslandActionView::paint(ui::Painter &painter)
+{
+    const ui::RectF rect = localRect();
+    if (!m_circular) {
+        // The style picks the surface; the label's ink was set in setStyle.
+        switch (m_style) {
+        case Style::Card: {
+            // A translucent card surface with a hairline border, brightening
+            // on hover and press.
+            const double a = m_pressed ? 0.12 : (isHovered() ? 0.09 : 0.05);
+            painter.drawRoundedRect(rect, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(a), 1,
+                                    islandSurfaceInk(0.10));
+            break;
+        }
+        case Style::Toggle: {
+            // The quick controls: a 12 px rounded rectangle (never a capsule).
+            // Resting it is a low ink surface with a hairline border; active
+            // it lights with the theme accent.
+            const bool lit = isHovered() || m_pressed;
+            const ui::Color accent = islandAccent();
+            const ui::Color fill = m_active
+                ? accent.withAlpha(lit ? 0.24 : 0.18)
+                : islandSurfaceInk(m_pressed ? 0.16 : (isHovered() ? 0.12 : 0.06));
+            const ui::Color border = m_active
+                ? accent.withAlpha(0.65)
+                : islandSurfaceInk(0.12);
+            painter.drawRoundedRect(rect, ui::RoundedShape{12, 0, ui::Corners::Circular}, fill, 1, border);
+            if (m_toggleIcon != ToggleIcon::None)
+                paintToggleIcon(painter, rect.x + 12 + 8, rect.y + rect.height / 2.0,
+                                m_active ? islandText() : islandMutedText());
+            break;
+        }
+        case Style::Ghost: {
+            // A borderless text button: no surface until hovered or pressed,
+            // when a subtle pill appears behind the label.
+            if (isHovered() || m_pressed)
+                painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular},
+                                        islandSurfaceInk(m_pressed ? 0.14 : 0.09));
+            break;
+        }
+        case Style::Pill:
+        default: {
+            // The label-sized pill: a solid fill, the label's ink over it by
+            // the island's contrast rule.
+            const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
+            painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular}, fill);
+            break;
+        }
+        }
+        if (!m_iconFile.empty()) {
+            const double side = std::min(rect.width, rect.height) * 0.56;
+            painter.drawSvg(m_iconFile,
+                            ui::RectF{rect.x + (rect.width - side) / 2.0,
+                                      rect.y + (rect.height - side) / 2.0,
+                                      side, side},
+                            ui::Color::rgb(islandContrastInk(m_fill)));
+        }
+        if (hasVisibleFocus()) {
+            const double radius = m_style == Style::Card ? 10.0
+                                                           : (m_style == Style::Toggle ? 12.0 : rect.height / 2.0);
+            painter.strokeRoundedRect(rect, radius, islandText(), 2);
+        }
+        return;
+    }
+
+    // The round media control, theme glass.
+    if (m_primary) {
+        // Play/pause: a translucent disc with a 2 px accent ring, the card's
+        // centrepiece.
+        painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.7 : 0.85));
+        constexpr double kRing = 2;
+        ui::Path ring;
+        ring.setFillRule(ui::Path::FillRule::EvenOdd);
+        ring.addEllipse(rect);
+        ui::Path inner;
+        inner.addEllipse(ui::RectF{rect.x + kRing, rect.y + kRing, rect.width - 2 * kRing, rect.height - 2 * kRing});
+        ring.addPath(inner);
+        ui::LinearGradient gradient;
+        gradient.start = {rect.x, rect.y};
+        gradient.end = {rect.x + rect.width, rect.y + rect.height};
+        const ui::Color accent = islandAccent();
+        gradient.stops = {{0.0, accent},
+                          {0.5, accent.withAlpha(0.75)},
+                          {1.0, accent}};
+        painter.fillPath(ring, gradient);
+    } else if (m_pressed || isHovered()) {
+        // Skip: transparent, with a subtle hover/press disc.
+        painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.14 : 0.10));
+    }
+    if (!m_iconFile.empty()) {
+        const double side = std::min(rect.width, rect.height) * 0.56;
+        painter.drawSvg(m_iconFile,
+                        ui::RectF{rect.x + (rect.width - side) / 2.0,
+                                  rect.y + (rect.height - side) / 2.0,
+                                  side, side},
+                        islandText());
+    }
+    // The hub's month navigation chevrons: crisp round-capped strokes, bright
+    // on hover/press so the 24 px target reads as a button.
+    if (m_chevron != 0) {
+        const double cx = rect.x + rect.width / 2.0;
+        const double cy = rect.y + rect.height / 2.0;
+        const double dir = m_chevron < 0 ? -1.0 : 1.0;
+        ui::Path chevron;
+        chevron.moveTo(cx - dir * 2.2, cy - 4.2);
+        chevron.lineTo(cx + dir * 2.2, cy);
+        chevron.lineTo(cx - dir * 2.2, cy + 4.2);
+        const ui::Color ink = isHovered() || m_pressed ? islandText() : islandMutedText();
+        painter.fillPath(chevron.stroked(1.6, ui::LineCap::Round, ui::LineJoin::Round), ink);
+    }
+    if (hasVisibleFocus())
+        painter.strokeRoundedRect(rect, rect.width / 2.0, islandText(), 2);
+}
+
+void IslandActionView::focusIn(ui::FocusReason)
+{
+    requestPaint();
+}
+
+void IslandActionView::focusOut()
+{
+    requestPaint();
+}
+
+bool IslandActionView::keyPress(const ui::KeyEvent &event)
+{
+    if (event.key == ui::key::Return || event.key == ui::key::Space
+        || event.key == ui::key::KeypadEnter) {
+        if (onTaken)
+            onTaken();
+        return true;
+    }
+    return false;
+}
+
+void IslandActionView::pointerPress(const ui::PointerEvent &)
+{
+    m_pressed = true;
+    requestPaint();
+}
+
+void IslandActionView::pointerRelease(const ui::PointerEvent &)
+{
+    if (m_pressed && onTaken)
+        onTaken();
+    m_pressed = false;
+    requestPaint();
+}
+
+
+} // namespace bayu::shell

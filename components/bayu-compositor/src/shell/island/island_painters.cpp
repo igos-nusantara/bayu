@@ -1,0 +1,194 @@
+// Copyright 2026 Reion Wong <reionwong@gmail.com>
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#include "shell/island/island_painters.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "ui/theme.h"
+
+namespace bayu::shell {
+
+constexpr double kPlayRingStroke = 1.7;
+
+bool islandDark()
+{
+    return ui::Theme::current().darkMode;
+}
+
+ui::Color islandShellFill()
+{
+    return islandTheme().surface;
+}
+
+ui::Color islandText()
+{
+    return islandTheme().textPrimary;
+}
+
+ui::Color islandMutedText()
+{
+    return islandTheme().textMuted;
+}
+
+ui::Color islandSurfaceInk(double alpha)
+{
+    return ui::Color::rgb(0xFFFFFFu).withAlpha(alpha);
+}
+
+ui::Color islandAccent()
+{
+    return islandTheme().accent;
+}
+
+ui::Color withAlpha(const ui::Color &color, double alpha)
+{
+    // `alpha` scales the colour's own alpha (0–255) as a fraction; clamping
+    // the raw byte product to [0, 1] snapped every translucent fill opaque.
+    return color.withAlpha(std::clamp(color.a / 255.0 * alpha, 0.0, 1.0));
+}
+
+std::string percentText(double progress)
+{
+    char buffer[8];
+    std::snprintf(buffer, sizeof buffer, "%d%%", int(std::lround(std::clamp(progress, 0.0, 100.0))));
+    return buffer;
+}
+
+ui::RectF lerpRect(const ui::RectF &a, const ui::RectF &b, double t)
+{
+    return ui::RectF{a.x + (b.x - a.x) * t,
+                     a.y + (b.y - a.y) * t,
+                     a.width + (b.width - a.width) * t,
+                     a.height + (b.height - a.height) * t};
+}
+
+IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, double t)
+{
+    return IslandGeometry{a.width + (b.width - a.width) * t,
+                          a.height + (b.height - a.height) * t,
+                          a.radius + (b.radius - a.radius) * t};
+}
+
+// A compact circular progress ring: muted track + Pitaloka accent arc.
+void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progress,
+                        const IslandTheme &theme, double alpha)
+{
+    const double stroke = IslandMetrics::kBarRingStroke;
+    const ui::RectF ring{rect.x + stroke / 2.0, rect.y + stroke / 2.0,
+                          rect.width - stroke, rect.height - stroke};
+    ui::Path track;
+    track.addEllipse(ring);
+    painter.strokePath(track, withAlpha(theme.track, alpha), stroke, ui::LineCap::Round,
+                        ui::LineJoin::Round);
+    const double fraction = std::clamp(progress / 100.0, 0.0, 1.0);
+    if (fraction > 0.001) {
+        ui::Path arc;
+        arc.arcTo(ring, -90.0, 360.0 * fraction);
+        painter.strokePath(arc, withAlpha(theme.accent, alpha), stroke, ui::LineCap::Round,
+                            ui::LineJoin::Round);
+    }
+}
+
+void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path arrow;
+    arrow.moveTo(cx, cy - 3.6);
+    arrow.lineTo(cx, cy + 3.6);
+    arrow.moveTo(cx - 3.0, cy + 0.6);
+    arrow.lineTo(cx, cy + 3.6);
+    arrow.lineTo(cx + 3.0, cy + 0.6);
+    painter.strokePath(arrow, ink, 1.6, ui::LineCap::Round, ui::LineJoin::Round);
+}
+
+void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path back;
+    back.addRoundedRect(ui::RectF{cx - 2.4, cy - 4.4, 6.4, 7.4}, 1.6, 1.6);
+    ui::Path front;
+    front.addRoundedRect(ui::RectF{cx - 4.0, cy - 2.0, 6.4, 7.4}, 1.6, 1.6);
+    painter.strokePath(back, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+    painter.strokePath(front, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+}
+
+// The idle pill's notification bell: a crisp 1.5 px outline (dome, lip and
+// clapper), optically centred in its ~13 px slot, following paintDownloadIcon.
+void paintBellIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path bell;
+    // The dome: flared shoulders down to the lip.
+    bell.moveTo(cx - 5.2, cy + 3.6);
+    bell.cubicTo(cx - 5.2, cy + 1.2, cx - 5.0, cy + 0.8, cx - 5.0, cy - 0.6);
+    bell.cubicTo(cx - 5.0, cy - 4.4, cx - 2.8, cy - 6.4, cx, cy - 6.4);
+    bell.cubicTo(cx + 2.8, cy - 6.4, cx + 5.0, cy - 4.4, cx + 5.0, cy - 0.6);
+    bell.cubicTo(cx + 5.0, cy + 0.8, cx + 5.2, cy + 1.2, cx + 5.2, cy + 3.6);
+    bell.close();
+    painter.fillPath(bell.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), ink);
+    // The clapper: a small arc under the lip.
+    ui::Path clapper;
+    clapper.moveTo(cx - 1.8, cy + 6.0);
+    clapper.cubicTo(cx - 1.0, cy + 6.8, cx + 1.0, cy + 6.8, cx + 1.8, cy + 6.0);
+    painter.fillPath(clapper.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), ink);
+}
+
+// The fallback icon when album art is missing, loading or failed: a rotating
+// sweep-gradient accent play-ring, spring-damped to rest when paused.
+void paintPlayRing(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
+                    double phase, double spin, double alpha)
+{
+    const ui::RectF ring{rect.x + kPlayRingStroke / 2.0, rect.y + kPlayRingStroke / 2.0,
+                          rect.width - kPlayRingStroke, rect.height - kPlayRingStroke};
+    ui::Path track;
+    track.addEllipse(ring);
+    painter.strokePath(track, withAlpha(theme.accent, 0.28 * alpha), 1.2, ui::LineCap::Round,
+                        ui::LineJoin::Round);
+    const double sweep = M_PI * 1.45;
+    constexpr int kSegments = 3;
+    for (int i = 0; i < kSegments; ++i) {
+        ui::Path arc;
+        arc.arcTo(ring, phase + sweep * double(i) / kSegments, sweep / kSegments + 0.06);
+        painter.strokePath(arc, withAlpha(theme.accent, alpha * (0.95 - i * 0.28)),
+                            kPlayRingStroke, ui::LineCap::Round, ui::LineJoin::Round);
+    }
+    const double cx = rect.x + rect.width / 2.0 + 0.6;
+    const double cy = rect.y + rect.height / 2.0;
+    const double half = std::min(rect.width, rect.height) * 0.22;
+    ui::Path play;
+    play.moveTo(cx - half * 0.75, cy - half);
+    play.lineTo(cx + half * 0.95, cy);
+    play.lineTo(cx - half * 0.75, cy + half);
+    play.close();
+    painter.fillPath(play, withAlpha(theme.accent, alpha * (0.6 + 0.4 * spin)));
+}
+
+// Four minimal vertical equalizer bars: animated in primary ink + accent
+// while playing, flat and damped when paused.
+void paintWaveform(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
+                     double phase, double energy, double alpha)
+{
+    const int bars = IslandMetrics::kBarWaveformBars;
+    const double gap = 2.0;
+    const double barW = std::max(1.5, (rect.width - gap * (bars - 1)) / bars);
+    for (int i = 0; i < bars; ++i) {
+        const double wobble = 0.5 + 0.5 * std::sin(phase * (5.0 + i * 0.7) + i * 1.1);
+        const double level = 0.22 + 0.78 * wobble * std::clamp(energy, 0.0, 1.0);
+        const double h = std::max(4.0, rect.height * level);
+        const double x = rect.x + i * (barW + gap);
+        const double y = rect.y + (rect.height - h) / 2.0;
+        const ui::Color ink = i == bars / 2 ? withAlpha(theme.accent, alpha)
+                                             : withAlpha(theme.textPrimary, alpha * 0.9);
+        // A capped radius reads as a crisp vertical bar, never a tiny dot.
+        painter.fillRoundedRect(ui::RectF{x, y, barW, h}, std::min(barW / 2.0, 1.5), ink);
+    }
+}
+
+} // namespace bayu::shell

@@ -31,12 +31,16 @@ target_link_libraries(bayu-compositor PRIVATE bayu-shell-osd)
 add_library(bayu-shell-island STATIC
     src/shell/island/island.cpp
     src/shell/island/island.h
+    src/shell/island/island_action_view.cpp
+    src/shell/island/island_action_view.h
     src/shell/island/island_activity.cpp
     src/shell/island/island_activity.h
     src/shell/island/island_spring.h
     src/shell/island/island_style.h
     src/shell/island/island_theme.h
     src/shell/island/island_view.cpp
+    src/shell/island/island_painters.cpp
+    src/shell/island/island_painters.h
     src/shell/island/island_view.h
 )
 target_link_libraries(bayu-shell-island PUBLIC bayu-shell bayu-shell-osd)
