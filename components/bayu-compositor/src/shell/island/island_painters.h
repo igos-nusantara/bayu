@@ -27,6 +27,12 @@ ui::Color islandSurfaceInk(double alpha);
 ui::Color islandAccent();
 ui::Color withAlpha(const ui::Color &color, double alpha);
 
+// A collapsed-bar task's semantic ring/dot colour from the mockup palette:
+// recording coral, download cyan, transfer violet stays the theme accent,
+// error red for a failed transfer. Null when the task has no semantic colour
+// and should fall back to the live theme accent.
+ui::Color *islandTaskSemantic(const IslandBarItem &item, ui::Color &scratch);
+
 bool privacyHasSensor(const IslandActivity &activity, const char *sensor);
 double privacyWidth(const IslandActivity &activity);
 void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
@@ -38,7 +44,8 @@ ui::RectF lerpRect(const ui::RectF &a, const ui::RectF &b, double t);
 IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, double t);
 
 void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progress,
-                       const IslandTheme &theme, double alpha);
+                       const IslandTheme &theme, double alpha,
+                       const ui::Color *semantic = nullptr);
 void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
 void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
 void paintBellIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);

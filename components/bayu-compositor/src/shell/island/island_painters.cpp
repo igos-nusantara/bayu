@@ -52,6 +52,22 @@ ui::Color withAlpha(const ui::Color &color, double alpha)
     return color.withAlpha(std::clamp(color.a / 255.0 * alpha, 0.0, 1.0));
 }
 
+ui::Color *islandTaskSemantic(const IslandBarItem &item, ui::Color &scratch)
+{
+    // An erroring transfer is red; a running download is cyan. Other tasks
+    // (copy, generic) keep the theme accent.
+    if (item.activity && item.activity->accent
+        && *item.activity->accent == kErrorColor) {
+        scratch = ui::Color::rgb(kErrorColor);
+        return &scratch;
+    }
+    if (item.role == IslandBarRole::Download) {
+        scratch = ui::Color::rgb(kDownloadColor);
+        return &scratch;
+    }
+    return nullptr;
+}
+
 bool privacyHasSensor(const IslandActivity &activity, const char *sensor)
 {
     return activity.icon.find(sensor) != std::string::npos;
@@ -76,8 +92,9 @@ void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, con
     if (!camera && !microphone) {
         const double d = std::min(6.0, area.width);
         const ui::RectF dot{area.x + (area.width - d) / 2.0, area.y + (area.height - d) / 2.0, d, d};
-        painter.drawShadow(dot, d / 2.0, 4, ui::accent::green.withAlpha(0.45 * alpha));
-        painter.fillEllipse(dot, ui::accent::green.withAlpha(0.95 * alpha));
+        const ui::Color fallback = ui::Color::rgb(kPrivacyCameraColor);
+        painter.drawShadow(dot, d / 2.0, 4, withAlpha(fallback, 0.45 * alpha));
+        painter.fillEllipse(dot, withAlpha(fallback, 0.95 * alpha));
         return;
     }
     const double gap = camera && microphone ? kPrivacyIconGap : 0;
@@ -91,9 +108,9 @@ void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, con
         x += side + gap;
     };
     if (camera)
-        draw("camera", ui::accent::green);
+        draw("camera", ui::Color::rgb(kPrivacyCameraColor));
     if (microphone)
-        draw("microphone", ui::accent::orange);
+        draw("microphone", ui::Color::rgb(kPrivacyMicrophoneColor));
 }
 
 std::string percentText(double progress)
@@ -118,10 +135,13 @@ IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, do
                           a.radius + (b.radius - a.radius) * t};
 }
 
-// A compact circular progress ring: muted track + Pitaloka accent arc.
+// A compact circular progress ring: muted track + the activity's semantic
+// accent arc (the theme accent when no semantic colour is given).
 void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progress,
-                        const IslandTheme &theme, double alpha)
+                        const IslandTheme &theme, double alpha,
+                        const ui::Color *semantic)
 {
+    const ui::Color &arc = semantic ? *semantic : theme.accent;
     const double stroke = IslandMetrics::kBarRingStroke;
     const ui::RectF ring{rect.x + stroke / 2.0, rect.y + stroke / 2.0,
                           rect.width - stroke, rect.height - stroke};
@@ -131,9 +151,9 @@ void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progr
                         ui::LineJoin::Round);
     const double fraction = std::clamp(progress / 100.0, 0.0, 1.0);
     if (fraction > 0.001) {
-        ui::Path arc;
-        arc.arcTo(ring, -90.0, 360.0 * fraction);
-        painter.strokePath(arc, withAlpha(theme.accent, alpha), stroke, ui::LineCap::Round,
+        ui::Path arcPath;
+        arcPath.arcTo(ring, -90.0, 360.0 * fraction);
+        painter.strokePath(arcPath, withAlpha(arc, alpha), stroke, ui::LineCap::Round,
                             ui::LineJoin::Round);
     }
 }

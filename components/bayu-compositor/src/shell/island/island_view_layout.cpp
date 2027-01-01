@@ -37,6 +37,9 @@ double IslandView::barChipWidth(const IslandBarItem &item) const
     if (!item.activity)
         return 0;
     if (item.role == IslandBarRole::Media) {
+        // The dense adaptive mode shrinks media to the compact play-ring.
+        if (m_barPlan.compactMedia)
+            return 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize;
         const double natural = m_barTitleSize.width > 0 ? m_barTitleSize.width : m_titleSize.width;
         const double titleW = m_collapsedTitleWidth > 0
                 ? m_collapsedTitleWidth
@@ -62,7 +65,8 @@ void IslandView::refreshBarPlan()
     // budget may fold more tasks when the screen is narrow.
     const double gap = IslandMetrics::kModuleGap;
     const double budget = m_availableWidth > 0
-            ? std::max(IslandMetrics::kMinCollapsedWidth, m_availableWidth - 24.0)
+            ? std::clamp(m_availableWidth - 24.0, IslandMetrics::kMinCollapsedWidth,
+                          IslandMetrics::kMaxCollapsedWidth)
             : IslandMetrics::kMaxCollapsedWidth;
     m_barPlan = islandPlanBar(m_slots, IslandMetrics::kMaxCollapsedTasks);
     m_barLabelWidths.assign(m_barPlan.items.size() + 1, 0.0);
@@ -185,8 +189,10 @@ void IslandView::computeGeometry()
     const double pad = IslandMetrics::kCollapsedPaddingH + IslandMetrics::kShoulderInset;
     const double gap = m_gap ? m_gap->position() : IslandMetrics::kModuleGap;
     const double breath = m_breathValue * 1.5;
-    const double budget = m_availableWidth > 0 ? m_availableWidth - 24.0
-                                                : IslandMetrics::kMaxCollapsedWidth;
+    const double budget = m_availableWidth > 0
+            ? std::clamp(m_availableWidth - 24.0, IslandMetrics::kMinCollapsedWidth,
+                          IslandMetrics::kMaxCollapsedWidth)
+            : IslandMetrics::kMaxCollapsedWidth;
     double barWidth = 2 * pad;
     double collapsedTitleW = 0;
     if (m_barPlan.items.empty()) {
@@ -203,12 +209,15 @@ void IslandView::computeGeometry()
         const bool hasOverflow = m_barPlan.overflowCount > 0;
         const bool hasClock = !m_clockText.empty() && m_clockSize.width > 0;
         bool hasMedia = false;
+        bool mediaChipFixed = false;
         double fixed = 2 * pad;
         int modules = 0;
         for (size_t i = 0; i < itemCount; ++i) {
             const IslandBarItem &item = m_barPlan.items[i];
             if (item.role == IslandBarRole::Media) {
                 hasMedia = true;
+                if (!m_barPlan.compactMedia)
+                    mediaChipFixed = true;
             } else {
                 const double labelW = i < m_barLabelWidths.size()
                         ? std::max(26.0, m_barLabelWidths[i]) : 26.0;
@@ -234,6 +243,11 @@ void IslandView::computeGeometry()
         if (modules > 1)
             fixed += gap * (modules - 1);
         if (hasMedia) {
+            if (!mediaChipFixed) {
+                // Dense mode: the compact play-ring chip is a fixed module.
+                fixed += 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize;
+                barWidth = fixed;
+            } else {
             const double chipFixed = 2 * kBarChipPadH + IslandMetrics::kCollapsedIconSize
                                     + kBarIconGap + kBarTitleWaveGap
                                     + IslandMetrics::kBarWaveformWidth;
@@ -244,6 +258,7 @@ void IslandView::computeGeometry()
             else
                 collapsedTitleW = std::max(0.0, available);
             barWidth = fixed + chipFixed + collapsedTitleW;
+            }
         } else {
             barWidth = fixed;
         }
@@ -396,6 +411,22 @@ void IslandView::layout()
             if (!item.activity)
                 continue;
             if (item.role == IslandBarRole::Media) {
+                if (m_barPlan.compactMedia) {
+                    // Dense adaptive mode: a fixed 26 px play-ring chip, no
+                    // title or waveform, freeing the bar for the task chips.
+                    const double chipW = 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize;
+                    const ui::RectF chip{bx, chipY, chipW, chipH};
+                    const double ringSide = IslandMetrics::kBarMediaRingSize;
+                    cIconRect = {chip.x + (chipW - ringSide) / 2.0,
+                                  chip.y + (chipH - ringSide) / 2.0, ringSide, ringSide};
+                    cTitleRect = ui::RectF{};
+                    m_barChips.push_back(chip);
+                    m_barIcons.push_back(cIconRect);
+                    m_barRings.push_back(ui::RectF{});
+                    m_barWaveRect = ui::RectF{};
+                    bx += chipW + gap;
+                    continue;
+                }
                 const double chipW = 2 * kBarChipPadH + cIcon + kBarIconGap + collapsedTitleW
                                     + (collapsedTitleW > 0 ? kBarTitleWaveGap : 0)
                                     + IslandMetrics::kBarWaveformWidth;

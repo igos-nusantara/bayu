@@ -18,6 +18,16 @@ namespace bayu::shell {
 // from the live ui::Theme (accent, corner radius tokens) and Pitaloka's
 // palette, so the docked notch stays native in light and dark themes while
 // keeping its obsidian contrast over transparent panels and bright wallpapers.
+// Semantic activity accent tokens (the mockup's palette), constant across
+// themes so each activity category stays visually distinct on the obsidian
+// notch: privacy sensors, recording, transfers, warning and error states.
+inline constexpr uint32_t kPrivacyCameraColor = 0x34D399u;    // green
+inline constexpr uint32_t kPrivacyMicrophoneColor = 0xF59E0Bu; // amber
+inline constexpr uint32_t kRecordingColor = 0xFF5C6Du;        // coral red
+inline constexpr uint32_t kDownloadColor = 0x38BDF8u;         // cyan
+inline constexpr uint32_t kWarningColor = 0xF59E0Bu;          // amber
+inline constexpr uint32_t kErrorColor = 0xEF4444u;            // red
+
 struct IslandTheme
 {
     // The obsidian notch surface: Pitaloka's dark card (#2C2C2E) darkened to

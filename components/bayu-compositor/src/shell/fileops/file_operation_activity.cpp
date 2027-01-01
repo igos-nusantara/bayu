@@ -284,7 +284,7 @@ IslandActivity fileOperationActivity(const std::string &activityId, const FileOp
     activity.progress = IslandActivity::clampPercent(fileOperationProgressPercent(snapshot));
     activity.icon = operationIcon(snapshot.operationName);
     if (error)
-        activity.accent = 0xEF4444u; // the theme's error red
+        activity.accent = 0xEF4444u; // the semantic error red (mockup token)
     if (!snapshot.finished && !snapshot.canceling)
         activity.actions = {{std::string(tr("Cancel")), "", "cancel"}};
     return activity;

@@ -86,11 +86,22 @@ void IslandView::paint(ui::Painter &painter)
             if (!item.activity)
                 continue;
             if (item.role == IslandBarRole::Media) {
-                if (!artReady)
+                if (m_barPlan.compactMedia) {
+                    // Dense mode: the 26 px progress play-ring, tinted with
+                    // the mockup's media blue and always drawn.
+                    const ui::Color mediaInk = ui::Color::rgb(0x3584E4u);
+                    paintProgressRing(painter, m_barIcons[i], item.activity->progress, theme,
+                                      barFade, &mediaInk);
+                } else if (!artReady) {
                     paintPlayRing(painter, m_barIcons[i], theme, ringPhaseDegrees, mediaEnergy, barFade);
+                }
             } else if (i < m_barRings.size() && m_barRings[i].width > 0) {
-                paintProgressRing(painter, m_barRings[i], item.activity->progress, theme, barFade);
-                const ui::Color ink = withAlpha(theme.textPrimary, barFade);
+                ui::Color semantic;
+                const ui::Color *semanticPtr = islandTaskSemantic(item, semantic);
+                paintProgressRing(painter, m_barRings[i], item.activity->progress, theme, barFade,
+                                  semanticPtr);
+                const ui::Color ink = semanticPtr ? withAlpha(*semanticPtr, barFade)
+                                                  : withAlpha(theme.textPrimary, barFade);
                 if (item.role == IslandBarRole::Download)
                     paintDownloadIcon(painter, m_barRings[i], ink);
                 else
@@ -105,8 +116,7 @@ void IslandView::paint(ui::Painter &painter)
                     m_barOverflowRect.y
                             + (m_barOverflowRect.height - IslandMetrics::kBarRingSize) / 2.0,
                     IslandMetrics::kBarRingSize, IslandMetrics::kBarRingSize};
-            paintProgressRing(painter, ringRect, m_barPlan.overflowProgress, theme, barFade * 0.9);
-        }
+            paintProgressRing(painter, ringRect, m_barPlan.overflowProgress, theme, barFade * 0.9);        }
     }
 
     // The idle hub's furniture: a hairline down each column seam, the today
@@ -250,7 +260,9 @@ void IslandView::paint(ui::Painter &painter)
                 continue;
             const ui::RectF ringRect = m_expandedTaskRings[i];
             paintProgressRing(painter, ringRect, item.activity->progress, theme, 1.0);
-            const ui::Color ink = theme.textPrimary;
+            ui::Color semantic;
+            const bool hasSemantic = islandTaskSemantic(item, semantic) != nullptr;
+            const ui::Color ink = hasSemantic ? semantic : theme.textPrimary;
             if (item.role == IslandBarRole::Download)
                 paintDownloadIcon(painter, ringRect, ink);
             else
@@ -261,7 +273,7 @@ void IslandView::paint(ui::Painter &painter)
                 const double fill = std::clamp(item.activity->progress / 100.0, 0.0, 1.0);
                 if (fill > 0) {
                     painter.fillRoundedRect({bar.x, bar.y, bar.width * fill, bar.height},
-                                             bar.height / 2.0, islandAccent());
+                                             bar.height / 2.0, hasSemantic ? semantic : islandAccent());
                 }
             }
         }

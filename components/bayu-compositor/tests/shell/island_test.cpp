@@ -1343,7 +1343,11 @@ TEST(IslandPointerTest, CollapsedMultiTaskRendersSimultaneouslyWithoutOverlap)
 
     ASSERT_EQ(view.barPlan().items.size(), 3u);
     ASSERT_EQ(view.barChips().size(), 3u);
-    EXPECT_GT(view.barWaveRect().width, 0.0);
+    // Adaptive multi-task density: with 3 concurrent tasks the media chip
+    // collapses to the compact play-ring, so the wide chip's waveform and
+    // title give way to the task chips.
+    EXPECT_TRUE(view.barPlan().compactMedia);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().width, 0.0);
     EXPECT_GT(view.clockRect().width, 0.0);
     for (const ui::RectF &chip : view.barChips()) {
         EXPECT_GE(chip.x, 0.0);
@@ -1356,9 +1360,9 @@ TEST(IslandPointerTest, CollapsedMultiTaskRendersSimultaneouslyWithoutOverlap)
     EXPECT_LE(view.barChips()[0].right(), view.barChips()[1].x);
     EXPECT_LE(view.barChips()[1].right(), view.barChips()[2].x);
     EXPECT_LE(view.barChips()[2].right(), view.clockRect().x);
-    // The media waveform sits inside the media chip.
-    EXPECT_GE(view.barWaveRect().x, view.barChips()[0].x);
-    EXPECT_LE(view.barWaveRect().right(), view.barChips()[0].right());
+    // The compact play-ring sits inside the media chip.
+    EXPECT_GE(view.barIcons()[0].x, view.barChips()[0].x);
+    EXPECT_LE(view.barIcons()[0].right(), view.barChips()[0].right());
 }
 
 TEST(IslandPointerTest, CollapsedOverflowPillOpensTheDrawer)
@@ -1403,6 +1407,95 @@ TEST(IslandPointerTest, CollapsedOverflowPillOpensTheDrawer)
     const ui::RectF r = view.barOverflowRect();
     view.pressAt({r.x + r.width / 2.0, r.y + r.height / 2.0});
     EXPECT_TRUE(overflowTaken);
+}
+
+TEST(IslandBarPlanTest, compactMediaRule)
+{
+    IslandActivity media;
+    media.id = "media";
+    media.category = IslandActivity::Category::Media;
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+
+    // Media alone (or with only the clock): the wide chip.
+    IslandSlots alone;
+    alone.primary = &media;
+    EXPECT_FALSE(islandCompactMedia(islandPlanBar(alone)));
+
+    // Media + 2 tasks: the dense adaptive mode's compact play-ring.
+    IslandSlots dense;
+    dense.primary = &media;
+    dense.secondary = &download;
+    dense.overflow = {&copy};
+    const IslandBarPlan densePlan = islandPlanBar(dense);
+    EXPECT_TRUE(islandCompactMedia(densePlan));
+    EXPECT_TRUE(densePlan.compactMedia);
+}
+
+TEST(IslandPointerTest, CollapsedMediaShrinksToPlayRingWhenDense)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "iPhone 75 JUTA!!! Unboxing";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+    slots.overflow = {&copy};
+
+    view.setClockText(islandClockChipText("Jum 1 Jan  07:30"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    const double width = view.drawnGeometry().width;
+    EXPECT_GT(width, 0.0);
+    EXPECT_GE(width, IslandMetrics::kMinCollapsedWidth);
+    EXPECT_LE(width, IslandMetrics::kMaxCollapsedWidth);
+    view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    // Dense mode: media collapsed to the 26 px play-ring, so its chip is a
+    // fixed pill with no title and no waveform.
+    EXPECT_TRUE(view.barPlan().compactMedia);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().width, 0.0);
+    ASSERT_FALSE(view.barChips().empty());
+    const ui::RectF &mediaChip = view.barChips().front();
+    EXPECT_DOUBLE_EQ(mediaChip.width, 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize);
+    // Every module still fits within the bar's 140–560 px bounds.
+    for (const ui::RectF &chip : view.barChips()) {
+        EXPECT_GE(chip.x, 0.0);
+        EXPECT_LE(chip.right(), width);
+    }
+    EXPECT_LE(view.clockRect().right(), width);
+
+    // Media alone: the wide chip returns with the waveform beside the title.
+    IslandSlots alone;
+    alone.primary = &media;
+    view.setSlots(alone);
+    view.setGeometry(ui::RectF{0, 0, view.drawnGeometry().width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+    EXPECT_FALSE(view.barPlan().compactMedia);
+    EXPECT_GT(view.barWaveRect().width, 0.0);
 }
 
 } // namespace

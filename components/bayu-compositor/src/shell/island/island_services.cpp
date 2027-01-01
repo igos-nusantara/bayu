@@ -7,13 +7,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-
 #include "base/i18n.h"
 #include "base/locale.h"
 #include "shell/controlcenter/control_center_services.h"
 #include "base/dbus.h"
 #include "shell/downloads/downloads_monitor.h"
 #include "shell/fileops/file_operations_monitor.h"
+#include "shell/island/island_theme.h"
 #include "shell/island/island_theme.h"
 #include "shell/island/island_view.h"
 #include "shell/notification/notification_models.h"
@@ -158,7 +158,7 @@ void Island::setRecording(bool recording)
         activity.title = tr("Recording screen");
         activity.subtitle = tr("Bayu screen recorder");
         activity.priority = 40;
-        activity.accent = 0xFF5C6D; // the theme's accent red
+        activity.accent = kRecordingColor; // the mockup's recording coral
         showActivity(std::move(activity));
     } else {
         hideActivity("recording");

@@ -58,10 +58,10 @@ double doubleOf(const dbus::VariantMap &map, const char *key)
     return 0.0;
 }
 
-constexpr uint32_t kAccentDownload = 0x17B8CEu; // cyan: Downloads
+constexpr uint32_t kAccentDownload = 0x38BDF8u; // cyan: Downloads (mockup token)
 constexpr uint32_t kAccentComplete = 0x2FB457u; // green: Completed
 constexpr uint32_t kAccentCanceled = 0x7A818Cu; // gray: neutral
-constexpr uint32_t kAccentError = 0xEF4444u;    // red: Error
+constexpr uint32_t kAccentError = 0xEF4444u;    // red: Error (mockup token)
 
 } // namespace
 

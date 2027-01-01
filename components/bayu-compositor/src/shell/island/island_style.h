@@ -100,6 +100,9 @@ struct IslandMetrics
     static constexpr double kBarChipHeight = 26;
     static constexpr double kBarChipRadius = 13;
     static constexpr double kBarRingSize = 18;
+    // The dense adaptive mode's compact media play-ring (the mockup's 26 px
+    // play-ring button when 2+ tasks share the bar).
+    static constexpr double kBarMediaRingSize = 26;
     static constexpr double kBarRingStroke = 1.5;
     static constexpr double kBarWaveformWidth = 26;
     static constexpr double kBarWaveformHeight = 14;
@@ -200,7 +203,27 @@ struct IslandBarPlan
     std::vector<IslandBarItem> items;
     int overflowCount = 0;
     double overflowProgress = 0;
+    // The dense adaptive mode: 2+ concurrent tasks (or 3+ per the mockup)
+    // shrink the media chip to a compact 26 px play-ring with no title or
+    // waveform, freeing room for the other chips and the +N badge.
+    bool compactMedia = false;
 };
+
+// The mockup's Adaptive Multi-Task Density rule: media keeps its wide chip
+// (title + waveform) only when it runs alone or beside nothing but the
+// always-present clock; with 2+ concurrent tasks, or when the bar would be
+// near its width ceiling, media collapses to the compact play-ring.
+inline bool islandCompactMedia(const IslandBarPlan &plan)
+{
+    size_t tasks = plan.items.size();
+    const bool mediaPresent = std::any_of(plan.items.begin(), plan.items.end(),
+                                          [](const IslandBarItem &item) {
+                                              return item.role == IslandBarRole::Media;
+                                          });
+    if (mediaPresent && tasks + (plan.overflowCount > 0 ? 1 : 0) <= 1)
+        return false;
+    return tasks >= 2 || plan.overflowCount > 0;
+}
 
 inline IslandBarPlan islandPlanBar(const IslandSlots &slots,
                                     size_t maxItems = IslandMetrics::kMaxCollapsedTasks)
@@ -229,6 +252,7 @@ inline IslandBarPlan islandPlanBar(const IslandSlots &slots,
     }
     if (plan.overflowCount > 0)
         plan.overflowProgress = progressSum / plan.overflowCount;
+    plan.compactMedia = islandCompactMedia(plan);
     return plan;
 }
 

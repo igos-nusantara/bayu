@@ -66,7 +66,7 @@ TEST(DownloadActivityTest, MapsByteProgressToACyanProgressActivity)
     EXPECT_EQ(activity.priority, 22);
     EXPECT_NEAR(activity.progress, 40.0, 0.001);
     EXPECT_EQ(activity.icon, "folder-download");
-    EXPECT_EQ(activity.accent, 0x17B8CEu);
+    EXPECT_EQ(activity.accent, 0x38BDF8u);
     EXPECT_NE(activity.title.find("bayu-kernel-6.12.pkg"), std::string::npos);
     EXPECT_NE(activity.subtitle.find("48"), std::string::npos);
     EXPECT_NE(activity.subtitle.find("120"), std::string::npos);
@@ -95,7 +95,7 @@ TEST(DownloadActivityTest, UsesReportedPercentageWhenTotalIsUnknown)
     EXPECT_DOUBLE_EQ(downloadProgressPercent(snapshot), 65.0);
     const IslandActivity activity = downloadActivity("download-1", snapshot);
     EXPECT_NEAR(activity.progress, 65.0, 0.001);
-    EXPECT_EQ(activity.accent, 0x17B8CEu);
+    EXPECT_EQ(activity.accent, 0x38BDF8u);
     EXPECT_TRUE(activity.subtitle.empty());
 }
 
