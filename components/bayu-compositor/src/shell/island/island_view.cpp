@@ -257,6 +257,28 @@ void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color 
     painter.strokePath(front, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
 }
 
+// The idle pill's notification bell: a crisp 1.5 px outline (dome, lip and
+// clapper), optically centred in its ~13 px slot, following paintDownloadIcon.
+void paintBellIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path bell;
+    // The dome: flared shoulders down to the lip.
+    bell.moveTo(cx - 5.2, cy + 3.6);
+    bell.cubicTo(cx - 5.2, cy + 1.2, cx - 5.0, cy + 0.8, cx - 5.0, cy - 0.6);
+    bell.cubicTo(cx - 5.0, cy - 4.4, cx - 2.8, cy - 6.4, cx, cy - 6.4);
+    bell.cubicTo(cx + 2.8, cy - 6.4, cx + 5.0, cy - 4.4, cx + 5.0, cy - 0.6);
+    bell.cubicTo(cx + 5.0, cy + 0.8, cx + 5.2, cy + 1.2, cx + 5.2, cy + 3.6);
+    bell.close();
+    painter.fillPath(bell.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), ink);
+    // The clapper: a small arc under the lip.
+    ui::Path clapper;
+    clapper.moveTo(cx - 1.8, cy + 6.0);
+    clapper.cubicTo(cx - 1.0, cy + 6.8, cx + 1.0, cy + 6.8, cx + 1.8, cy + 6.0);
+    painter.fillPath(clapper.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), ink);
+}
+
 // The fallback icon when album art is missing, loading or failed: a rotating
 // sweep-gradient accent play-ring, spring-damped to rest when paused.
 void paintPlayRing(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
@@ -287,8 +309,8 @@ void paintPlayRing(ui::Painter &painter, const ui::RectF &rect, const IslandThem
     painter.fillPath(play, withAlpha(theme.accent, alpha * (0.6 + 0.4 * spin)));
 }
 
-// Five to seven minimal vertical equalizer bars: animated in primary ink +
-// accent while playing, flat and damped when paused.
+// Four minimal vertical equalizer bars: animated in primary ink + accent
+// while playing, flat and damped when paused.
 void paintWaveform(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
                      double phase, double energy, double alpha)
 {
@@ -298,12 +320,13 @@ void paintWaveform(ui::Painter &painter, const ui::RectF &rect, const IslandThem
     for (int i = 0; i < bars; ++i) {
         const double wobble = 0.5 + 0.5 * std::sin(phase * (5.0 + i * 0.7) + i * 1.1);
         const double level = 0.22 + 0.78 * wobble * std::clamp(energy, 0.0, 1.0);
-        const double h = std::max(2.0, rect.height * level);
+        const double h = std::max(4.0, rect.height * level);
         const double x = rect.x + i * (barW + gap);
         const double y = rect.y + (rect.height - h) / 2.0;
         const ui::Color ink = i == bars / 2 ? withAlpha(theme.accent, alpha)
                                              : withAlpha(theme.textPrimary, alpha * 0.9);
-        painter.fillRoundedRect(ui::RectF{x, y, barW, h}, barW / 2.0, ink);
+        // A capped radius reads as a crisp vertical bar, never a tiny dot.
+        painter.fillRoundedRect(ui::RectF{x, y, barW, h}, std::min(barW / 2.0, 1.5), ink);
     }
 }
 
@@ -892,6 +915,22 @@ IslandView::IslandView()
     m_clock->setVerticallyCentered(true);
     m_clock->setColor(ui::ColorRecipe(islandText()));
     m_clock->setVisible(false);
+    // The idle pill's two-tier clock: the date (small, muted) above the
+    // time (larger, semibold), both tabular.
+    m_idleDate = addChild<ui::Label>();
+    m_idleDate->setFontSize(11);
+    m_idleDate->setWeight(400);
+    m_idleDate->setFontFeatures({{"tnum", 1}});
+    m_idleDate->setElide(ui::Label::Elide::None);
+    m_idleDate->setColor(ui::ColorRecipe(islandText().withAlpha(0.68)));
+    m_idleDate->setVisible(false);
+    m_idleTime = addChild<ui::Label>();
+    m_idleTime->setFontSize(14);
+    m_idleTime->setWeight(600);
+    m_idleTime->setFontFeatures({{"tnum", 1}});
+    m_idleTime->setElide(ui::Label::Elide::None);
+    m_idleTime->setColor(ui::ColorRecipe(islandText().withAlpha(0.94)));
+    m_idleTime->setVisible(false);
     // The Quick Status Drawer's rows: one label per overflow task.
     for (int i = 0; i < 6; ++i) {
         ui::Label *row = addChild<ui::Label>();
@@ -1121,7 +1160,7 @@ void IslandView::refreshBarPlan()
     };
     refreshLabels();
     auto estimated = [this, gap] {
-        double w = 2 * IslandMetrics::kCollapsedPaddingH;
+        double w = 2 * (IslandMetrics::kCollapsedPaddingH + IslandMetrics::kShoulderInset);
         int modules = 0;
         for (const IslandBarItem &item : m_barPlan.items) {
             w += barChipWidth(item);
@@ -1241,6 +1280,13 @@ void IslandView::setClockText(const std::string &text)
         return;
     m_clockText = text;
     m_clock->setText(text);
+    // The idle pill splits the same text into its two tiers: date over time.
+    std::string date, time;
+    islandSplitClockTitle(text, date, time);
+    m_idleDate->setText(date);
+    m_idleTime->setText(time);
+    m_idleDateSize = date.empty() ? ui::SizeF{} : m_idleDate->preferredSize();
+    m_idleTimeSize = time.empty() ? ui::SizeF{} : m_idleTime->preferredSize();
     m_clockSize = text.empty() ? ui::SizeF{} : m_clock->preferredSize();
     refreshBarPlan();
     computeGeometry();
@@ -1843,7 +1889,9 @@ void IslandView::computeGeometry()
 {
     const double titleWidth = m_titleSize.width;
     const double barTitleWidth = m_barTitleSize.width > 0 ? m_barTitleSize.width : titleWidth;
-    const double pad = IslandMetrics::kCollapsedPaddingH;
+    // The shoulder inset keeps the end modules (the clock chip in particular)
+    // clear of the notch's concave fillets at both ends.
+    const double pad = IslandMetrics::kCollapsedPaddingH + IslandMetrics::kShoulderInset;
     const double gap = m_gap ? m_gap->position() : IslandMetrics::kModuleGap;
     const double breath = m_breathValue * 1.5;
     const double budget = m_availableWidth > 0 ? m_availableWidth - 24.0
@@ -1851,10 +1899,11 @@ void IslandView::computeGeometry()
     double barWidth = 2 * pad;
     double collapsedTitleW = 0;
     if (m_barPlan.items.empty()) {
-        // Idle: the clock-only pill (the clock activity's title + bell).
+        // Idle: the inline clock pill (date + time side by side, plus the bell).
         if (m_slots.primary && m_slots.primary->id == "clock") {
-            collapsedTitleW = barTitleWidth;
-            barWidth = 2 * pad + collapsedTitleW + 10 + 24;
+            const double clockW = m_idleDateSize.width + 8.0 + m_idleTimeSize.width;
+            collapsedTitleW = clockW;
+            barWidth = 2 * pad + clockW + 10 + 24;
         }
         if (m_slots.privacy)
             barWidth += gap + privacyWidth(*m_slots.privacy);
@@ -2000,7 +2049,9 @@ void IslandView::layout()
     // overflow pill | persistent clock chip, laid out left to right with the
     // notch's module gap. Every rect is in the view's own coordinates.
     const double cIcon = IslandMetrics::kCollapsedIconSize;
-    const double gap = IslandMetrics::kModuleGap;
+    // The live spring gap, so layout keeps pace with computeGeometry during
+    // elastic kicks instead of freezing at the static module gap.
+    const double gap = m_gap ? m_gap->position() : IslandMetrics::kModuleGap;
     const bool idleClock = m_slots.primary && m_slots.primary->id == "clock";
     const bool hasTasks = !m_barPlan.items.empty();
     const bool showClockChip = hasTasks && !m_clockText.empty() && m_clockSize.width > 0
@@ -2016,13 +2067,24 @@ void IslandView::layout()
     m_barWaveRect = ui::RectF{};
     m_barOverflowRect = ui::RectF{};
     m_miniVisRect = ui::RectF{};
-    double bx = IslandMetrics::kCollapsedPaddingH;
+    double bx = IslandMetrics::kCollapsedPaddingH + IslandMetrics::kShoulderInset;
     const bool collapsedMedia = hasTasks
                                && m_barPlan.items.front().role == IslandBarRole::Media;
     if (idleClock && !hasTasks) {
-        // Idle: the localized clock+date title, with room for the bell/moon.
-        cTitleRect = {bx + 2.0, (rect.height - barTitleHeight) / 2.0, collapsedTitleW, barTitleHeight};
-        bx += collapsedTitleW + 10.0 + 24.0 + gap;
+        // Idle: the inline clock — the date (muted, small) and the time
+        // (semibold) side by side, baseline-aligned, with the bell past them.
+        const double clockW = m_idleDateSize.width + 8.0 + m_idleTimeSize.width;
+        m_idleDate->setGeometry({bx, (rect.height - m_idleDateSize.height) / 2.0 - 1.0,
+                                 m_idleDateSize.width, m_idleDateSize.height});
+        m_idleTime->setGeometry({bx + m_idleDateSize.width + 8.0,
+                                 (rect.height - m_idleTimeSize.height) / 2.0,
+                                 m_idleTimeSize.width, m_idleTimeSize.height});
+        m_idleDate->setVisible(m_morphProgress < 0.5);
+        m_idleTime->setVisible(m_morphProgress < 0.5);
+        m_idleDate->setOpacity(1.0 - m_morphProgress);
+        m_idleTime->setOpacity(1.0 - m_morphProgress);
+        cTitleRect = {bx, (rect.height - barTitleHeight) / 2.0, clockW, barTitleHeight};
+        bx += clockW + 10.0 + 24.0 + gap;
         if (m_hubBadgeLabel) {
             if (m_unreadCount > 0 && !m_dndActive) {
                 const double bellY = (rect.height - 13) / 2.0;
@@ -2034,6 +2096,8 @@ void IslandView::layout()
             }
         }
     } else {
+        m_idleDate->setVisible(false);
+        m_idleTime->setVisible(false);
         if (m_hubBadgeLabel)
             m_hubBadgeLabel->setVisible(false);
         for (size_t i = 0; i < m_barPlan.items.size(); ++i) {
@@ -2262,7 +2326,9 @@ void IslandView::layout()
                                             [](const IslandBarItem &item) {
                                                 return item.role == IslandBarRole::Media;
                                             });
-    const bool showTitle = !hasTasks || idleClock || hasMediaChip;
+    // The idle pill shows the two-tier clock labels instead of the marquee
+    // title; the card and the media chip keep the title.
+    const bool showTitle = hasTasks ? idleClock || hasMediaChip : false;
     const bool titleFadeOut = drawer || idleHub;
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
@@ -2272,8 +2338,9 @@ void IslandView::layout()
     m_titleClip->setOpacity(showTitle ? (titleFadeOut ? 1 - p : 1) : 0);
     m_titleClip->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
     // The title scrolls only when its visible slot is narrower than the text.
-    // The drawer and idle hub hide the card, so the marquee rests there.
-    if (drawer || idleHub || (!m_expanded && hasTasks && !hasMediaChip)) {
+    // The drawer, the idle hub and the idle pill (two-tier clock labels) hide
+    // the card's marquee, so it rests there.
+    if (drawer || idleHub || !showTitle || (!m_expanded && hasTasks && !hasMediaChip)) {
         if (m_marqueeActive) {
             m_marqueeActive = false;
             m_marqueeTimer.stop();
@@ -2623,8 +2690,11 @@ void IslandView::paint(ui::Painter &painter)
                 moon.addEllipse(ui::RectF{bx + side * 0.35, by - side * 0.25, side, side});
                 painter.fillPath(moon, islandText().withAlpha(0.92 * barFade));
             } else {
-                painter.drawSvg(panel::artwork("bell-symbolic", islandDark()), ui::RectF{bx, by, side, side},
-                                islandText().withAlpha(0.9 * barFade));
+                // Muted ink when idle; the accent badge is reserved for unread.
+                const ui::Color bellInk = m_unreadCount > 0
+                        ? islandText().withAlpha(0.9 * barFade)
+                        : islandMutedText().withAlpha(0.9 * barFade);
+                paintBellIcon(painter, {bx, by, side, side}, bellInk);
                 if (m_unreadCount > 0) {
                     // One clean badge: a 14 px warm-amber disc with a 1.5 px
                     // dark cutout ring at the bell's top-right. The crisp count

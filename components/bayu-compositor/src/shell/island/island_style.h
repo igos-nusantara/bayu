@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "base/region.h"
 #include "shell/island/island_activity.h"
@@ -28,22 +29,31 @@ namespace bayu::shell {
 // card. The rules mirror the tray summary card's (the auto-contrast ink).
 struct IslandMetrics
 {
-    // The top panel's height. The island docks into it: the collapsed pill
-    // lives entirely inside it, the expanded card protrudes below it.
+    // The top panel's height. The island anchors flush to the screen's top
+    // edge (y = 0) as an independent overlay; the panel's exclusive zone is
+    // left untouched.
     static constexpr double kDockPanelHeight = 32;
-    // The collapsed pill sits flush inside the panel (<= panelHeight - 4),
-    // never protruding onto the windows below.
-    static constexpr double kCollapsedHeight = 26;
-    // The expanded media card: a wide, short, horizontal 3-column card.
-    static constexpr double kExpandedWidth = 640;
-    static constexpr double kExpandedHeight = 136;
-    // The expanded card's corners: soft shoulders where it meets the panel,
-    // large rounded bottoms. No notch — this is a desktop panel, not a notch.
-    static constexpr double kExpandedShoulderRadius = 14;
-    static constexpr double kExpandedBottomRadius = 24;
-    // The expanded card's content padding.
-    static constexpr double kContentPaddingH = 16;
-    static constexpr double kContentPaddingV = 14;
+    // The collapsed docked notch dips below the transparent panel's baseline so
+    // it reads as a physical Dynamic Island, not flat tray stats.
+    static constexpr double kCollapsedDip = 5;
+    static constexpr double kCollapsedHeight = kDockPanelHeight + kCollapsedDip; // 37
+    // The expanded media card: a sleek horizontal docked notch (aspect
+    // ratio >= 2.2x, content width 380–440 px, height 136–168 px for media
+    // only) that grows vertically for compact active-task rows, capped at
+    // kExpandedMaxHeight.
+    static constexpr double kExpandedWidth = 420;
+    static constexpr double kExpandedHeight = 150;
+    static constexpr double kExpandedMaxHeight = 260;
+    // Concave shoulder fillets curving inward from y = 0 (10–12 px) and large
+    // convex bottom corners (14–16 px, harmonized with Pitaloka's radius
+    // tokens). Shared by the collapsed notch and the expanded card.
+    static constexpr double kExpandedShoulderRadius = 12;
+    static constexpr double kExpandedBottomRadius = 16;
+    static constexpr double kCollapsedShoulderRadius = 12;
+    static constexpr double kCollapsedBottomRadius = 16;
+    // The expanded card's content padding: 20 px horizontal, 16 px vertical.
+    static constexpr double kContentPaddingH = 20;
+    static constexpr double kContentPaddingV = 16;
     // The compact density narrows the expanded card.
     static constexpr double kCompactWidth = 300;
     // The Quick Status Drawer's width, a narrow stacked list.
@@ -62,21 +72,43 @@ struct IslandMetrics
     static constexpr double kElasticGap = 5;
     // The non-media row layout's padding and spacing.
     static constexpr double kPadding = 14;
+    static constexpr double kCollapsedPaddingH = 14;
+    // Extra horizontal inset per side, keeping the end modules clear of the
+    // notch's concave shoulder fillets (effective collapsed padding 26 px).
+    static constexpr double kShoulderInset = 12;
+    static constexpr double kModuleGap = 11;
     static constexpr double kCollapsedIconSize = 20;
+    // Collapsed multi-task primitives.
+    static constexpr double kBarChipHeight = 26;
+    static constexpr double kBarChipRadius = 13;
+    static constexpr double kBarRingSize = 18;
+    static constexpr double kBarRingStroke = 1.5;
+    static constexpr double kBarWaveformWidth = 26;
+    static constexpr double kBarWaveformHeight = 14;
+    static constexpr int kBarWaveformBars = 4;
+    static constexpr double kBarTitleMaxWidth = 160;
+    static constexpr double kBarTitleMinWidth = 48;
+    static constexpr size_t kMaxCollapsedTasks = 3;
     // The expanded card's album art is the hero: a 48 px rounded square.
     static constexpr double kExpandedIconSize = 48;
     static constexpr double kActionHeight = 26;
-    // The media card's controls: the play/pause button, the skips flank it.
-    static constexpr double kMediaActionHeight = 44;
-    static constexpr double kMediaActionSmall = 36;
+    // The media card's controls: 32 px round hit targets, 18 px vector glyphs.
+    static constexpr double kMediaActionHeight = 32;
+    static constexpr double kMediaActionSmall = 32;
+    // The expanded media title/artist type sizes and compact task rows.
+    static constexpr double kExpandedTitleSize = 15;
+    static constexpr double kExpandedArtistSize = 12;
+    static constexpr double kExpandedTaskRowHeight = 36;
+    static constexpr double kExpandedTaskRowGap = 4;
+    static constexpr int kMaxExpandedTaskRows = 2;
     // The scrubber track is a thin 4 px gradient bar.
     static constexpr double kProgressHeight = 4;
     static constexpr double kRowSpacing = 10;
     // The gap below the status bar, as the OSD's kTopMargin.
     static constexpr double kTopMargin = 6;
-    // The collapsed pill's width bounds, whatever the title measures.
+    // The collapsed bar's width bounds, whatever the title measures.
     static constexpr double kMinCollapsedWidth = 140;
-    static constexpr double kMaxCollapsedWidth = 360;
+    static constexpr double kMaxCollapsedWidth = 560;
 };
 
 // The island's geometry at a morph's end: the pill or the card.
@@ -114,6 +146,73 @@ struct IslandSlots
         return n;
     }
 };
+
+// The collapsed notch's per-task roles, ordered by bar priority: live media
+// owns the title, play-ring and waveform; download and file-copy each get a
+// progress ring; any other task gets a compact ring chip.
+enum class IslandBarRole {
+    Media,
+    Download,
+    FileTransfer,
+    Task,
+};
+
+inline IslandBarRole islandBarRoleFor(const IslandActivity &activity)
+{
+    if (activity.category == IslandActivity::Category::Media || activity.id == "media")
+        return IslandBarRole::Media;
+    if (activity.id.rfind("download", 0) == 0)
+        return IslandBarRole::Download;
+    if (activity.id.rfind("file-op", 0) == 0 || activity.id.rfind("copy", 0) == 0)
+        return IslandBarRole::FileTransfer;
+    return IslandBarRole::Task;
+}
+
+struct IslandBarItem
+{
+    IslandBarRole role = IslandBarRole::Task;
+    const IslandActivity *activity = nullptr;
+};
+
+// What the collapsed multi-task bar renders: up to three task chips (media,
+// download, file copy, then any other task), with the remainder folded into
+// the +N overflow pill and its combined progress arc.
+struct IslandBarPlan
+{
+    std::vector<IslandBarItem> items;
+    int overflowCount = 0;
+    double overflowProgress = 0;
+};
+
+inline IslandBarPlan islandPlanBar(const IslandSlots &slots,
+                                    size_t maxItems = IslandMetrics::kMaxCollapsedTasks)
+{
+    IslandBarPlan plan;
+    std::vector<const IslandActivity *> candidates;
+    auto consider = [&](const IslandActivity *activity) {
+        if (activity && activity->id != "clock" && activity->id.rfind("privacy", 0) != 0)
+            candidates.push_back(activity);
+    };
+    consider(slots.primary);
+    consider(slots.secondary);
+    for (const IslandActivity *activity : slots.overflow)
+        consider(activity);
+    std::stable_sort(candidates.begin(), candidates.end(),
+                      [](const IslandActivity *a, const IslandActivity *b) {
+                          return int(islandBarRoleFor(*a)) < int(islandBarRoleFor(*b));
+                      });
+    const size_t limit = std::min(maxItems, candidates.size());
+    for (size_t i = 0; i < limit; ++i)
+        plan.items.push_back(IslandBarItem{islandBarRoleFor(*candidates[i]), candidates[i]});
+    double progressSum = 0;
+    for (size_t i = limit; i < candidates.size(); ++i) {
+        ++plan.overflowCount;
+        progressSum += std::clamp(candidates[i]->progress, 0.0, 100.0);
+    }
+    if (plan.overflowCount > 0)
+        plan.overflowProgress = progressSum / plan.overflowCount;
+    return plan;
+}
 
 // Arbitrates a set of concurrent activities into the collapsed bar's slots,
 // highest priority first. A privacy indicator (an id starting with "privacy")
@@ -161,14 +260,29 @@ inline IslandSlots islandArbitrate(const std::vector<IslandActivity> &activities
     return slots;
 }
 
-// The expanded card's height by the activity. The media card is the fixed
-// 136 px 3-column layout; the others stack the title row plus the subtitle,
-// the progress track and the actions row when the activity has them. Pure,
+// The media card's height: the 150 px single-task layout plus one compact
+// 36 px task row per extra active task (with its divider), capped at
+// kExpandedMaxHeight. Pure, so a test can check it without a view.
+inline double islandExpandedMediaHeight(size_t taskRows)
+{
+    const size_t rows = std::min(taskRows, size_t(IslandMetrics::kMaxExpandedTaskRows));
+    if (rows == 0)
+        return IslandMetrics::kExpandedHeight;
+    const double height = IslandMetrics::kExpandedHeight + 52.0
+                         + double(rows - 1) * (IslandMetrics::kExpandedTaskRowHeight
+                                                + IslandMetrics::kExpandedTaskRowGap);
+    return std::min(height, IslandMetrics::kExpandedMaxHeight);
+}
+
+// The expanded card's height by the activity. The media card derives its
+// height from the active-task rows stacked under the playback controls; the
+// others stack the title row plus the subtitle, the progress track and the
+// actions row when the activity has them, capped at kExpandedMaxHeight. Pure,
 // so a test can check it without a view.
-inline double islandExpandedHeight(const IslandActivity &activity)
+inline double islandExpandedHeight(const IslandActivity &activity, size_t taskRows = 0)
 {
     if (activity.category == IslandActivity::Category::Media)
-        return IslandMetrics::kExpandedHeight;
+        return islandExpandedMediaHeight(taskRows);
     double height = 2 * IslandMetrics::kPadding + IslandMetrics::kExpandedIconSize;
     if (!activity.subtitle.empty())
         height += IslandMetrics::kRowSpacing + 16;
@@ -176,7 +290,7 @@ inline double islandExpandedHeight(const IslandActivity &activity)
         height += IslandMetrics::kRowSpacing + 16;
     if (!activity.actions.empty())
         height += IslandMetrics::kRowSpacing + IslandMetrics::kActionHeight;
-    return height;
+    return std::min(height, IslandMetrics::kExpandedMaxHeight);
 }
 
 // The scrubber's timestamps: "mm:ss" (zero-padded for tabular numerals), or
@@ -223,19 +337,48 @@ inline std::string islandClockChipText(const std::string &clockTitle)
     return trimmed.substr(0, split) + " · " + trimmed.substr(split + 1);
 }
 
+// The idle clock's two tiers from the clock title "Rab 30 Des  12:41":
+// the date part and the time part. Pure, so a test can check both without a
+// view; falls back to the whole string as the time with no date.
+inline void islandSplitClockTitle(const std::string &clockTitle, std::string &date, std::string &time)
+{
+    std::string trimmed;
+    trimmed.reserve(clockTitle.size());
+    bool pendingSpace = false;
+    for (const char c : clockTitle) {
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            pendingSpace = !trimmed.empty();
+            continue;
+        }
+        if (pendingSpace)
+            trimmed.push_back(' ');
+        pendingSpace = false;
+        trimmed.push_back(c);
+    }
+    const size_t split = trimmed.rfind(' ');
+    if (split == std::string::npos) {
+        date.clear();
+        time = trimmed;
+        return;
+    }
+    date = trimmed.substr(0, split);
+    time = trimmed.substr(split + 1);
+}
+
 // The geometry of one state: the pill when collapsed (flush inside the top
 // panel, its own height, fully round, a width the title measures into), the
 // card when expanded (docked out of the panel's bottom edge). Pure.
-inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool expanded, double titleWidth)
+inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool expanded, double titleWidth,
+                                         size_t taskRows = 0)
 {
     const double width = expanded
                 ? (activity.compact ? IslandMetrics::kCompactWidth : IslandMetrics::kExpandedWidth)
                 : std::clamp(titleWidth + 2 * IslandMetrics::kPadding + IslandMetrics::kCollapsedIconSize + 8,
                              IslandMetrics::kMinCollapsedWidth, IslandMetrics::kMaxCollapsedWidth);
-    const double height = expanded ? islandExpandedHeight(activity) : IslandMetrics::kCollapsedHeight;
-    // The morph's single radius is the card's bottom radius; the shoulders are
-    // fixed in buildDockedIslandPath. Collapsed, the pill is fully round.
-    const double radius = expanded ? IslandMetrics::kExpandedBottomRadius : height / 2;
+    const double height = expanded ? islandExpandedHeight(activity, taskRows) : IslandMetrics::kCollapsedHeight;
+    // The morph's single radius is the bottom radius; the shoulders are fixed
+    // in buildDockedIslandPath. Both states share the docked notch silhouette.
+    const double radius = expanded ? IslandMetrics::kExpandedBottomRadius : IslandMetrics::kCollapsedBottomRadius;
     return IslandGeometry{width, height, radius};
 }
 
@@ -270,70 +413,97 @@ inline void islandFitIdleHubColumns(double availableWidth, double &col1W, double
     col3W *= ratio;
 }
 
-// The island's docked container outline. Collapsed (height within the top
-// panel) it is a fully round pill sitting flush inside the panel. Expanded it
-// springs down out of the panel's bottom edge: a flat top flush at y = 0, soft
-// concave shoulder fillets (shoulderRadius) where the sides meet the panel,
-// and large rounded bottom corners (bottomRadius) — no notch, a clean desktop
-// silhouette. Pure geometry, so a test can check its bounds without a scene.
+// The island's docked notch silhouette as one continuous outline anchored at
+// y = 0: a flat top edge flush with the screen's top, concave shoulder fillets
+// (shoulderRadius) curving inward into the vertical sides, and large convex
+// bottom corners (bottomRadius). Used for both the collapsed notch and the
+// expanded card, so there is never a waist at the panel line. Pure geometry.
 inline ui::Path buildDockedIslandPath(double width, double height, double panelHeight, double bottomRadius,
                                       double shoulderRadius)
 {
     // The cubic approximation of a quarter circle (kappa).
     constexpr double k = 0.5523;
-
-    // Flush pill: the island sits entirely inside the top panel.
-    if (height <= panelHeight + 0.5) {
-        const double r = std::min(height / 2.0, width / 2.0);
-        ui::Path path;
-        path.addRoundedRect(ui::RectF{0, 0, width, height}, r, r);
-        return path;
-    }
-
-    // Docked expansion. The top edge is flat and flush at y = 0, the sides
-    // run straight down at full width (no inward shoulder bow, which read as
-    // a waist at the panel line), and only the two bottom corners are rounded.
-    (void)shoulderRadius;
-    const double bottom = std::min(bottomRadius, std::min(width, height) / 2.0);
+    (void)panelHeight;
 
     ui::Path path;
-    // Flat top edge, flush at y = 0, sharp corners.
+    if (width <= 0 || height <= 0)
+        return path;
+    const double shoulder = std::clamp(shoulderRadius, 0.0, std::min(width, height) / 2.0);
+    const double bottom = std::clamp(bottomRadius, 0.0, std::min(width / 2.0, std::max(0.0, height - shoulder)));
+
+    // Top edge, flush at y = 0.
     path.moveTo(0, 0);
     path.lineTo(width, 0);
-    // Right edge, straight down to the bottom-right corner.
-    path.lineTo(width, height - bottom);
-    // Bottom-right corner.
-    path.cubicTo(width, height - bottom + bottom * k, width - bottom + bottom * k, height, width - bottom, height);
+    // Right concave shoulder: from the top edge curving inward to the side.
+    if (shoulder > 0) {
+        path.cubicTo(width - shoulder * k, 0, width - shoulder, shoulder - shoulder * k,
+                      width - shoulder, shoulder);
+    }
+    // Right side down to the bottom corner.
+    path.lineTo(width - shoulder, height - bottom);
+    if (bottom > 0) {
+        path.cubicTo(width - shoulder, height - bottom + bottom * k,
+                      width - shoulder - bottom + bottom * k, height,
+                      width - shoulder - bottom, height);
+    }
     // Bottom edge.
-    path.lineTo(bottom, height);
-    // Bottom-left corner.
-    path.cubicTo(bottom - bottom * k, height, 0, height - bottom + bottom * k, 0, height - bottom);
-    // Left edge, straight up to the sharp top-left corner.
-    path.lineTo(0, 0);
+    path.lineTo(shoulder + bottom, height);
+    if (bottom > 0) {
+        path.cubicTo(shoulder + bottom - bottom * k, height,
+                      shoulder, height - bottom + bottom * k,
+                      shoulder, height - bottom);
+    }
+    // Left side up to the left concave shoulder, then back to the top edge.
+    path.lineTo(shoulder, shoulder);
+    if (shoulder > 0) {
+        path.cubicTo(shoulder, shoulder - shoulder * k, shoulder - shoulder * k, 0, 0, 0);
+    }
     path.close();
     return path;
 }
 
 // The island's pointer input region, built as one-pixel horizontal bands that
-// follow the painted silhouette. Collapsed it is a fully round pill; an
-// expanded docked card has square top corners and only its bottom corners
-// rounded, so clicks past the curved bottom corners fall through to the
-// windows below. Pure, so a test can check the bands without a scene.
-inline base::Region islandInputRegion(const base::Rect &rect, double radius, bool flatTop)
+// follow the painted silhouette. A flat top means the docked notch: concave
+// shoulder fillets narrowing the top rows, rounded bottom corners. Otherwise
+// it is a pill with rounded top and bottom. Pure, so tests can check the bands.
+inline base::Region islandInputRegion(const base::Rect &rect, double radius, bool flatTop,
+                                       double shoulderRadius = IslandMetrics::kExpandedShoulderRadius)
 {
     base::Region region;
     if (rect.width() <= 0 || rect.height() <= 0)
         return region;
-    const double r = std::clamp(radius, 0.0, std::min(double(rect.width()), double(rect.height())) / 2.0);
+    const double h = double(rect.height());
+    const double w = double(rect.width());
+    const double r = std::clamp(radius, 0.0, std::min(w, h) / 2.0);
+    const double shoulder = flatTop ? std::clamp(shoulderRadius, 0.0, std::min(w, h) / 2.0) : 0.0;
     for (int y = 0; y < rect.height(); ++y) {
         const double centre = y + 0.5;
-        double dy = 0;
-        if (!flatTop && centre < r)
-            dy = r - centre;
-        else if (centre > rect.height() - r)
-            dy = centre - (rect.height() - r);
-        const double inset = dy > 0 ? r - std::sqrt(std::max(0.0, r * r - dy * dy)) : 0;
-        const int left = int(std::lround(inset));
+        double inset = 0;
+        if (flatTop) {
+            // Docked notch: concave shoulder from the top edge into the
+            // vertical side (x = shoulder), then a convex bottom corner.
+            if (centre < shoulder) {
+                inset = shoulder - std::sqrt(std::max(0.0, shoulder * shoulder - centre * centre));
+            } else {
+                inset = shoulder;
+            }
+            if (centre > h - r) {
+                const double dy = centre - (h - r);
+                inset = std::max(inset,
+                                  shoulder + r - std::sqrt(std::max(0.0, r * r - dy * dy)));
+            }
+        } else {
+            double dy = 0;
+            if (centre < r)
+                dy = r - centre;
+            else if (centre > h - r)
+                dy = centre - (h - r);
+            if (dy > 0)
+                inset = r - std::sqrt(std::max(0.0, r * r - dy * dy));
+        }
+        // The docked notch's top rows are sub-pixel insets at y = 0; ceil keeps
+        // the hit region inside the painted silhouette instead of rounding out.
+        const int left = flatTop ? int(std::ceil(inset - 1e-9)) : int(std::lround(inset));
         if (rect.width() - 2 * left > 0)
             region |= base::Rect(rect.x() + left, rect.y() + y, rect.width() - 2 * left, 1);
     }

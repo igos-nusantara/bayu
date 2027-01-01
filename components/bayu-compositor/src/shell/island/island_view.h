@@ -502,6 +502,11 @@ private:
     std::string m_clockText;
     ui::SizeF m_clockSize;
     ui::RectF m_clockRect;
+    // The idle pill's two-tier clock (State 01): date over time.
+    ui::Label *m_idleDate = nullptr;
+    ui::Label *m_idleTime = nullptr;
+    ui::SizeF m_idleDateSize;
+    ui::SizeF m_idleTimeSize;
     ui::RectF m_secondaryRect;
     ui::RectF m_privacyRect;
     // The Quick Status Drawer's stacked rows, one label per overflow task.
