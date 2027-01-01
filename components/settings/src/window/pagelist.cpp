@@ -123,6 +123,11 @@ static std::vector<PageInfo> makePages()
     add({.id = "tiling", .name = "tiling", .title = trNoop("Tiling"), .icon = "dock.svg",
          .iconColor = Color::rgb(0x8585FC), .keywords = trNoop("tile, tiling, split, windows, gaps, float"),
          .parentId = "dock"});
+    add({.id = "island", .name = "island", .title = trNoop("Dynamic Island"), .icon = "dock.svg",
+         .iconColor = Color::rgb(0x8585FC),
+         .keywords = trNoop("dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, "
+                             "on-screen display"),
+         .parentId = "dock"});
     add({.id = "shortcuts", .title = trNoop("Keyboard Shortcuts"), .icon = "keyboard.svg",
          .iconColor = Color::rgb(0x5E6AD2), .keywords = trNoop("hotkeys, key bindings"), .parentId = "keyboard"});
     return pages;

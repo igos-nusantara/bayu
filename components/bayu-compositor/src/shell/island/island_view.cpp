@@ -17,6 +17,7 @@
 #include "base/url.h"
 #include "shell/controlcenter/panel_style.h"
 #include "ui/image_view.h"
+#include "ui/keys.h"
 #include "ui/label.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -32,6 +33,8 @@ constexpr double kActionPadding = 12;
 constexpr double kActionGap = 8;
 // The title row's gap between the icon and the title.
 constexpr double kIconGap = 10;
+// The persistent clock chip's leading gap from the task content.
+constexpr double kClockChipGap = 10;
 // The collapsed pill's gap between the icon and the title.
 constexpr double kCollapsedGap = 8;
 // The close button's side and the title's right gap to it.
@@ -40,8 +43,127 @@ constexpr double kTitleCloseGap = 8;
 // The subtitle line's height and the percent label's width.
 constexpr double kSubtitleHeight = 16;
 constexpr double kPercentWidth = 44;
+// The collapsed privacy indicators: one 14 px icon per active sensor.
+constexpr double kPrivacyIconSize = 14;
+constexpr double kPrivacyIconGap = 2;
 // The entrance/exit scale: 0.85 at presence 0, 1 at presence 1.
 constexpr double kPresenceScaleMin = 0.85;
+
+// Theme-aware island palette: the shell follows Pitaloka's light/dark tokens
+// instead of staying a dark pill with a hardcoded cyan/violet gradient.
+bool islandDark()
+{
+    return ui::Theme::current().darkMode;
+}
+
+ui::Color islandShellFill()
+{
+    return islandDark() ? ui::Color::rgb(0x0E101Au).withAlpha(0.88)
+                         : ui::Color::rgb(0xFAFAFCu).withAlpha(0.95);
+}
+
+ui::Color islandText()
+{
+    return ui::Theme::current().text;
+}
+
+ui::Color islandMutedText()
+{
+    return ui::Theme::current().disabledText;
+}
+
+ui::Color islandSurfaceInk(double alpha)
+{
+    return islandDark() ? ui::Color::rgb(0xFFFFFFu).withAlpha(alpha)
+                         : ui::Color::rgb(0x000000u).withAlpha(alpha * 0.6);
+}
+
+ui::Color islandAccent()
+{
+    return ui::Theme::current().highlight;
+}
+
+double hubFontScale()
+{
+    return std::clamp(ui::Theme::current().fontPointSize / 9.0, 0.85, 1.15);
+}
+
+double hubFont(double px)
+{
+    return std::round(px * hubFontScale());
+}
+
+bool privacyHasSensor(const IslandActivity &activity, const char *sensor)
+{
+    return activity.icon.find(sensor) != std::string::npos;
+}
+
+double privacyWidth(const IslandActivity &activity)
+{
+    const int count = (privacyHasSensor(activity, "camera") ? 1 : 0)
+                     + (privacyHasSensor(activity, "microphone") ? 1 : 0);
+    if (count == 0)
+        return kPrivacyIconSize;
+    return count * kPrivacyIconSize + (count - 1) * kPrivacyIconGap;
+}
+
+// Draws the active capture sensors' icons centred in `area`; `side` is each
+// icon's side. Falls back to the old green dot if neither sensor is named.
+void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
+                        double side, double alpha)
+{
+    const bool camera = privacyHasSensor(activity, "camera");
+    const bool microphone = privacyHasSensor(activity, "microphone");
+    if (!camera && !microphone) {
+        const double d = std::min(6.0, area.width);
+        const ui::RectF dot{area.x + (area.width - d) / 2.0, area.y + (area.height - d) / 2.0, d, d};
+        painter.drawShadow(dot, d / 2.0, 4, ui::accent::green.withAlpha(0.45 * alpha));
+        painter.fillEllipse(dot, ui::accent::green.withAlpha(0.95 * alpha));
+        return;
+    }
+    const double gap = camera && microphone ? kPrivacyIconGap : 0;
+    const double total = (camera ? side : 0) + (microphone ? side : 0) + gap;
+    double x = area.x + (area.width - total) / 2.0;
+    const double y = area.y + (area.height - side) / 2.0;
+    auto draw = [&](const char *name, const ui::Color &color) {
+        const std::string file = panel::artwork(name, islandDark());
+        if (!file.empty())
+            painter.drawSvg(file, ui::RectF{x, y, side, side}, color.withAlpha(alpha));
+        x += side + gap;
+    };
+    if (camera)
+        draw("camera", ui::accent::green);
+    if (microphone)
+        draw("microphone", ui::accent::orange);
+}
+
+// A transparent overlay over the clipped title, fading its edges while the
+// marquee scrolls so text does not hard-cut at the slot boundary.
+class IslandTitleFade : public ui::View
+{
+public:
+    bool acceptsPointer() const override { return false; }
+
+protected:
+    void paint(ui::Painter &painter) override
+    {
+        const ui::RectF r = localRect();
+        const double fadeW = std::min(18.0, r.width * 0.25);
+        if (fadeW <= 0)
+            return;
+        const ui::Color edge = islandShellFill();
+        ui::LinearGradient left;
+        left.start = {r.x, 0};
+        left.end = {r.x + fadeW, 0};
+        left.stops = {{0.0, edge}, {1.0, edge.withAlpha(0.0)}};
+        painter.fillRoundedRect({r.x, r.y, fadeW, r.height}, 0, left);
+        ui::LinearGradient right;
+        right.start = {r.x + r.width - fadeW, 0};
+        right.end = {r.x + r.width, 0};
+        right.stops = {{0.0, edge.withAlpha(0.0)}, {1.0, edge}};
+        painter.fillRoundedRect({r.x + r.width - fadeW, r.y, fadeW, r.height}, 0, right);
+    }
+};
 
 ui::RectF lerpRect(const ui::RectF &a, const ui::RectF &b, double t)
 {
@@ -60,10 +182,9 @@ IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, do
 
 // The media card's utility audio-output icon: the shell's symbolic speaker,
 // resolved once (paint() tints it, so the file's own colour does not matter).
-const std::string &audioIconFile()
+const std::string audioIconFile()
 {
-    static const std::string file = panel::artwork("audio-volume-high-symbolic", false);
-    return file;
+    return panel::artwork("audio-volume-high-symbolic", islandDark());
 }
 
 } // namespace
@@ -200,21 +321,21 @@ void IslandActionView::setStyle(Style style)
     switch (style) {
     case Style::Card:
         m_label->setTextAlignment(ui::Label::TextAlignment::Left);
-        m_label->setFontSize(12);
-        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+        m_label->setFontSize(13);
+        m_label->setColor(ui::ColorRecipe(islandText()));
         break;
     case Style::Toggle:
         m_label->setTextAlignment(ui::Label::TextAlignment::Left);
-        m_label->setFontSize(11.5);
+        m_label->setFontSize(12);
         // Word-friendly wrapping as a fallback; the dynamic tile width keeps
         // typical labels on one line so words never break mid-string.
         m_label->setWrap(true);
-        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0xF1F5F9u)));
+        m_label->setColor(ui::ColorRecipe(islandText()));
         break;
     case Style::Ghost:
         m_label->setTextAlignment(ui::Label::TextAlignment::Center);
-        m_label->setFontSize(11);
-        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+        m_label->setFontSize(12);
+        m_label->setColor(ui::ColorRecipe(islandMutedText()));
         break;
     case Style::Pill:
     default:
@@ -317,7 +438,7 @@ void IslandActionView::hoverChanged()
 {
     // The ghost button's label brightens over the subtle hover pill.
     if (m_style == Style::Ghost)
-        m_label->setColor(ui::ColorRecipe(ui::Color::rgb(isHovered() ? 0xFFFFFFu : 0x8E95A8u)));
+        m_label->setColor(ui::ColorRecipe(isHovered() ? islandText() : islandMutedText()));
     ui::View::hoverChanged();
 }
 
@@ -356,33 +477,30 @@ void IslandActionView::paint(ui::Painter &painter)
         // The style picks the surface; the label's ink was set in setStyle.
         switch (m_style) {
         case Style::Card: {
-            // A translucent card: a 5 % white surface with a hairline border,
-            // brightening on hover and press.
-            const double a = m_pressed ? 0.10 : (isHovered() ? 0.08 : 0.05);
+            // A translucent card surface with a hairline border, brightening
+            // on hover and press.
+            const double a = m_pressed ? 0.12 : (isHovered() ? 0.09 : 0.05);
             painter.drawRoundedRect(rect, ui::RoundedShape{10, 0, ui::Corners::Circular},
-                                    ui::Color::rgb(0xFFFFFFu).withAlpha(a), 1,
-                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.08));
+                                    islandSurfaceInk(a), 1,
+                                    islandSurfaceInk(0.10));
             break;
         }
         case Style::Toggle: {
             // The quick controls: a 12 px rounded rectangle (never a capsule).
-            // Resting it is a 6 % white surface with a 10 % border; active it
-            // lights with the cyan accent and a glowing accent border. Hover
-            // and press brighten the fill.
+            // Resting it is a low ink surface with a hairline border; active
+            // it lights with the theme accent.
             const bool lit = isHovered() || m_pressed;
+            const ui::Color accent = islandAccent();
             const ui::Color fill = m_active
-                ? ui::Color::rgb(0x5CE1E6u).withAlpha(lit ? 0.24 : 0.18)
-                : ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.13 : (isHovered() ? 0.11 : 0.06));
+                ? accent.withAlpha(lit ? 0.24 : 0.18)
+                : islandSurfaceInk(m_pressed ? 0.16 : (isHovered() ? 0.12 : 0.06));
             const ui::Color border = m_active
-                ? ui::Color::rgb(0x5CE1E6u).withAlpha(0.65)
-                : ui::Color::rgb(0xFFFFFFu).withAlpha(0.10);
+                ? accent.withAlpha(0.65)
+                : islandSurfaceInk(0.12);
             painter.drawRoundedRect(rect, ui::RoundedShape{12, 0, ui::Corners::Circular}, fill, 1, border);
-            // The crisp vector icon at the tile's left (12 px padding, optically
-            // centred), so no tile is text-only. Resting icons are a refined
-            // slate; an active tile lights its icon white over the cyan fill.
             if (m_toggleIcon != ToggleIcon::None)
                 paintToggleIcon(painter, rect.x + 12 + 8, rect.y + rect.height / 2.0,
-                                ui::Color::rgb(m_active ? 0xFFFFFFu : 0xCBD5E1u));
+                                m_active ? ui::Theme::current().highlightedText : islandMutedText());
             break;
         }
         case Style::Ghost: {
@@ -390,7 +508,7 @@ void IslandActionView::paint(ui::Painter &painter)
             // when a subtle pill appears behind the label.
             if (isHovered() || m_pressed)
                 painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular},
-                                        ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.12 : 0.08));
+                                        islandSurfaceInk(m_pressed ? 0.14 : 0.09));
             break;
         }
         case Style::Pill:
@@ -410,14 +528,19 @@ void IslandActionView::paint(ui::Painter &painter)
                                       side, side},
                             ui::Color::rgb(islandContrastInk(m_fill)));
         }
+        if (hasVisibleFocus()) {
+            const double radius = m_style == Style::Card ? 10.0
+                                                           : (m_style == Style::Toggle ? 12.0 : rect.height / 2.0);
+            painter.strokeRoundedRect(rect, radius, islandText(), 2);
+        }
         return;
     }
 
-    // The round media control, dark glass.
+    // The round media control, theme glass.
     if (m_primary) {
-        // Play/pause: a dark translucent disc with a 2 px luminous gradient
-        // ring (cyan -> violet -> magenta), the card's centrepiece.
-        painter.fillEllipse(rect, ui::Color::rgb(0x141826u).withAlpha(m_pressed ? 0.7 : 0.85));
+        // Play/pause: a translucent disc with a 2 px accent ring, the card's
+        // centrepiece.
+        painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.7 : 0.85));
         constexpr double kRing = 2;
         ui::Path ring;
         ring.setFillRule(ui::Path::FillRule::EvenOdd);
@@ -428,23 +551,22 @@ void IslandActionView::paint(ui::Painter &painter)
         ui::LinearGradient gradient;
         gradient.start = {rect.x, rect.y};
         gradient.end = {rect.x + rect.width, rect.y + rect.height};
-        gradient.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)},
-                          {0.5, ui::Color::rgb(0x9B6BFFu)},
-                          {1.0, ui::Color::rgb(0xE066FFu)}};
+        const ui::Color accent = islandAccent();
+        gradient.stops = {{0.0, accent},
+                          {0.5, accent.withAlpha(0.75)},
+                          {1.0, accent}};
         painter.fillPath(ring, gradient);
     } else if (m_pressed || isHovered()) {
-        // Skip: transparent, with a subtle white disc on hover or press.
-        painter.fillEllipse(rect, ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.14 : 0.08));
+        // Skip: transparent, with a subtle disc on hover or press.
+        painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.14 : 0.08));
     }
-    // The icon, white over the dark glass, at half the button so it sits clear
-    // of the ring.
     if (!m_iconFile.empty()) {
         const double side = std::min(rect.width, rect.height) * 0.5;
         painter.drawSvg(m_iconFile,
                         ui::RectF{rect.x + (rect.width - side) / 2.0,
                                   rect.y + (rect.height - side) / 2.0,
                                   side, side},
-                        ui::Color::rgb(0xFFFFFFu));
+                        islandText());
     }
     // The hub's month navigation chevrons: crisp round-capped strokes, bright
     // on hover/press so the 24 px target reads as a button.
@@ -456,10 +578,32 @@ void IslandActionView::paint(ui::Painter &painter)
         chevron.moveTo(cx - dir * 2.2, cy - 4.2);
         chevron.lineTo(cx + dir * 2.2, cy);
         chevron.lineTo(cx - dir * 2.2, cy + 4.2);
-        const ui::Color ink = isHovered() || m_pressed ? ui::Color::rgb(0xFFFFFFu)
-                                                       : ui::Color::rgb(0xCBD5E1u);
+        const ui::Color ink = isHovered() || m_pressed ? islandText() : islandMutedText();
         painter.fillPath(chevron.stroked(1.6, ui::LineCap::Round, ui::LineJoin::Round), ink);
     }
+    if (hasVisibleFocus())
+        painter.strokeRoundedRect(rect, rect.width / 2.0, islandText(), 2);
+}
+
+void IslandActionView::focusIn(ui::FocusReason)
+{
+    requestPaint();
+}
+
+void IslandActionView::focusOut()
+{
+    requestPaint();
+}
+
+bool IslandActionView::keyPress(const ui::KeyEvent &event)
+{
+    if (event.key == ui::key::Return || event.key == ui::key::Space
+        || event.key == ui::key::KeypadEnter) {
+        if (onTaken)
+            onTaken();
+        return true;
+    }
+    return false;
 }
 
 void IslandActionView::pointerPress(const ui::PointerEvent &)
@@ -495,35 +639,38 @@ IslandView::IslandView()
     // The eyebrow: a small tracked uppercase line above the title (e.g.
     // "NOW PLAYING"), giving the card its typographic hierarchy.
     m_eyebrow = addChild<ui::Label>();
-    m_eyebrow->setFontSize(10);
+    m_eyebrow->setFontSize(11);
     m_eyebrow->setWeight(600);
     m_eyebrow->setElide(ui::Label::Elide::Right);
-    m_eyebrow->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_eyebrow->setColor(ui::ColorRecipe(islandMutedText()));
     // The title's viewport clips the sliding label, so a long title scrolls
     // inside its slot instead of eliding or escaping into neighbouring zones.
     m_titleClip = addChild<ui::View>();
     m_titleClip->setClipsChildren(true);
     m_title = m_titleClip->addChild<ui::Label>();
-    m_title->setFontSize(15);
+    m_titleFade = addChild<IslandTitleFade>();
+    m_titleFade->setVisible(false);
+    m_title->setFontSize(16);
     m_title->setWeight(700);
     // No ellipsis: the clip viewport hides the overflow while scrolling.
     m_title->setElide(ui::Label::Elide::None);
     // Tabular numerals so the idle clock's digits never jitter as they tick.
     m_title->setFontFeatures({{"tnum", 1}});
-    m_title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+    m_title->setColor(ui::ColorRecipe(islandText()));
     m_subtitle = addChild<ui::Label>();
-    m_subtitle->setFontSize(12);
+    m_subtitle->setFontSize(13);
     m_subtitle->setElide(ui::Label::Elide::Right);
-    m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+    m_subtitle->setColor(ui::ColorRecipe(islandMutedText()));
     m_progress = addChild<ui::Label>();
-    m_progress->setFontSize(11);
+    m_progress->setFontSize(12);
     m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
-    m_progress->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
+    m_progress->setFontFeatures({{"tnum", 1}});
+    m_progress->setColor(ui::ColorRecipe(islandText()));
     // The scrubber's remaining-time timestamp, right of the elapsed one.
     m_progressRemaining = addChild<ui::Label>();
-    m_progressRemaining->setFontSize(11);
+    m_progressRemaining->setFontSize(12);
     m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Right);
-    m_progressRemaining->setColor(ui::ColorRecipe(ui::Color::rgb(0xA0A8BEu)));
+    m_progressRemaining->setColor(ui::ColorRecipe(islandMutedText()));
     m_close = addChild<IslandActionView>("×");
     m_close->onTaken = [this] {
         if (onActionTaken)
@@ -534,12 +681,12 @@ IslandView::IslandView()
     // The collapsed bar's secondary bubble (a compact label) and overflow
     // cluster (a round button carrying the +N badge).
     m_secondary = addChild<ui::Label>();
-    m_secondary->setFontSize(12);
+    m_secondary->setFontSize(13);
     m_secondary->setWeight(600);
     m_secondary->setTextAlignment(ui::Label::TextAlignment::Center);
     m_secondary->setVerticallyCentered(true);
     m_secondary->setElide(ui::Label::Elide::Right);
-    m_secondary->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+    m_secondary->setColor(ui::ColorRecipe(islandText()));
     m_overflow = addChild<IslandActionView>();
     m_overflow->setCircular(true, IslandMetrics::kCollapsedHeight);
     m_overflow->setPrimary(true);
@@ -548,12 +695,20 @@ IslandView::IslandView()
         if (onOverflowTaken)
             onOverflowTaken();
     };
+    // The persistent clock+date chip: small, tabular, muted, never elided.
+    m_clock = addChild<ui::Label>();
+    m_clock->setFontSize(12);
+    m_clock->setWeight(600);
+    m_clock->setFontFeatures({{"tnum", 1}});
+    m_clock->setElide(ui::Label::Elide::None);
+    m_clock->setColor(ui::ColorRecipe(islandMutedText()));
+    m_clock->setVisible(false);
     // The Quick Status Drawer's rows: one label per overflow task.
     for (int i = 0; i < 6; ++i) {
         ui::Label *row = addChild<ui::Label>();
-        row->setFontSize(12);
+        row->setFontSize(13);
         row->setElide(ui::Label::Elide::Right);
-        row->setColor(ui::ColorRecipe(ui::Color::rgb(0xE8E8E8u)));
+        row->setColor(ui::ColorRecipe(islandText()));
         row->setVisible(false);
         m_drawerRows.push_back(row);
     }
@@ -565,11 +720,11 @@ IslandView::IslandView()
     // targets; their chevrons are crisp vector strokes drawn in paint(), not
     // font glyphs whose coverage varies.
     m_hubMonth = addChild<ui::Label>();
-    m_hubMonth->setFontSize(12);
+    m_hubMonth->setFontSize(hubFont(13));
     m_hubMonth->setWeight(700);
     m_hubMonth->setTextAlignment(ui::Label::TextAlignment::Center);
     m_hubMonth->setFontFeatures({{"tnum", 1}});
-    m_hubMonth->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+    m_hubMonth->setColor(ui::ColorRecipe(islandText()));
     m_hubMonth->setVisible(false);
     m_hubCalPrev = addChild<IslandActionView>();
     m_hubCalPrev->setCircular(true, 24);
@@ -589,41 +744,41 @@ IslandView::IslandView()
     };
     for (int i = 0; i < 7; ++i) { // weekday headers
         ui::Label *wd = addChild<ui::Label>();
-        wd->setFontSize(10);
+        wd->setFontSize(hubFont(11));
         wd->setWeight(600);
         wd->setTextAlignment(ui::Label::TextAlignment::Center);
-        wd->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+        wd->setColor(ui::ColorRecipe(islandMutedText()));
         wd->setVisible(false);
         m_hubWeekdays.push_back(wd);
     }
     for (int i = 0; i < 42; ++i) { // date cells, tabular numerals
         ui::Label *d = addChild<ui::Label>();
-        d->setFontSize(11);
+        d->setFontSize(hubFont(12));
         d->setFontFeatures({{"tnum", 1}});
         d->setTextAlignment(ui::Label::TextAlignment::Center);
         d->setVerticallyCentered(true);
-        d->setColor(ui::ColorRecipe(ui::Color::rgb(0xD8D8D8u)));
+        d->setColor(ui::ColorRecipe(islandText()));
         d->setVisible(false);
         m_hubDates.push_back(d);
     }
     m_hubFooter = addChild<ui::Label>();
-    m_hubFooter->setFontSize(11);
-    m_hubFooter->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubFooter->setFontSize(hubFont(12));
+    m_hubFooter->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubFooter->setVisible(false);
     // The unified section eyebrows: 10.5 px, semibold, tracked (0.06 em),
     // muted #8E95A8 — identical across all three columns.
     m_hubNotifHeader = addChild<ui::Label>();
-    m_hubNotifHeader->setFontSize(10.5);
+    m_hubNotifHeader->setFontSize(hubFont(11));
     m_hubNotifHeader->setWeight(600);
     m_hubNotifHeader->setLetterSpacing(0.6);
     m_hubNotifHeader->setFontFeatures({{"tnum", 1}});
-    m_hubNotifHeader->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubNotifHeader->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubNotifHeader->setVisible(false);
     m_hubQuickHeader = addChild<ui::Label>();
-    m_hubQuickHeader->setFontSize(10.5);
+    m_hubQuickHeader->setFontSize(hubFont(11));
     m_hubQuickHeader->setWeight(600);
     m_hubQuickHeader->setLetterSpacing(0.6);
-    m_hubQuickHeader->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubQuickHeader->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubQuickHeader->setVisible(false);
     // "Hapus Semua": a clean ghost text button, no heavy dark pill.
     m_hubClearAll = addChild<IslandActionView>();
@@ -651,30 +806,30 @@ IslandView::IslandView()
         icon->setVisible(false);
         m_hubNotifIcons.push_back(icon);
         ui::Label *title = addChild<ui::Label>();
-        title->setFontSize(12.5);
+        title->setFontSize(hubFont(13.5));
         title->setWeight(700);
         title->setElide(ui::Label::Elide::Right);
-        title->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+        title->setColor(ui::ColorRecipe(islandText()));
         title->setVisible(false);
         m_hubNotifTitles.push_back(title);
         ui::Label *time = addChild<ui::Label>();
-        time->setFontSize(11);
+        time->setFontSize(hubFont(12));
         time->setFontFeatures({{"tnum", 1}});
         time->setTextAlignment(ui::Label::TextAlignment::Right);
-        time->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+        time->setColor(ui::ColorRecipe(islandMutedText()));
         time->setVisible(false);
         m_hubNotifTimes.push_back(time);
         ui::Label *body = addChild<ui::Label>();
-        body->setFontSize(11.5);
+        body->setFontSize(hubFont(12.5));
         body->setElide(ui::Label::Elide::Right);
-        body->setColor(ui::ColorRecipe(ui::Color::rgb(0x94A3B8u)));
+        body->setColor(ui::ColorRecipe(islandMutedText()));
         body->setVisible(false);
         m_hubNotifBodies.push_back(body);
     }
     m_hubNotifEmpty = addChild<ui::Label>();
-    m_hubNotifEmpty->setFontSize(12);
+    m_hubNotifEmpty->setFontSize(hubFont(13));
     m_hubNotifEmpty->setTextAlignment(ui::Label::TextAlignment::Center);
-    m_hubNotifEmpty->setColor(ui::ColorRecipe(ui::Color::rgb(0x8E95A8u)));
+    m_hubNotifEmpty->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubNotifEmpty->setVisible(false);
     // Column 3 — the 2x2 quick toggles: 12 px rounded rectangles, each with a
     // crisp vector icon (set in setIdleHubData) and a lit active state.
@@ -685,9 +840,9 @@ IslandView::IslandView()
         m_hubToggles.push_back(toggle);
     }
     m_hubBattery = addChild<ui::Label>();
-    m_hubBattery->setFontSize(11);
+    m_hubBattery->setFontSize(hubFont(12));
     m_hubBattery->setFontFeatures({{"tnum", 1}});
-    m_hubBattery->setColor(ui::ColorRecipe(ui::Color::rgb(0x94A3B8u)));
+    m_hubBattery->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubBattery->setVisible(false);
     // The collapsed pill's badge count, over the amber disc painted in paint().
     m_hubBadgeLabel = addChild<ui::Label>();
@@ -733,11 +888,30 @@ void IslandView::updateScrubber(double position, double length)
     requestPaint();
 }
 
+void IslandView::setClockText(const std::string &text)
+{
+    if (text == m_clockText)
+        return;
+    m_clockText = text;
+    m_clock->setText(text);
+    m_clockSize = text.empty() ? ui::SizeF{} : m_clock->preferredSize();
+    computeGeometry();
+    m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
+    if (onGeometryChanged)
+        onGeometryChanged(m_drawn);
+    requestLayout();
+    requestPaint();
+}
+
 void IslandView::setExpanded(bool expanded, bool animate)
 {
     if (expanded == m_expanded)
         return;
     m_expanded = expanded;
+    if (!expanded) {
+        m_adjustingLevel = false;
+        m_lastLevelFraction = -1;
+    }
     updateGeometry(animate);
 }
 
@@ -890,7 +1064,8 @@ void IslandView::setIdleHubData(const IslandIdleHubData &data)
         c = char(std::toupper(static_cast<unsigned char>(c)));
     m_hubQuickHeader->setText(quickHeader);
     static const char *const kToggleIds[] = {"dnd", "nightlight", "timer", "audio"};
-    const bool toggleStates[] = {data.doNotDisturb, data.nightLight, false, false};
+    const bool toggleStates[] = {data.doNotDisturb, data.nightLight, data.timerActive,
+                                  data.audioOutputs.size() > 1};
     for (size_t i = 0; i < m_hubToggles.size() && i < 4; ++i) {
         const char *label = nullptr;
         IslandActionView::ToggleIcon icon = IslandActionView::ToggleIcon::None;
@@ -904,7 +1079,7 @@ void IslandView::setIdleHubData(const IslandIdleHubData &data)
             icon = IslandActionView::ToggleIcon::Sun;
             break;
         case 2:
-            label = tr("Start timer");
+            label = data.timerActive ? tr("Stop timer") : tr("Start timer");
             icon = IslandActionView::ToggleIcon::Stopwatch;
             break;
         default:
@@ -946,8 +1121,11 @@ void IslandView::idleHubColumnWidths(double &col1W, double &col2W, double &col3W
     // 46 = 12 + 16 (icon) + 8 (gap) + 10 (trail). The floor keeps a typical
     // label on one line (no mid-word break); the cap stops one very long
     // label from stretching the hub unreasonably.
-    const double tileW = std::clamp(46.0 + maxLabel, 130.0, 195.0);
+    double tileW = std::clamp(46.0 + maxLabel, 130.0, 195.0) * hubFontScale();
     col3W = 2 * tileW + 8; // two tiles per row with an 8 px gap
+    col1W *= hubFontScale();
+    col2W *= hubFontScale();
+    islandFitIdleHubColumns(m_availableWidth, col1W, col2W, col3W);
 }
 
 double IslandView::idleHubWidth() const
@@ -1028,9 +1206,8 @@ void IslandView::layoutIdleHub(double p)
         m_hubDates[i]->setText(day.isBlank() ? std::string() : std::to_string(day.day));
         // Today: a 26 px cyan -> violet gradient disc behind bold white text
         // (the disc is painted in paint()); the rest the muted body colour.
-        m_hubDates[i]->setColor(ui::ColorRecipe(day.isToday
-                                                    ? ui::Color::rgb(0xFFFFFFu)
-                                                    : ui::Color::rgb(0xD8D8D8u)));
+        m_hubDates[i]->setColor(ui::ColorRecipe(day.isToday ? ui::Color::rgb(0xFFFFFFu)
+                                                           : islandText()));
         m_hubDates[i]->setWeight(day.isToday ? 700 : 400);
         if (day.isToday)
             m_hubTodayCell = i;
@@ -1151,9 +1328,11 @@ void IslandView::rebuildContent()
     }
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion != IslandExpansion::Compact;
+    m_overflow->setFill(islandDark() ? 0x141826u : 0xE9ECF4u);
     // The media controls are dark glass; the other activities' pills are
     // light with dark ink by the island's contrast rule.
-    const uint32_t fill = mediaCard ? 0x141826u : 0xF2F2F2u;
+    const uint32_t fill = mediaCard ? (islandDark() ? 0x141826u : 0xECEFF5u)
+                                     : (islandDark() ? 0xF2F2F2u : 0xE6E9F0u);
     m_close->setFill(fill);
     m_actionWidths.clear();
     m_actionHeights.clear();
@@ -1178,7 +1357,7 @@ void IslandView::rebuildContent()
             // coverage varies by font (the play/pause/skip glyphs are missing
             // from many); the icon stands in for the label.
             m_actions[i]->setIconFile(action.icon.empty() ? std::string()
-                                        : panel::artwork(action.icon, false));
+                                        : panel::artwork(action.icon, islandDark()));
             m_actions[i]->onTaken = [this, id = action.id] {
                 if (onActionTaken)
                     onActionTaken(id);
@@ -1269,6 +1448,9 @@ void IslandView::updateMarquee(double viewportWidth)
     m_marqueeTimer.onTimeout = [this] {
         if (!m_marqueeActive)
             return;
+        // A paused track's title rests; playback resumes the scroll.
+        if (m_activity.category == IslandActivity::Category::Media && !m_activity.wantsFrames)
+            return;
         const double distance = std::max(0.0, m_titleSize.width - m_marqueeViewport);
         if (distance <= 0.0)
             return;
@@ -1322,13 +1504,16 @@ void IslandView::computeGeometry()
         ++shown;
     }
     if (m_slots.privacy) {
-        barWidth += 8; // the privacy micro-dot
+        barWidth += privacyWidth(*m_slots.privacy);
         ++shown;
     }
     if (!m_slots.overflow.empty()) {
         barWidth += IslandMetrics::kCollapsedHeight; // the overflow cluster
         ++shown;
     }
+    // While a task runs the clock chip stays pinned at the bar's trailing edge.
+    if (m_slots.primary && m_slots.primary->id != "clock" && !m_clockText.empty())
+        barWidth += kClockChipGap + m_clockSize.width;
     // A media pill carries a mini visualizer beside its title: reserve its
     // width (10 px lead + 42 px wave) so the pill does not crowd the text.
     if (m_slots.primary && m_slots.primary->id == "media")
@@ -1355,9 +1540,10 @@ void IslandView::computeGeometry()
         m_expandedGeometry = islandDrawerGeometry(m_slots);
     } else if (m_expansion == IslandExpansion::IdleHub) {
         // The idle hub: a dynamically-wide calendar / notifications /
-        // quick-controls card — the quick controls size to their labels, so
-        // the card widens with its content instead of crowding the text.
-        const double hubW = std::clamp(idleHubWidth(), 640.0, 940.0);
+        // quick-controls card. Its columns shrink to fit the output on narrow
+        // displays rather than overflowing the screen.
+        const double maxHubW = m_availableWidth > 0 ? std::max(360.0, m_availableWidth - 24.0) : 940.0;
+        const double hubW = std::clamp(idleHubWidth(), std::min(640.0, maxHubW), maxHubW);
         m_expandedGeometry = IslandGeometry{hubW, IslandMetrics::kIdleHubHeight,
                                             IslandMetrics::kExpandedBottomRadius};
     } else if (m_expansion == IslandExpansion::Compact) {
@@ -1428,7 +1614,11 @@ void IslandView::layout()
     // right with elastic gaps. Only the slots that exist take space.
     const double cIcon = IslandMetrics::kCollapsedIconSize;
     const double gap = m_gap ? m_gap->position() : IslandMetrics::kElasticGap;
-    ui::RectF cIconRect, cTitleRect, cSecondaryRect, cPrivacyRect, cOverflowRect;
+    const bool hasClockChip = m_slots.primary && m_slots.primary->id != "clock"
+                              && !m_clockText.empty() && m_clockSize.width > 0;
+    const bool showClockChip = hasClockChip && m_expansion != IslandExpansion::Drawer
+                              && m_expansion != IslandExpansion::IdleHub;
+    ui::RectF cIconRect, cTitleRect, cSecondaryRect, cPrivacyRect, cOverflowRect, cClockRect;
     double bx = pad;
     if (m_slots.primary) {
         const bool isClock = m_slots.primary->id == "clock";
@@ -1475,24 +1665,33 @@ void IslandView::layout()
         bx += m_secondarySize.width + gap;
     }
     if (m_slots.privacy) {
-        cPrivacyRect = {bx, (rect.height - 6) / 2.0, 6, 6};
-        bx += 6 + gap;
+        const double privacyW = privacyWidth(*m_slots.privacy);
+        cPrivacyRect = {bx, (rect.height - kPrivacyIconSize) / 2.0, privacyW, kPrivacyIconSize};
+        bx += privacyW + gap;
     }
     if (!m_slots.overflow.empty()) {
         cOverflowRect = {bx, (rect.height - IslandMetrics::kCollapsedHeight) / 2.0,
                          IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight};
     }
+    if (showClockChip) {
+        const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
+        const double clockX = bx
+                + (m_slots.overflow.empty() ? 0 : IslandMetrics::kCollapsedHeight)
+                + kClockChipGap;
+        cClockRect = {clockX, (rect.height - clockH) / 2.0, m_clockSize.width, clockH};
+    }
 
     const bool hasSubtitle = !m_activity.subtitle.empty();
     const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
     const bool hasEyebrow = m_eyebrowSize.width > 0;
+    const bool hud = m_activity.levelHud;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion != IslandExpansion::Compact;
 
     // The expanded arrangement's rectangles, computed per layout below and
     // crossfaded in with the morph.
     ui::RectF eIconRect, eTitleRect, eEyebrowRect, eSubtitleRect, eCloseRect, eProgressRect, eElapsedRect,
-        eRemainingRect, visualizerRect, eAudioRect;
+        eRemainingRect, visualizerRect, eAudioRect, eClockRect;
     std::vector<ui::RectF> eActionRects;
 
     if (mediaCard) {
@@ -1567,8 +1766,14 @@ void IslandView::layout()
                       cy + IslandMetrics::kMediaActionHeight + 8,
                       kAudioIcon, kAudioIcon};
 
-        // The close button, top-right of the card.
+        // The close button, top-right of the card, with the clock chip to its
+        // left.
         eCloseRect = {rect.width - padH - kCloseSize, topY, kCloseSize, kCloseSize};
+        if (showClockChip) {
+            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
+            eClockRect = {eCloseRect.x - kTitleCloseGap - m_clockSize.width,
+                           topY + (kCloseSize - clockH) / 2.0, m_clockSize.width, clockH};
+        }
     } else {
         // The row layout: title row, subtitle, progress, actions — each row
         // reserved only when the activity has it, so the card is exactly as
@@ -1580,11 +1785,20 @@ void IslandView::layout()
         double y = pad;
         eIconRect = {pad, y + (rowHeight - eIcon) / 2.0, eIcon, eIcon};
         const double textX = pad + eIcon + kIconGap;
-        const double textWidth = rect.width - 2 * pad - eIcon - kIconGap - kCloseSize - kTitleCloseGap;
+        const bool closeable = m_expansion != IslandExpansion::Drawer
+                             && m_expansion != IslandExpansion::IdleHub && !hud;
+        const double clockReserve = showClockChip ? m_clockSize.width + kTitleCloseGap : 0;
+        const double closeReserve = closeable ? kCloseSize + kTitleCloseGap : 0;
+        const double textWidth = rect.width - 2 * pad - eIcon - kIconGap - closeReserve - clockReserve;
         const double stackTop = y + (rowHeight - textStack) / 2.0;
         eEyebrowRect = {textX, stackTop, textWidth, eyebrowH};
         eTitleRect = {textX, stackTop + eyebrowH + (hasEyebrow ? 2 : 0), textWidth, titleHeight};
         eCloseRect = {rect.width - pad - kCloseSize, y + (rowHeight - kCloseSize) / 2.0, kCloseSize, kCloseSize};
+        if (showClockChip) {
+            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
+            eClockRect = {rect.width - pad - closeReserve - m_clockSize.width,
+                           y + (rowHeight - clockH) / 2.0, m_clockSize.width, clockH};
+        }
         y += rowHeight + IslandMetrics::kRowSpacing;
 
         eSubtitleRect = {pad, y, rect.width - 2 * pad, kSubtitleHeight};
@@ -1634,6 +1848,12 @@ void IslandView::layout()
         updateMarquee(m_expanded ? eTitleRect.width : collapsedTitleW);
     }
     m_title->setGeometry({-m_marqueeOffset, 0, titleWidth, titleHeight});
+    if (m_titleFade) {
+        const bool fade = m_marqueeActive && !drawer && !idleHub && m_morphProgress < 0.5;
+        m_titleFade->setVisible(fade);
+        m_titleFade->setOpacity((drawer || idleHub) ? 1 - p : 1);
+        m_titleFade->setGeometry(m_titleClip->geometry());
+    }
 
     // The expanded-only content crossfades in with the morph.
     m_eyebrow->setVisible(hasEyebrow);
@@ -1657,10 +1877,12 @@ void IslandView::layout()
     m_audioRect = mediaCard ? eAudioRect : ui::RectF{};
 
     // The close button belongs to the card only: hidden and inert in the
-    // drawer and idle hub, so no invisible hit target sits at their corner.
-    m_close->setVisible(!drawer && !idleHub);
-    m_close->setOpacity(cardFade);
-    m_close->setEnabled(!drawer && !idleHub && p > 0.5);
+    // drawer, the idle hub and the level HUD, so no invisible hit target sits
+    // at their corner.
+    const bool closeable = !drawer && !idleHub && !hud;
+    m_close->setVisible(closeable);
+    m_close->setOpacity(closeable ? cardFade : 0);
+    m_close->setEnabled(closeable && p > 0.5);
     m_close->setGeometry(eCloseRect);
 
     for (size_t i = 0; i < m_actions.size(); ++i) {
@@ -1728,6 +1950,10 @@ void IslandView::layout()
     m_overflow->setOpacity(hasOverflow ? barOpacity : 0);
     m_overflow->setEnabled(hasOverflow && p < 0.5);
     m_overflow->setGeometry(cOverflowRect);
+    m_clock->setVisible(showClockChip);
+    m_clock->setOpacity(showClockChip ? 1.0 : 0.0);
+    m_clock->setGeometry(showClockChip ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
+    m_clockRect = showClockChip ? m_clock->geometry() : ui::RectF{};
     // The privacy dot is drawn in paint() at this rect.
     m_privacyRect = m_slots.privacy ? cPrivacyRect : ui::RectF{};
 }
@@ -1748,7 +1974,7 @@ void IslandView::paint(ui::Painter &painter)
     // rounded-rect shadow bloomed outside the top corners and below the
     // silhouette as a muddy halo. The translucent glass tint, backdrop blur
     // and luminous border define the card on their own.
-    painter.fillPath(shell, ui::Color::rgb(0x0E101Au).withAlpha(0.88));
+    painter.fillPath(shell, islandShellFill());
 
     // The luminous border: a thin 1 px ring (the outer and inner outlines,
     // even-odd) filled with the cyan -> violet -> magenta accent gradient at
@@ -1771,9 +1997,10 @@ void IslandView::paint(ui::Painter &painter)
     ui::LinearGradient border;
     border.start = {0, 0};
     border.end = {bounds.width, 0};
-    border.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(0.35)},
-                    {0.5, ui::Color::rgb(0x9B6BFFu).withAlpha(0.35 * (1.0 - seamFade * 0.4))},
-                    {1.0, ui::Color::rgb(0xE066FFu).withAlpha(0.35 * (1.0 - seamFade * 0.7))}};
+    const ui::Color accent = islandAccent();
+    border.stops = {{0.0, accent.withAlpha(0.35)},
+                    {0.5, accent.withAlpha(0.35 * (1.0 - seamFade * 0.4))},
+                    {1.0, accent.withAlpha(0.35 * (1.0 - seamFade * 0.7))}};
     painter.fillPath(ring, border);
 
     // The idle hub's furniture: a hairline down each column seam, the today
@@ -1792,20 +2019,15 @@ void IslandView::paint(ui::Painter &painter)
         const double seam2 = seam1 + IslandMetrics::kIdleHubColGap + col2W;
         for (double seamX : {seam1, seam2}) {
             painter.fillRoundedRect(ui::RectF{seamX - 0.5, seamY, 1, seamH}, 0.5,
-                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.08 * hubFade));
+                                    islandSurfaceInk(0.08 * hubFade));
         }
 
-        // Today: a 26 px cyan -> violet gradient disc behind the bold white date.
+        // Today: a 26 px accent disc behind the bold date.
         if (m_hubTodayCell >= 0 && m_hubTodayCell < 42) {
             const ui::RectF cell = m_hubDates[size_t(m_hubTodayCell)]->geometry();
             const double d = 26;
             const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
-            ui::LinearGradient glow;
-            glow.start = {disc.x, disc.y};
-            glow.end = {disc.x + disc.width, disc.y + disc.height};
-            glow.stops = {{0.0, ui::Color::rgb(0x5CE1E6u).withAlpha(hubFade)},
-                          {1.0, ui::Color::rgb(0x9B6BFFu).withAlpha(hubFade)}};
-            painter.fillRoundedRect(disc, d / 2.0, glow);
+            painter.fillRoundedRect(disc, d / 2.0, accent.withAlpha(hubFade));
         }
 
         // The notification fallback: where a card's app icon did not resolve, a
@@ -1818,8 +2040,8 @@ void IslandView::paint(ui::Painter &painter)
             const double side = 28;
             const ui::RectF box{r.x + 10, r.y + (r.height - side) / 2.0, side, side};
             painter.drawRoundedRect(box, ui::RoundedShape{8, 0, ui::Corners::Circular},
-                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.08 * hubFade), 1,
-                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.10 * hubFade));
+                                    islandSurfaceInk(0.08 * hubFade), 1,
+                                    islandSurfaceInk(0.10 * hubFade));
             // A small bell centred in the box.
             const double bcx = box.x + side / 2.0;
             const double bcy = box.y + side / 2.0;
@@ -1829,9 +2051,9 @@ void IslandView::paint(ui::Painter &painter)
             bell.cubicTo(bcx + 5, bcy - 6, bcx + 5, bcy - 1, bcx + 5, bcy + 3);
             bell.lineTo(bcx - 5, bcy + 3);
             bell.close();
-            painter.fillPath(bell, ui::Color::rgb(0x94A3B8u).withAlpha(hubFade));
+            painter.fillPath(bell, islandMutedText().withAlpha(hubFade));
             painter.fillEllipse(ui::RectF{bcx - 1.5, bcy + 3.5, 3, 3},
-                                ui::Color::rgb(0x94A3B8u).withAlpha(hubFade));
+                                islandMutedText().withAlpha(hubFade));
         }
 
         // The battery: an 18x10 rounded outline with a terminal nub, a dynamic
@@ -1840,7 +2062,7 @@ void IslandView::paint(ui::Painter &painter)
         if (m_hubBattery->isVisible()) {
             const ui::RectF label = m_hubBattery->geometry();
             const ui::RectF bat{label.x - 8 - 18, label.y + (label.height - 10) / 2.0, 18, 10};
-            const ui::Color batInk = ui::Color::rgb(0x94A3B8u).withAlpha(hubFade);
+            const ui::Color batInk = islandMutedText().withAlpha(hubFade);
             ui::Path outline;
             outline.addRoundedRect(bat, 2.5, 2.5);
             painter.fillPath(outline.stroked(1.2, ui::LineCap::Round, ui::LineJoin::Round), batInk);
@@ -1863,7 +2085,7 @@ void IslandView::paint(ui::Painter &painter)
                 bolt.lineTo(cx + 1.5, cy - 0.5);
                 bolt.lineTo(cx, cy - 0.5);
                 bolt.close();
-                painter.fillPath(bolt, ui::Color::rgb(0x0E101Au).withAlpha(hubFade));
+                painter.fillPath(bolt, islandShellFill().withAlpha(hubFade));
             }
         }
     }
@@ -1876,13 +2098,10 @@ void IslandView::paint(ui::Painter &painter)
             const ui::RectF g = m_secondary->geometry();
             const ui::RectF bubble{g.x - 10, g.y - 5, g.width + 20, g.height + 10};
             painter.fillRoundedRect(bubble, bubble.height / 2,
-                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.12 * barFade));
+                                    islandSurfaceInk(0.12 * barFade));
         }
-        if (m_slots.privacy && m_privacyRect.width > 0) {
-            const ui::Color dot = ui::Color::rgb(0x4ADE80u); // green: mic/camera
-            painter.drawShadow(m_privacyRect, m_privacyRect.width / 2, 4, dot.withAlpha(0.45 * barFade));
-            painter.fillEllipse(m_privacyRect, dot.withAlpha(0.95 * barFade));
-        }
+        if (m_slots.privacy && m_privacyRect.width > 0)
+            paintPrivacyIcons(painter, *m_slots.privacy, m_privacyRect, kPrivacyIconSize, barFade);
         // The idle pill's notification furniture (State 01): the bell with its
         // compact glowing unread badge, or the crescent moon while Do Not
         // Disturb is on. It sits just past the clock's title.
@@ -1897,10 +2116,10 @@ void IslandView::paint(ui::Painter &painter)
                 moon.setFillRule(ui::Path::FillRule::EvenOdd);
                 moon.addEllipse(ui::RectF{bx, by, side, side});
                 moon.addEllipse(ui::RectF{bx + side * 0.35, by - side * 0.25, side, side});
-                painter.fillPath(moon, ui::Color::rgb(0xCBD5E1u).withAlpha(0.92 * barFade));
+                painter.fillPath(moon, islandText().withAlpha(0.92 * barFade));
             } else {
-                painter.drawSvg(panel::artwork("bell-symbolic", true), ui::RectF{bx, by, side, side},
-                                ui::Color::rgb(0xFFFFFFu).withAlpha(0.9 * barFade));
+                painter.drawSvg(panel::artwork("bell-symbolic", islandDark()), ui::RectF{bx, by, side, side},
+                                islandText().withAlpha(0.9 * barFade));
                 if (m_unreadCount > 0) {
                     // One clean badge: a 14 px warm-amber disc with a 1.5 px
                     // dark cutout ring at the bell's top-right. The crisp count
@@ -1909,7 +2128,7 @@ void IslandView::paint(ui::Painter &painter)
                     const ui::RectF badge{bx + side - 3, by - 5, 14, 14};
                     painter.drawRoundedRect(badge, ui::RoundedShape{7, 0, ui::Corners::Circular},
                                             ui::Color::rgb(0xF59E0Bu).withAlpha(barFade), 1.5,
-                                            ui::Color::rgb(0x0E101Au).withAlpha(barFade));
+                                            islandShellFill().withAlpha(barFade));
                 }
             }
         }
@@ -1924,7 +2143,7 @@ void IslandView::paint(ui::Painter &painter)
         const ui::RectF zone = m_visualizerRect;
         const double midY = zone.y + zone.height * 0.5;
         const double baseAmp = zone.height * (m_activity.wants_frame_callback() ? 0.30 : 0.10);
-        const uint32_t ribbonColors[] = {0x5CE1E6u, 0x4AA8FAu, 0x9B6BFFu, 0xE066FFu, 0xB86BFFu};
+        const ui::Color accent = islandAccent();
         painter.save();
         painter.clipRoundedRect(zone, 8);
         for (int i = 0; i < 5; ++i) {
@@ -1942,7 +2161,7 @@ void IslandView::paint(ui::Painter &painter)
                 else
                     wave.lineTo(x, y);
             }
-            painter.strokePath(wave, ui::Color::rgb(ribbonColors[i]).withAlpha(0.5), 1.6);
+            painter.strokePath(wave, accent.withAlpha(0.5 - i * 0.07), 1.6);
         }
         painter.restore();
     }
@@ -1973,9 +2192,7 @@ void IslandView::paint(ui::Painter &painter)
                 else
                     wave.lineTo(x, y);
             }
-            painter.strokePath(wave,
-                               ui::Color::rgb(i == 0 ? 0x5CE1E6u : 0x9B6BFFu).withAlpha(0.55),
-                               1.4);
+            painter.strokePath(wave, islandAccent().withAlpha(i == 0 ? 0.55 : 0.36), 1.4);
         }
         painter.restore();
     }
@@ -1983,7 +2200,7 @@ void IslandView::paint(ui::Painter &painter)
     // The utility audio-output icon: a small speaker tinted #A0A8BE below the
     // media card's controls, marking the audio output they drive.
     if (mediaCard && m_audioRect.width > 0) {
-        painter.drawSvg(audioIconFile(), m_audioRect, ui::Color::rgb(0xA0A8BEu));
+        painter.drawSvg(audioIconFile(), m_audioRect, islandMutedText());
     }
 
     // The icon fallback: for media, a prominent cyan -> violet gradient
@@ -1995,57 +2212,39 @@ void IslandView::paint(ui::Painter &painter)
     const bool idleClock = m_activity.id == "clock";
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
     if (m_iconRect.width > 0 && !idleClock) {
-        if (mediaCard) {
-            // The animated play-ring tile — the media art fallback while the
-            // cover is absent or still loading. A dark-glass rounded square
-            // holds a rotating gradient ring and a play/pause glyph: the ring
-            // spins while the track plays and the spring eases its glow and
-            // spin to rest when paused. The decoded art (m_art) paints over it
-            // once it has loaded, swapping seamlessly.
+        if (m_activity.levelHud) {
+            // The level HUD's icon: the shell's own SVG, white over the dark
+            // glass, centred in the icon box.
+            if (!m_activity.icon.empty()) {
+                const double side = std::min(m_iconRect.width, m_iconRect.height) * 0.6;
+                const ui::RectF iconRect{m_iconRect.x + (m_iconRect.width - side) / 2.0,
+                                          m_iconRect.y + (m_iconRect.height - side) / 2.0,
+                                          side, side};
+                painter.drawSvg(m_activity.icon, iconRect, islandText());
+            }
+        } else if (m_activity.id.rfind("privacy", 0) == 0) {
+            // The privacy card: the active sensors' icons over a subtle disc.
+            painter.fillEllipse(m_iconRect, islandSurfaceInk(0.08));
+            const bool both = privacyHasSensor(m_activity, "camera")
+                            && privacyHasSensor(m_activity, "microphone");
+            const double side = std::min(m_iconRect.width, m_iconRect.height) * (both ? 0.42 : 0.56);
+            paintPrivacyIcons(painter, m_activity, m_iconRect, side, 1.0);
+        } else if (mediaCard) {
+            // The media art fallback while the cover is absent or still
+            // loading: a rounded glass tile carrying a music-note icon. It
+            // deliberately carries no play/pause glyph, since the card's
+            // primary button already shows that state.
             const ui::RectF tile = m_iconRect;
-            const double activity =
-                m_ringSpring ? m_ringSpring->position() : (m_activity.wantsFrames ? 1.0 : 0.5);
-            const double cx = tile.x + tile.width / 2.0;
-            const double cy = tile.y + tile.height / 2.0;
-            const double outer = std::min(tile.width, tile.height) / 2.0 - 3;
-            const double inner = outer - 2.4;
-            const uint32_t accent = m_activity.accent ? *m_activity.accent : 0x5CE1E6u;
-            // Container: dark glass with a hairline border that brightens as
-            // the ring becomes active.
-            painter.fillRoundedRect(tile, 10, ui::Color::rgb(0x161A28u).withAlpha(0.92));
-            painter.strokeRoundedRect(tile, 10, ui::Color::rgb(0xFFFFFFu).withAlpha(0.07 + 0.07 * activity), 1);
-            // A soft bloom: a faint, wider ring behind the main one.
-            ui::Path bloom;
-            bloom.addRoundedRect(ui::RectF{cx - outer - 2, cy - outer - 2, 2 * (outer + 2), 2 * (outer + 2)},
-                                 outer + 2, outer + 2);
-            painter.strokePath(bloom, ui::Color::rgb(accent).withAlpha(0.10 * activity), 3);
-            // The rotating gradient ring: an annulus (outer + inner circle,
-            // even-odd) whose linear-gradient axis turns with the phase, so the
-            // colour sweeps around the ring as it spins.
-            ui::LinearGradient ringGrad;
-            ringGrad.start = {cx + outer * std::cos(m_ringPhase), cy + outer * std::sin(m_ringPhase)};
-            ringGrad.end = {cx - outer * std::cos(m_ringPhase), cy - outer * std::sin(m_ringPhase)};
-            ringGrad.stops = {{0.0, ui::Color::rgb(accent).withAlpha(0.2 + 0.8 * activity)},
-                              {1.0, ui::Color::rgb(0x9B6BFFu).withAlpha(0.2 + 0.8 * activity)}};
-            ui::Path ringPath;
-            ringPath.setFillRule(ui::Path::FillRule::EvenOdd);
-            ringPath.addRoundedRect(ui::RectF{cx - outer, cy - outer, 2 * outer, 2 * outer}, outer, outer);
-            ringPath.addRoundedRect(ui::RectF{cx - inner, cy - inner, 2 * inner, 2 * inner}, inner, inner);
-            painter.fillPath(ringPath, ringGrad);
-            // The centre glyph: a pause mark while playing, a play triangle
-            // (offset slightly right for optical centring) when paused.
-            const double g = outer * 0.44;
-            if (m_activity.wantsFrames) {
-                painter.fillRoundedRect(ui::RectF{cx - g * 0.62, cy - g * 0.85, g * 0.42, g * 1.7}, 1.5,
-                                        ui::Color::rgb(0xFFFFFFu));
-                painter.fillRoundedRect(ui::RectF{cx + g * 0.20, cy - g * 0.85, g * 0.42, g * 1.7}, 1.5,
-                                        ui::Color::rgb(0xFFFFFFu));
-            } else {
-                ui::Path play;
-                const double ox = g * 0.18; // optical offset right
-                play.addPolygon({{cx - g * 0.55 + ox, cy - g}, {cx - g * 0.55 + ox, cy + g},
-                                 {cx + g * 0.75 + ox, cy}}, true);
-                painter.fillPath(play, ui::Color::rgb(0xFFFFFFu));
+            const ui::Color tileFill = islandDark() ? ui::Color::rgb(0x161A28u).withAlpha(0.92)
+                                                     : ui::Color::rgb(0xE9ECF4u).withAlpha(0.95);
+            painter.fillRoundedRect(tile, 10, tileFill);
+            painter.strokeRoundedRect(tile, 10, islandSurfaceInk(0.10), 1);
+            const std::string note = panel::artwork("media-cover", islandDark());
+            if (!note.empty()) {
+                const double side = std::min(tile.width, tile.height) * 0.58;
+                const ui::RectF noteRect{tile.x + (tile.width - side) / 2.0,
+                                          tile.y + (tile.height - side) / 2.0, side, side};
+                painter.drawSvg(note, noteRect, islandAccent());
             }
         } else if (m_art->source().empty()) {
             painter.fillEllipse(m_iconRect, icon);
@@ -2058,17 +2257,19 @@ void IslandView::paint(ui::Painter &painter)
         painter.save();
         painter.multiplyOpacity(m_morphProgress);
         const double r = IslandMetrics::kProgressHeight / 2.0;
-        // The track is light over the dark island.
-        const ui::Color track = ui::Color::rgb(0xFFFFFF).withAlpha(0.18);
+        // The track follows the theme's surface ink so it stays visible in
+        // both light and dark themes.
+        const ui::Color track = islandSurfaceInk(0.18);
         painter.drawRoundedRect(m_progressRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, track);
         const double fill = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
         const ui::RectF fillRect{m_progressRect.x, m_progressRect.y, m_progressRect.width * fill,
                                  m_progressRect.height};
-        if (mediaCard) {
+        if (mediaCard || m_activity.levelHud) {
+            const ui::Color accent = islandAccent();
             ui::LinearGradient grad;
             grad.start = {m_progressRect.x, 0};
             grad.end = {m_progressRect.x + m_progressRect.width, 0};
-            grad.stops = {{0.0, ui::Color::rgb(0x5CE1E6u)}, {1.0, ui::Color::rgb(0xB86BFFu)}};
+            grad.stops = {{0.0, accent}, {1.0, accent.withAlpha(0.65)}};
             painter.fillRoundedRect(fillRect, r, grad);
         } else {
             painter.drawRoundedRect(fillRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, icon);
@@ -2087,20 +2288,25 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
         m_lastSeekFraction = -1;
         seekAt(event);
         return;
+    } else if (onLevelHud(event)) {
+        m_adjustingLevel = true;
+        m_lastLevelFraction = -1;
+        levelAt(event);
+        return;
     } else if (m_expanded && m_visualizerRect.width > 0 && inRect(m_visualizerRect, event.position)) {
         // The waveform is a decorative visualizer, not a scrubber: dragging
         // over it must neither seek nor collapse the card.
         return;
-    } else if (m_morphProgress < 0.5 && m_slots.secondary && m_secondarySize.width > 0) {
+    } else if (m_morphProgress < 0.5 && m_slots.secondary && m_secondarySize.width > 0
+               && inRect(ui::RectF{m_secondary->geometry().x - 10, m_secondary->geometry().y - 5,
+                                   m_secondary->geometry().width + 20, m_secondary->geometry().height + 10},
+                         event.position)) {
         // The secondary bubble's hit area is its bubble, a little past the label.
-        const ui::RectF g = m_secondary->geometry();
-        if (inRect(ui::RectF{g.x - 10, g.y - 5, g.width + 20, g.height + 10}, event.position)) {
-            if (onSecondaryTaken)
-                onSecondaryTaken();
-            return;
-        }
-        if (onPressed)
-            onPressed();
+        if (onSecondaryTaken)
+            onSecondaryTaken();
+    } else if (m_morphProgress < 0.5 && m_slots.privacy && inRect(m_privacyRect, event.position)) {
+        if (onPrivacyTaken)
+            onPrivacyTaken();
     } else if (m_morphProgress < 0.5 && !m_slots.overflow.empty()
                && inRect(m_overflow->geometry(), event.position)) {
         if (onOverflowTaken)
@@ -2122,6 +2328,10 @@ void IslandView::pointerRelease(const ui::PointerEvent &event)
         seekAt(event);
         m_seeking = false;
     }
+    if (m_adjustingLevel) {
+        levelAt(event);
+        m_adjustingLevel = false;
+    }
 }
 
 void IslandView::pointerMove(const ui::PointerEvent &event)
@@ -2129,6 +2339,9 @@ void IslandView::pointerMove(const ui::PointerEvent &event)
     // Scrubbing: the seek follows the pointer while the press is down.
     if (m_seeking)
         seekAt(event);
+    // The level HUD follows the drag too.
+    if (m_adjustingLevel)
+        levelAt(event);
 }
 
 bool IslandView::onScrubber(const ui::PointerEvent &event) const
@@ -2154,6 +2367,39 @@ void IslandView::seekAt(const ui::PointerEvent &event)
     m_lastSeekFraction = fraction;
     if (onSeek)
         onSeek(fraction);
+}
+
+bool IslandView::onLevelHud(const ui::PointerEvent &event) const
+{
+    // The level HUD's track: the same generous vertical band as the media
+    // scrubber, horizontally strictly its own track.
+    if (!m_activity.levelHud || !m_activity.levelHudInteractive || m_progressRect.width <= 0
+        || m_morphProgress < 0.5)
+        return false;
+    const double left = m_progressRect.x - 2;
+    const double right = m_progressRect.x + m_progressRect.width + 2;
+    return event.position.x >= left && event.position.x <= right
+           && event.position.y >= m_progressRect.y - 12
+           && event.position.y <= m_progressRect.y + m_progressRect.height + 12;
+}
+
+void IslandView::levelAt(const ui::PointerEvent &event)
+{
+    if (!m_activity.levelHud || m_progressRect.width <= 0)
+        return;
+    const double fraction = std::clamp((event.position.x - m_progressRect.x) / m_progressRect.width, 0.0, 1.0);
+    if (!m_activity.levelHudInteractive || std::abs(fraction - m_lastLevelFraction) < 0.001)
+        return;
+    m_lastLevelFraction = fraction;
+    // Follow the pointer right away; the Island writes the level and refreshes
+    // the icon and text.
+    m_activity.progress = IslandActivity::clampPercent(fraction * 100.0);
+    char percent[8];
+    std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
+    m_progress->setText(percent);
+    requestPaint();
+    if (onLevelChanged)
+        onLevelChanged(fraction);
 }
 
 void IslandView::hoverChanged()

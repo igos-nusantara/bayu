@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1440, initial-scale=1.0" />
+  <title>Bayu Dynamic Island — Pitaloka Dark Fixes (Sebelum → Sesudah)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --pit-bg-window: #1B1B1D;
+      --pit-bg-card: #2C2C2E;
+      --pit-bg-field: #3A3A3C;
+      --pit-text-primary: #F2F2F5;
+      --pit-text-secondary: #9D9DA5;
+      --pit-text-tertiary: #76767C;
+      --pit-border: #3A3A3C;
+      --pit-divider: #343436;
+      --pit-track-off: #4A4A4E;
+      --pit-accent: #0A84FF;
+      --pit-danger: #FF453A;
+      --pit-success: #2FB457;
+      --pit-shell-light: rgba(250, 250, 252, 0.95);
+      --pit-shell-dark: rgba(14, 16, 26, 0.88);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1440px;
+      height: 1000px;
+      background: var(--pit-bg-window);
+      color: var(--pit-text-primary);
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .island-shell-dark {
+      background: var(--pit-shell-dark);
+      backdrop-filter: blur(20px) saturate(2.4);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .island-shell-light {
+      background: var(--pit-shell-light);
+      backdrop-filter: blur(20px) saturate(2.4);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+    }
+
+    .badge-before {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #2C2C2E;
+      border: 1px solid #3A3A3C;
+      color: #FF453A;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .badge-after {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #15345C;
+      border: 1px solid #0A84FF/30;
+      color: #0A84FF;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body class="relative select-none">
+  <!-- Bayu Linux 32px Top Panel -->
+  <header class="h-[32px] w-full bg-[#222224]/90 backdrop-blur-md border-b border-[#3A3A3C] px-4 flex items-center justify-between text-[12px] font-medium text-[#9D9DA5]">
+    <div class="flex items-center gap-3">
+      <span class="inline-flex items-center gap-1.5 text-[#F2F2F5] font-semibold">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" stroke="#0A84FF" stroke-width="1.6"/><circle cx="8" cy="8" r="2.5" fill="#0A84FF"/></svg>
+        Bayu OS
+      </span>
+      <span class="text-[#76767C]">·</span>
+      <span>Perbandingan Perbaikan</span>
+    </div>
+    <div class="h-[26px] px-3 rounded-full bg-[#0E101A]/88 border border-white/10 flex items-center gap-2 text-[12px]">
+      <span class="tabular font-semibold text-[#F2F2F5]">Rab 30 Des · 12:41</span>
+    </div>
+    <div class="tabular">Pitaloka Dark</div>
+  </header>
+
+  <main class="w-[1440px] h-[968px] px-[48px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
+    <!-- Header -->
+    <div class="flex items-end justify-between pb-[14px] border-b border-[#343436]">
+      <div>
+        <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#76767C]">
+          Bayu Dynamic Island · Ringkasan 3 Perbaikan Utama (Tema Gelap)
+        </div>
+        <h1 class="text-[22px] font-bold tracking-[-0.02em] text-[#F2F2F5] mt-0.5">
+          Sebelum → Sesudah: Ubin Ikon, Jam Persisten, dan Dukungan Tema
+        </h1>
+      </div>
+      <span class="px-2.5 py-1 rounded-md bg-[#2C2C2E] border border-[#3A3A3C] text-[12px] font-medium text-[#9D9DA5]">
+        3 Perbaikan Terverifikasi
+      </span>
+    </div>
+
+    <!-- FIX A: Plain blue circle -> Pitaloka icon tile -->
+    <section class="rounded-[12px] bg-[#222224]/70 border border-[#3A3A3C] px-[20px] py-[14px]">
+      <div class="flex items-center justify-between mb-[12px]">
+        <div class="text-[14px] font-semibold text-[#F2F2F5]">
+          (a) Lingkaran Biru Polos → Ubin Ikon Pitaloka
+        </div>
+        <span class="text-[12px] text-[#9D9DA5]">Mengganti placeholder lingkaran polos dengan ubin 48×48 px radius 10 px dan glif putih</span>
+      </div>
+
+      <div class="grid grid-cols-[1fr_40px_1fr] items-center gap-[16px]">
+        <!-- BEFORE -->
+        <div>
+          <div class="mb-[8px]"><span class="badge-before">Sebelum · Lingkaran biru polos</span></div>
+          <div class="island-shell-dark w-full h-[136px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[10px] flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-[12px]">
+              <div class="flex items-center gap-[12px] min-w-0">
+                <!-- Old plain blue circle ONLY in Before -->
+                <span class="w-[48px] h-[48px] rounded-full bg-[#2D7CF6] shrink-0"></span>
+                <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#76767C]">SEDANG BERJALAN</div>
+              </div>
+              <button type="button" class="w-[26px] h-[26px] rounded-full bg-[#3A3A3C] border border-white/10 flex items-center justify-center text-[#9D9DA5] shrink-0">×</button>
+            </div>
+            <div class="text-[16px] font-semibold text-[#F2F2F5] leading-snug">Menyalin “ign26-bayu-beta6.iso” ke “arissupriy”</div>
+            <div class="flex flex-col gap-[5px]">
+              <div class="flex items-center justify-between">
+                <span class="tabular text-[12px] text-[#9D9DA5]">812,6 MB dari 1,3 GB</span>
+                <span class="tabular text-[13px] font-semibold text-[#F2F2F5]">62%</span>
+              </div>
+              <div class="w-full h-[4px] rounded-[2px] bg-[#4A4A4E] overflow-hidden"><div class="h-full w-[62%] bg-[#0A84FF]"></div></div>
+              <div class="flex justify-end"><span class="h-[24px] px-[12px] rounded-full bg-[#3A3A3C] border border-white/10 text-[13px] font-semibold text-[#FF453A] inline-flex items-center">Batal</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-center text-[#0A84FF] font-bold text-[20px]">→</div>
+
+        <!-- AFTER -->
+        <div>
+          <div class="mb-[8px]"><span class="badge-after">Sesudah · Ubin ikon Pitaloka 48×48 px</span></div>
+          <div class="island-shell-dark w-full h-[136px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[10px] flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-[12px]">
+              <div class="flex items-center gap-[12px] min-w-0">
+                <span class="w-[48px] h-[48px] rounded-[10px] bg-[#2D7CF6] text-white inline-flex items-center justify-center shrink-0">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <rect x="8" y="8" width="11" height="13" rx="2" stroke="currentColor" stroke-width="2"/>
+                    <path d="M16 4H6a2 2 0 0 0-2 2v11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#76767C]">SEDANG BERJALAN</div>
+              </div>
+              <div class="flex items-center gap-[8px] shrink-0">
+                <span class="tabular text-[12px] font-medium text-[#9D9DA5] bg-[#3A3A3C]/70 px-[8px] py-[4px] rounded-full">Rab 30 Des · 12:41</span>
+                <button type="button" class="w-[26px] h-[26px] rounded-full bg-[#3A3A3C] border border-white/10 flex items-center justify-center text-[#9D9DA5]">×</button>
+              </div>
+            </div>
+            <div class="text-[16px] font-semibold text-[#F2F2F5] leading-snug">Menyalin “ign26-bayu-beta6.iso” ke “arissupriy”</div>
+            <div class="flex flex-col gap-[5px]">
+              <div class="flex items-center justify-between">
+                <span class="tabular text-[12px] text-[#9D9DA5]">812,6 MB dari 1,3 GB</span>
+                <span class="tabular text-[13px] font-semibold text-[#F2F2F5]">62%</span>
+              </div>
+              <div class="w-full h-[4px] rounded-[2px] bg-[#4A4A4E] overflow-hidden"><div class="h-full w-[62%] bg-[#0A84FF]"></div></div>
+              <div class="flex justify-end"><span class="h-[24px] px-[12px] rounded-full bg-[#3A3A3C] border border-white/10 text-[13px] font-semibold text-[#FF453A] inline-flex items-center">Batal</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FIX B: Clock missing while task runs -> Persistent clock+date chip -->
+    <section class="rounded-[12px] bg-[#222224]/70 border border-[#3A3A3C] px-[20px] py-[14px]">
+      <div class="flex items-center justify-between mb-[12px]">
+        <div class="text-[14px] font-semibold text-[#F2F2F5]">
+          (b) Jam &amp; Tanggal Hilang Saat Tugas Berjalan → Chip Jam+Tanggal Persisten
+        </div>
+        <span class="text-[12px] text-[#9D9DA5]">Jam &amp; tanggal tetap tampil pada pil aktif, kartu ringkas 300 px, dan kartu diperluas</span>
+      </div>
+
+      <div class="grid grid-cols-[1fr_40px_1fr] items-center gap-[16px]">
+        <!-- BEFORE: No clock -->
+        <div class="flex flex-col gap-[10px]">
+          <div><span class="badge-before">Sebelum · Tanpa jam saat tugas aktif</span></div>
+          <!-- Collapsed without clock -->
+          <div class="island-shell-dark h-[26px] w-[320px] pl-[4px] pr-[12px] rounded-full flex items-center gap-[8px]">
+            <span class="w-[20px] h-[20px] rounded-[6px] bg-[#2D7CF6] text-white inline-flex items-center justify-center shrink-0">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M11 3H4.5A1.5 1.5 0 0 0 3 4.5V11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <span class="text-[13px] font-semibold text-[#F2F2F5] truncate">Menyalin “ign26-bayu-beta6.iso” ke “arissupriy”</span>
+          </div>
+          <!-- Compact 300px without clock -->
+          <div class="island-shell-dark w-[300px] rounded-t-[14px] rounded-b-[20px] px-[14px] py-[10px] flex flex-col gap-[6px]">
+            <div class="flex items-center gap-[8px]">
+              <span class="w-[22px] h-[22px] rounded-[6px] bg-[#17B8CE] text-white inline-flex items-center justify-center shrink-0">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M8 3v7M5 7l3 3 3-3M3.5 12.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#76767C]">AKTIVITAS LAIN</span>
+            </div>
+            <div class="text-[13px] font-semibold text-[#F2F2F5] truncate">Mengunduh bayu-kernel-6.12.pkg</div>
+            <div class="w-full h-[4px] rounded-[2px] bg-[#4A4A4E]"><div class="h-full w-[40%] rounded-[2px] bg-[#17B8CE]"></div></div>
+          </div>
+        </div>
+
+        <div class="flex justify-center text-[#0A84FF] font-bold text-[20px]">→</div>
+
+        <!-- AFTER: Persistent clock+date chip -->
+        <div class="flex flex-col gap-[10px]">
+          <div><span class="badge-after">Sesudah · Chip jam+tanggal persisten</span></div>
+          <!-- Collapsed WITH clock -->
+          <div class="island-shell-dark h-[26px] w-[360px] pl-[4px] pr-[10px] rounded-full flex items-center gap-[8px]">
+            <span class="w-[20px] h-[20px] rounded-[6px] bg-[#2D7CF6] text-white inline-flex items-center justify-center shrink-0">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M11 3H4.5A1.5 1.5 0 0 0 3 4.5V11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <span class="text-[13px] font-semibold text-[#F2F2F5] truncate">Menyalin “ign26-bayu-beta6.iso” ke “arissupriy”</span>
+            <span class="h-[14px] w-[1px] bg-[#343436] shrink-0"></span>
+            <span class="tabular text-[12px] font-semibold text-[#F2F2F5] bg-[#3A3A3C]/70 px-[7px] py-[2px] rounded-full shrink-0 leading-none">12:41</span>
+          </div>
+          <!-- Compact 300px WITH clock -->
+          <div class="island-shell-dark w-[300px] rounded-t-[14px] rounded-b-[20px] px-[14px] py-[10px] flex flex-col gap-[6px]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-[8px]">
+                <span class="w-[22px] h-[22px] rounded-[6px] bg-[#17B8CE] text-white inline-flex items-center justify-center shrink-0">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M8 3v7M5 7l3 3 3-3M3.5 12.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#76767C]">AKTIVITAS LAIN</span>
+              </div>
+              <span class="tabular text-[12px] font-medium text-[#9D9DA5] whitespace-nowrap">Rab 30 Des · 12:41</span>
+            </div>
+            <div class="text-[13px] font-semibold text-[#F2F2F5] truncate">Mengunduh bayu-kernel-6.12.pkg</div>
+            <div class="w-full h-[4px] rounded-[2px] bg-[#4A4A4E]"><div class="h-full w-[40%] rounded-[2px] bg-[#17B8CE]"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FIX C: Dark-only -> Light & Dark theme support -->
+    <section class="rounded-[12px] bg-[#222224]/70 border border-[#3A3A3C] px-[20px] py-[14px]">
+      <div class="flex items-center justify-between mb-[12px]">
+        <div class="text-[14px] font-semibold text-[#F2F2F5]">
+          (c) Hanya Tema Gelap → Dukungan Tema Terang &amp; Gelap Pitaloka
+        </div>
+        <span class="text-[12px] text-[#9D9DA5]">Cangkang kaca adaptif: <code class="font-mono">rgba(14,16,26,0.88)</code> untuk gelap &amp; <code class="font-mono">rgba(250,250,252,0.95)</code> untuk terang</span>
+      </div>
+
+      <div class="grid grid-cols-[1fr_40px_1fr] items-center gap-[16px]">
+        <!-- BEFORE: Dark-only -->
+        <div>
+          <div class="mb-[8px]"><span class="badge-before">Sebelum · Hanya mode gelap</span></div>
+          <div class="island-shell-dark w-full h-[96px] rounded-t-[14px] rounded-b-[20px] px-[16px] py-[12px] flex items-center justify-between">
+            <div class="flex items-center gap-[12px] min-w-0">
+              <span class="w-[40px] h-[40px] rounded-[10px] bg-[#2D7CF6] text-white inline-flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="11" height="13" rx="2" stroke="currentColor" stroke-width="2"/><path d="M16 4H6a2 2 0 0 0-2 2v11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </span>
+              <div class="min-w-0">
+                <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#76767C]">TERKUNCI GELAP</div>
+                <div class="text-[15px] font-semibold text-[#F2F2F5] truncate">Tidak tersedia varian tema terang</div>
+              </div>
+            </div>
+            <span class="tabular text-[12px] font-medium text-[#9D9DA5]">12:41</span>
+          </div>
+        </div>
+
+        <div class="flex justify-center text-[#0A84FF] font-bold text-[20px]">→</div>
+
+        <!-- AFTER: Both themes supported (Pitaloka Dark tokens) -->
+        <div>
+          <div class="mb-[8px]"><span class="badge-after">Sesudah · Mendukung Tema Terang &amp; Gelap Pitaloka</span></div>
+          <div class="w-full h-[96px] rounded-t-[14px] rounded-b-[20px] bg-[#2C2C2E] border border-[#3A3A3C] px-[16px] py-[12px] flex items-center justify-between shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
+            <div class="flex items-center gap-[12px] min-w-0">
+              <span class="w-[40px] h-[40px] rounded-[10px] bg-[#2D7CF6] text-white inline-flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="11" height="13" rx="2" stroke="currentColor" stroke-width="2"/><path d="M16 4H6a2 2 0 0 0-2 2v11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </span>
+              <div class="min-w-0">
+                <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0A84FF]">TEMA TERANG &amp; GELAP</div>
+                <div class="text-[15px] font-semibold text-[#F2F2F5] truncate">Kartu gelap #2C2C2E · Teks #F2F2F5 · Aksen #0A84FF</div>
+              </div>
+            </div>
+            <span class="tabular text-[12px] font-medium text-[#9D9DA5] bg-[#3A3A3C] px-[8px] py-[4px] rounded-full shrink-0">Rab 30 Des · 12:41</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

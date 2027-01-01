@@ -59,6 +59,9 @@ public:
         islandSwitch->setName("island:enabled");
         islandSwitch->setChecked(m_settings.islandEnabled());
         islandSwitch->onToggled = [this](bool checked) { m_settings.setIslandEnabled(checked); };
+        NavigationItem* islandControls = islandCard->addChild<NavigationItem>(tr("Dynamic Island controls"));
+        islandControls->setName("island:controls");
+        islandControls->onClicked = [&window] { window.pushPage("island"); };
         content()->addChild<Footnote>(tr("A pill at the top of the screen shows what the computer is doing — a "
                                          "recording, an agent's control — and expands when you hover over it."));
 

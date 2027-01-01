@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "shell/island/island_activity.h"
 #include "shell/island/island_style.h"
 #include "shell/island/island_view.h"
+#include "shell/osd/osd.h"
 #include "shell/shell.h"
 
 namespace bayu::base::dbus {
@@ -71,12 +73,39 @@ public:
     // built; the island follows their `changed` signal and keeps its activities
     // in step with what the services report now.
     void setServices(ControlCenterServices *services);
+    // Rebuilds the privacy indicator from the session's real capture state
+    // (DeviceUsage via the control centre's device users). Called on service
+    // changes and by the shell when the capture graph reports new usage.
+    void refreshPrivacy();
+
+    // Which controls the island's level HUD presents in place of the built-in
+    // on-screen display. Each switch is its own setting in the shell's file
+    // (Settings > Desktop > Dynamic Island), off by default.
+    enum class Control {
+        Volume,
+        Brightness,
+        KeyboardBrightness,
+        Microphone,
+    };
+    bool controlEnabled(Control control) const;
+    void setControlEnabled(Control control, bool enabled);
+
+    // The level HUD. The Osd keeps owning the PipeWire, brightness and
+    // keyboard backlight backends and the level-stepping logic; the island
+    // shows the levels it hands over and writes the slider's moves back into
+    // the same Osd. showLevelHud returns false when the island cannot present
+    // `kind` (island off, its control off, or no backend), so the OSD falls
+    // back to its own window.
+    void setLevelSource(Osd *osd);
+    bool showLevelHud(Osd::Kind kind);
+    void hideLevelHud();
 
     // The idle hub's hooks, set by the shell once the components exist. The
     // island reads the notification stack through `hubNotifications` and acts
     // on it through the two dismiss hooks; the Night Light toggle goes through
     // the display service's controller.
     std::function<std::vector<IslandHubNotification>()> hubNotifications;
+    std::function<void(int)> hubActivateNotification;
     std::function<void(int)> hubDismissNotification;
     std::function<void()> hubClearNotifications;
     std::function<bool()> nightLightActive;
@@ -149,6 +178,13 @@ private:
     // card or the island is already expanded, and Peek re-collapses a few
     // seconds later on its own. No-op for Attention::None.
     void maybePeek(const IslandActivity &activity);
+    // Maps an OSD level to its Dynamic Island control switch.
+    static Control controlFor(Osd::Kind kind);
+    // The level HUD's internal activity: title, icon, level and mute state.
+    IslandActivity levelHudActivity(Osd::Kind kind, const Osd::LevelState &state) const;
+    // Rebuilds the level HUD from the Osd's current state, or hides it when
+    // its control has been turned off.
+    void refreshLevelHud();
 
     Shell *m_shell;
     // The shell's settings file, read for Shell/Island at start and written
@@ -177,6 +213,9 @@ private:
     base::Timer m_peekTimer;
     // Keeps the idle clock baseline current, so the island is never blank.
     base::Timer m_clockTimer;
+    // The level HUD's auto-hide, the OSD's 1.5 s after the last key unless
+    // the pointer is over the HUD or dragging its track.
+    base::Timer m_levelHudTimer;
     // Advances a playing track's scrubber between MPRIS property changes.
     base::Timer m_mediaPoll;
     // Defers the optimistic play/pause card rebuild until the click's pointer
@@ -217,6 +256,15 @@ private:
     // The privacy indicator's last subtitle (empty when hidden), so an
     // unchanged one is not rebuilt while adding the second sensor updates it.
     std::string m_lastPrivacySubtitle;
+    // The level HUD's Osd source and its level-change subscription.
+    Osd *m_osd = nullptr;
+    base::Subscription m_levelHudSub;
+    std::optional<Osd::Kind> m_levelHudKind;
+    // The Settings > Desktop > Dynamic Island control switches.
+    bool m_volumeControlEnabled = false;
+    bool m_brightnessControlEnabled = false;
+    bool m_keyboardControlEnabled = false;
+    bool m_microphoneControlEnabled = false;
 };
 
 } // namespace bayu::shell

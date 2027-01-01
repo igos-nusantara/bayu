@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include "base/settings.h"
 #include "compositor/compositor.h"
 #include "compositor/surface.h"
 #include "dbus_test_client.h"
@@ -25,6 +26,7 @@
 #include "scene/node.h"
 #include "scene/scene.h"
 #include "scene/surface_node.h"
+#include "shell/common/file_thread.h"
 #include "shell/common/app_launcher.h"
 #include "shell/common/count_badge.h"
 #include "shell/common/task_manager.h"
@@ -35,6 +37,7 @@
 #include "shell/dock/dock_tooltip.h"
 #include "shell/dock/dock_window.h"
 #include "shell/statusbar/panel_tasks.h"
+#include "shell/island/island.h"
 #include "shell/osd/level_track.h"
 #include "shell/osd/osd.h"
 #include "shell/shell.h"
@@ -334,6 +337,51 @@ TEST_F(ShellComponentsTest, TheOsdServesOrgBayuOsd)
     client.call("org.bayu.Osd", "/Osd", "org.bayu.Osd", "toggleMicrophoneMute");
     EXPECT_TRUE(values->m_microphoneMuted);
     EXPECT_EQ(shell::shellDataFile("microphone-muted.svg"), osd->track()->icon());
+}
+
+TEST_F(ShellComponentsTest, TheLevelHudHandsOverToTheIslandAndFallsBackToTheOsd)
+{
+    auto levels = std::make_unique<FakeLevels>();
+    FakeLevels *values = levels.get();
+    auto *osd = shell->addComponent(std::make_unique<shell::Osd>(shell.get(), std::move(levels)));
+    auto *island = shell->addComponent(std::make_unique<shell::Island>(shell.get(), directory.filePath("shell.conf")));
+    osd->presenter = [island](shell::Osd::Kind kind) { return island->showLevelHud(kind); };
+    island->setLevelSource(osd);
+
+    // Volume's switch is off by default: the built-in OSD shows.
+    osd->volumeUp();
+    EXPECT_TRUE(osd->isShown());
+    EXPECT_FALSE(island->expanded());
+
+    // Turning the volume control on hands presentation to the island and
+    // keeps the OSD window hidden: the level appears once.
+    island->setControlEnabled(shell::Island::Control::Volume, true);
+    shell::waitForFileThread();
+    EXPECT_TRUE(bayu::base::Settings(directory.filePath("shell.conf"))
+                        .boolValue("Shell/IslandVolume", false));
+    osd->volumeUp();
+    EXPECT_FALSE(osd->isShown());
+    EXPECT_TRUE(island->expanded());
+    EXPECT_EQ(island->activity().id, shell::kLevelHudId);
+    EXPECT_TRUE(island->activity().levelHud);
+    EXPECT_NEAR(island->activity().progress, values->m_volume * 100.0, 1.0);
+
+    // The HUD's track writes through the same Osd.
+    ASSERT_TRUE(island->view()->onLevelChanged);
+    island->view()->onLevelChanged(0.25);
+    EXPECT_NEAR(values->m_volume, 0.25, 1e-9);
+    EXPECT_NEAR(island->activity().progress, 25.0, 0.5);
+
+    // 1.5 s after the last input the HUD ends and the island collapses.
+    test::runFor(std::chrono::milliseconds(1700));
+    EXPECT_FALSE(island->expanded());
+    EXPECT_EQ(std::string("clock"), island->activity().id);
+
+    // Brightness's switch is still off, so its key goes back to the OSD.
+    osd->brightnessUp();
+    EXPECT_TRUE(osd->isShown());
+    EXPECT_EQ(shell::Osd::Kind::Brightness, osd->kind());
+    shell::waitForFileThread();
 }
 
 // As CompositorShell starts them: the components, then their names and objects
@@ -1227,3 +1275,13 @@ TEST_F(ShellComponentsTest, AClosedShellWindowLeavesTheSceneWithTheNextFrame)
     scene.render(renderer);
     EXPECT_EQ(before, surfaceContainer->children().size());
 }
+
+// island_view.cpp asks the control-centre style helper for icon file paths;
+// these tests do not load SVG, so satisfy that one symbol hermetically at
+// global scope instead of linking the whole control-centre library.
+namespace bayu::shell::panel {
+std::string artwork(std::string_view /*name*/, bool /*white*/)
+{
+    return {};
+}
+} // namespace bayu::shell::panel

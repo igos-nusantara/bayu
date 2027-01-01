@@ -502,9 +502,8 @@ msgid "Computer control is running"
 msgstr "Kontrol komputer sedang berjalan"
 
 #: src/shell/island/island.cpp src/shell/island/island_view.cpp
-#, fuzzy
 msgid "Now playing"
-msgstr "Tidak Memutar"
+msgstr "Sedang diputar"
 
 #: src/shell/island/island.cpp
 msgid "Camera and microphone are active"
@@ -1047,6 +1046,22 @@ msgstr "Tangkap atau rekam layar, jendela, atau bagian terpilih"
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "tangkapan layar;perekaman layar;tangkap;rekam;screenshot;screen recording;capture;record;"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr "Volume"
+
+#: src/shell/island/island.cpp
+msgid "Screen brightness"
+msgstr "Kecerahan layar"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr "Cahaya keyboard"
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr "Dibisukan"
 
 #~ msgid "Previous"
 #~ msgstr "Sebelumnya"

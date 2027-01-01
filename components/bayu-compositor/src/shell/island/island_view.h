@@ -134,10 +134,14 @@ public:
     // Taken on release; the island decides what it means.
     std::function<void()> onTaken;
 
+    bool acceptsFocus() const override { return isEnabled() && isVisible(); }
     bool acceptsPointer() const override { return true; }
     ui::SizeF sizeHint() const override;
 
 protected:
+    bool keyPress(const ui::KeyEvent &event) override;
+    void focusIn(ui::FocusReason reason) override;
+    void focusOut() override;
     void paint(ui::Painter &painter) override;
     void layout() override;
     void pointerPress(const ui::PointerEvent &event) override;
@@ -234,6 +238,7 @@ struct IslandIdleHubData
     // The quick toggles' states.
     bool doNotDisturb = false;
     bool nightLight = false;
+    bool timerActive = false;
     std::vector<IslandHubAudioOutput> audioOutputs;
 
     // The bottom status row (UPower).
@@ -277,10 +282,17 @@ public:
     // (MPRIS Position ticks do not otherwise reach the island).
     void updateScrubber(double position, double length);
 
+    // The output width the idle hub must fit inside (0 = unknown/wide).
+    void setAvailableWidth(double width) { m_availableWidth = width; }
     // The collapsed bar's arbitrated slots (Rule of 2 + Overflow): the primary
     // pill, the secondary bubble, the privacy dot and the overflow cluster.
     void setSlots(const IslandSlots &slots);
     const IslandSlots &slots() const { return m_slots; }
+
+    void setClockText(const std::string &text);
+    const std::string &clockText() const { return m_clockText; }
+    // The clock+date chip shown beside a running task; empty when hidden.
+    ui::RectF clockRect() const { return m_clockRect; }
 
     // Collapsed (the bar) or expanded (the card or drawer).
     void setExpanded(bool expanded, bool animate);
@@ -303,9 +315,18 @@ public:
     std::function<void(const std::string &)> onActionTaken;
     // The scrubber: taken with the fraction (0..1) of the track pressed.
     std::function<void(double)> onSeek;
-    // The collapsed bar's secondary bubble and overflow cluster, taken on
-    // click: the former focuses a compact card, the latter opens the drawer.
+    // The level HUD's track: taken with the fraction (0..1) dragged.
+    std::function<void(double)> onLevelChanged;
+    // Whether a level HUD drag is in progress (so its auto-hide waits).
+    bool isAdjustingLevel() const { return m_adjustingLevel; }
+    // The level HUD's track rect (empty when the activity is not a level HUD),
+    // so tests and automation can target it.
+    ui::RectF levelHudRect() const { return m_activity.levelHud ? m_progressRect : ui::RectF{}; }
+    // The collapsed bar's secondary bubble, privacy icons and overflow cluster,
+    // taken on click: the former focuses a compact card, the privacy icons
+    // focus the privacy card, the latter opens the drawer.
     std::function<void()> onSecondaryTaken;
+    std::function<void()> onPrivacyTaken;
     std::function<void()> onOverflowTaken;
 
     // The idle hub's data (calendar month, notification stack, quick-control
@@ -338,6 +359,9 @@ private:
     // Seeks on a press over the media scrubber, when the card has one.
     void seekAt(const ui::PointerEvent &event);
     bool onScrubber(const ui::PointerEvent &event) const;
+    // Writes the level on a press or drag over the level HUD's track.
+    void levelAt(const ui::PointerEvent &event);
+    bool onLevelHud(const ui::PointerEvent &event) const;
     // The collapsed bar's layout: the primary pill, secondary bubble, privacy
     // dot and overflow cluster, with spring elastic gaps.
     void layoutBar(double p);
@@ -350,6 +374,7 @@ private:
     // take comfortable fixed columns, while the quick controls size to their
     // longest label so each tile's text fits on one line. Shared by the
     // geometry, the layout and the painted column seams so they agree.
+    double m_availableWidth = 0;
     void idleHubColumnWidths(double &col1W, double &col2W, double &col3W) const;
     double idleHubWidth() const;
 
@@ -392,6 +417,7 @@ private:
     // layout() and sized to the visible title slot.
     ui::View *m_titleClip = nullptr;
     ui::Label *m_title = nullptr;
+    ui::View *m_titleFade = nullptr;
     ui::Label *m_subtitle = nullptr;
     ui::Label *m_progress = nullptr;
     // The scrubber's remaining-time timestamp, right of the elapsed one.
@@ -402,6 +428,13 @@ private:
     // per-slot hit rects (secondary, privacy dot, overflow) for pointer routing.
     ui::Label *m_secondary = nullptr;
     IslandActionView *m_overflow = nullptr;
+    // The persistent clock+date chip beside a running task (collapsed pill,
+    // compact card and expanded card), so the time never disappears while
+    // something is running.
+    ui::Label *m_clock = nullptr;
+    std::string m_clockText;
+    ui::SizeF m_clockSize;
+    ui::RectF m_clockRect;
     ui::RectF m_secondaryRect;
     ui::RectF m_privacyRect;
     ui::RectF m_overflowRect;
@@ -472,6 +505,9 @@ private:
     // The last fraction sent while scrubbing, so pointer noise over the same
     // fraction does not spam the player with duplicate seeks.
     double m_lastSeekFraction = -1;
+    // The same for a level HUD drag: pressed, and the last fraction sent.
+    bool m_adjustingLevel = false;
+    double m_lastLevelFraction = -1;
 };
 
 } // namespace bayu::shell

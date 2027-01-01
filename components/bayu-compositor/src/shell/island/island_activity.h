@@ -16,6 +16,11 @@
 
 namespace bayu::shell {
 
+// The Dynamic Island's own level HUD (volume, screen brightness, keyboard
+// backlight, microphone). It is an internal activity, not part of the
+// org.bayu.Island D-Bus contract.
+inline constexpr char kLevelHudId[] = "hud";
+
 // One thing the island can show: a recording, an Android launch, a
 // download, any app's progress. Built from the org.bayu.Island activity
 // map (a{sv}); the same fields the tray summary card's roles carry.
@@ -86,6 +91,13 @@ struct IslandActivity
     std::optional<uint32_t> accent;
     // The compact density: the narrow card and the tighter metrics.
     bool compact = false;
+    // The Dynamic Island's own level HUD: the card shows the level of
+    // `icon`, and the track is draggable. Internal to the shell, never
+    // carried on the org.bayu.Island D-Bus API.
+    bool levelHud = false;
+    // Whether the level HUD's track can be dragged (false for the microphone,
+    // whose key only toggles the mute).
+    bool levelHudInteractive = true;
     // How strongly a new activity asks to be surfaced (see Attention).
     Attention attention = Attention::None;
     // Higher takes the island from a lower one; the internal triggers

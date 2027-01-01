@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "base/strings.h"
 
@@ -209,13 +210,19 @@ double mprisSeconds(const dbus::Variant &value)
 {
     // The spec defines both Position and mpris:length as int64 microseconds
     // ('x'); accept uint64 ('t') and double seconds from quirky players too.
+    // Players send INT64_MAX/UINT64_MAX for an unknown length; guard against
+    // that sentinel, negatives, non-finite values and absurd durations.
+    constexpr double kMaxSeconds = 1e9; // ~31 years
+    double seconds = 0;
     if (const auto microseconds = value.get<int64_t>())
-        return double(*microseconds) / 1e6;
-    if (const auto microseconds = value.get<uint64_t>())
-        return double(*microseconds) / 1e6;
-    if (const auto seconds = value.get<double>())
-        return *seconds;
-    return 0;
+        seconds = double(*microseconds) / 1e6;
+    else if (const auto microseconds = value.get<uint64_t>())
+        seconds = double(*microseconds) / 1e6;
+    else if (const auto valueSeconds = value.get<double>())
+        seconds = *valueSeconds;
+    if (!std::isfinite(seconds) || seconds < 0 || seconds >= kMaxSeconds)
+        return 0;
+    return seconds;
 }
 
 static double secondsOf(const dbus::VariantMap &properties, const char *name)

@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <climits>
+#include <cstdint>
+#include <limits>
 #include <tuple>
 
 #include <gtest/gtest.h>
@@ -370,6 +373,14 @@ TEST(MprisTest, ReadsInt64MicrosecondTimesFromMpris)
     EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(12.5)), 12.5);
     // Not a number reads as zero.
     EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(std::string("59"))), 0.0);
+    // Sentinels for unknown length, negatives, non-finite values and absurd
+    // durations read as zero instead of a broken, unseekable track.
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(int64_t(INT64_MAX))), 0.0);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(uint64_t(UINT64_MAX))), 0.0);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(int64_t(-1))), 0.0);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(std::numeric_limits<double>::quiet_NaN())), 0.0);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(std::numeric_limits<double>::infinity())), 0.0);
+    EXPECT_DOUBLE_EQ(mprisSeconds(dbus::Variant(1e12)), 0.0);
 }
 
 TEST(MprisTest, QueriesPositionWhilePlayingAndReadsTrackLength)

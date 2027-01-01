@@ -679,6 +679,11 @@ void CompositorShell::initShell()
             m_shell.get(), shell::createSessionOsdLevels(environment.bus)));
     auto *island = m_shell->addComponent(
             std::make_unique<shell::Island>(m_shell.get(), preferencesFile("shell")));
+    // The level HUD: the OSD still owns the level backends and steps, and hands
+    // presentation to the island while the matching control is turned on.
+    // When the island cannot show a level, the OSD shows its own window.
+    osd->presenter = [island](shell::Osd::Kind kind) { return island->showLevelHud(kind); };
+    island->setLevelSource(osd);
     auto dock = std::make_unique<shell::Dock>(environment.bus, m_shell->tasks(), m_shell->launcher(),
                                               preferencesFile("shell"));
     shell::Dock *dockService = dock.get();
@@ -757,6 +762,14 @@ void CompositorShell::initShell()
     island->hubDismissNotification = [notifications](int row) {
         notifications->notifications().history().remove({row});
     };
+    island->hubActivateNotification = [notifications](int row) {
+        const std::vector<shell::Notification> &rows = notifications->notifications().history().notifications();
+        if (row < 0 || size_t(row) >= rows.size())
+            return;
+        const uint32_t id = rows[row].id;
+        notifications->notifications().invokeDefaultAction(id);
+        notifications->notifications().history().remove({row});
+    };
     island->hubClearNotifications = [notifications] { notifications->notifications().history().clearAll(); };
     // Report the requested state (target) rather than the animated strength:
     // toggling starts a 600 ms fade, and the hub's toggle must light at once.
@@ -795,8 +808,12 @@ void CompositorShell::initShell()
                                  application.systemAudio});
             return users;
         });
+        island->refreshPrivacy();
         m_shellSubscriptions.push_back(
-                usage->applicationsChanged.connect([controlCenter] { controlCenter->deviceUsersChanged(); }));
+                usage->applicationsChanged.connect([controlCenter, island] {
+                    controlCenter->deviceUsersChanged();
+                    island->refreshPrivacy();
+                }));
     }
     bar->addPanels(notifications);
     // The panel layout: the bar alone, along the bottom, in the dock's place.

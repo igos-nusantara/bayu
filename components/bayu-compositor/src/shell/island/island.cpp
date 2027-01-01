@@ -46,26 +46,6 @@ static int64_t nowEpochMs()
         .count();
 }
 
-// A rounded-rectangle pointer input region, built as horizontal bands: the
-// island's hit area follows its shape, so clicks past the rounded edges fall
-// through to the windows below. Mirrors the dock's rounded region.
-static base::Region islandInputRegion(const base::Rect &rect, double radius)
-{
-    base::Region region;
-    radius = std::min(radius, std::min(double(rect.width()), double(rect.height())) / 2.0);
-    for (int y = 0; y < rect.height(); ++y) {
-        const double centre = y + 0.5;
-        const double dy = centre < radius
-                ? radius - centre
-                : (centre > rect.height() - radius ? centre - (rect.height() - radius) : 0);
-        const double inset = dy > 0 ? radius - std::sqrt(std::max(0.0, radius * radius - dy * dy)) : 0;
-        const int left = int(std::lround(inset));
-        if (rect.width() - 2 * left > 0)
-            region |= base::Rect(rect.x() + left, rect.y() + y, rect.width() - 2 * left, 1);
-    }
-    return region;
-}
-
 // The island's idle clock: the current local time, formatted for the session
 // locale. It is the baseline activity that keeps the island visible and useful
 // when no task is running — a blank island is worse than a useful one. Its
@@ -131,10 +111,17 @@ Island::Island(Shell *shell, std::string settingsPath)
     , m_collapseTimer(core::mainLoop())
     , m_peekTimer(core::mainLoop())
     , m_clockTimer(core::mainLoop())
+    , m_levelHudTimer(core::mainLoop())
 {
-    // The Settings > Desktop toggle, read now like the status bar's layout:
-    // the island only shows while Shell/Island is on.
-    m_islandEnabled = base::Settings(m_settingsPath).boolValue("Shell/Island", true);
+    // The Settings > Desktop > Dynamic Island switches: the island only shows
+    // while Shell/Island is on, and each level control is presented by the
+    // island (instead of the built-in OSD) only while its own switch is on.
+    const base::Settings settings(m_settingsPath);
+    m_islandEnabled = settings.boolValue("Shell/Island", true);
+    m_volumeControlEnabled = settings.boolValue("Shell/IslandVolume", false);
+    m_brightnessControlEnabled = settings.boolValue("Shell/IslandBrightness", false);
+    m_keyboardControlEnabled = settings.boolValue("Shell/IslandKeyboardBrightness", false);
+    m_microphoneControlEnabled = settings.boolValue("Shell/IslandMicrophone", false);
 
     // The Notification role: an activity overlay that stacks above ordinary
     // windows and may take the keyboard, so Escape collapses it. (The Osd role
@@ -142,6 +129,8 @@ Island::Island(Shell *shell, std::string settingsPath)
     m_window = std::make_unique<ShellWindow>(shell, wm::WindowRole::Notification);
     m_window->setFocusPolicy(wm::FocusPolicy::Normal);
     auto view = std::make_unique<IslandView>();
+    if (const Shell::Output *output = m_shell->output({}))
+        view->setAvailableWidth(output->bounds.width());
     m_view = view.get();
     m_window->setContentView(std::move(view));
 
@@ -156,6 +145,18 @@ Island::Island(Shell *shell, std::string settingsPath)
                 setExpanded(true);
             return;
         }
+        if (m_levelHudKind) {
+            // The level HUD stays while the pointer is over it; once the
+            // pointer leaves, its own 1.5 s auto-hide takes over (the same
+            // rhythm as the OSD it replaces).
+            if (hovered) {
+                m_levelHudTimer.stop();
+                m_collapseTimer.stop();
+            } else {
+                m_levelHudTimer.start();
+            }
+            return;
+        }
         // Expanded: stay open for as long as the pointer is over the card —
         // reading a long title, moving to a control or scrubbing must never
         // hit the 6 s collapse. Arm the delay only once the pointer leaves.
@@ -166,6 +167,15 @@ Island::Island(Shell *shell, std::string settingsPath)
     };
     m_view->onPressed = [this] { setExpanded(!m_expanded); };
     m_view->onActionTaken = [this](const std::string &id) { actionTaken(id); };
+    // The level HUD's slider: write through the same Osd the level keys use,
+    // then refresh the HUD's icon and mute state.
+    m_view->onLevelChanged = [this](double fraction) {
+        if (!m_levelHudKind || !m_osd)
+            return;
+        m_osd->setLevel(*m_levelHudKind, fraction);
+        refreshLevelHud();
+    };
+
     // A scrubber press seeks the player to that fraction of the track.
     m_view->onSeek = [this](double fraction) {
         if (!m_services || m_current.length <= 0)
@@ -186,6 +196,15 @@ Island::Island(Shell *shell, std::string settingsPath)
             return;
         m_focusedId = m_slots.secondary->id;
         m_current = *m_slots.secondary;
+        m_view->setActivity(m_current, true);
+        m_view->setExpansion(IslandExpansion::Compact);
+        setExpanded(true);
+    };
+    m_view->onPrivacyTaken = [this] {
+        if (!m_slots.privacy)
+            return;
+        m_focusedId = m_slots.privacy->id;
+        m_current = *m_slots.privacy;
         m_view->setActivity(m_current, true);
         m_view->setExpansion(IslandExpansion::Compact);
         setExpanded(true);
@@ -238,6 +257,20 @@ Island::Island(Shell *shell, std::string settingsPath)
     };
     m_clockTimer.start(std::chrono::milliseconds(60000 - nowEpochMs() % 60000));
 
+    // The level HUD's auto-hide: 1.5 s after the last key, unless the pointer
+    // is over the HUD or dragging its track.
+    m_levelHudTimer.setSingleShot(true);
+    m_levelHudTimer.setInterval(Osd::kHideDelay);
+    m_levelHudTimer.onTimeout = [this] {
+        if (!m_levelHudKind)
+            return;
+        if (m_view->isHovered() || m_view->isAdjustingLevel()) {
+            m_levelHudTimer.start(std::chrono::milliseconds(200));
+            return;
+        }
+        hideLevelHud();
+    };
+
     // The idle hub: the mini calendar opens on the current month; the quick
     // toggles act on the services and the display's night light; the
     // notification rows dismiss through the shell's hooks.
@@ -268,8 +301,12 @@ Island::Island(Shell *shell, std::string settingsPath)
                 hubClearNotifications();
         } else {
             const int row = std::atoi(action.c_str());
-            if (row >= 0 && hubDismissNotification)
-                hubDismissNotification(row);
+            if (row >= 0) {
+                if (hubActivateNotification)
+                    hubActivateNotification(row);
+                else if (hubDismissNotification)
+                    hubDismissNotification(row);
+            }
         }
         refreshHubData();
     };
@@ -311,21 +348,43 @@ bool Island::registerService()
     auto object = std::make_unique<dbus::Object>(bus, "/Island", "org.bayu.Island");
     object->addMethod("Show", [this](dbus::VariantMap activity) {
         IslandActivity parsed;
-        if (IslandActivity::fromVariantMap(activity, parsed))
+        // The level HUD is internal: an app cannot spoof or replace it.
+        if (IslandActivity::fromVariantMap(activity, parsed) && parsed.id != kLevelHudId)
             showActivity(std::move(parsed));
     });
     object->addMethod("Update", [this](dbus::VariantMap activity) {
         IslandActivity parsed;
-        if (IslandActivity::fromVariantMap(activity, parsed))
+        if (IslandActivity::fromVariantMap(activity, parsed) && parsed.id != kLevelHudId)
             updateActivity(std::move(parsed));
     });
-    object->addMethod("Hide", [this](std::string id) { hideActivity(std::move(id)); });
-    // The Settings > Desktop toggle: turn the island on or off. It writes
-    // Shell/Island so the choice survives the session.
+    object->addMethod("Hide", [this](std::string id) {
+        if (id == kLevelHudId)
+            return;
+        hideActivity(std::move(id));
+    });
+    // The Settings > Desktop > Dynamic Island switches: turn the island on or
+    // off, and choose which level controls it shows in place of the OSD. Each
+    // writes its own key so the choice survives the session.
     object->addMethod("SetEnabled", [this](bool enabled) { setIslandEnabled(enabled); });
+    object->addMethod("SetVolumeEnabled", [this](bool enabled) {
+        setControlEnabled(Control::Volume, enabled);
+    });
+    object->addMethod("SetBrightnessEnabled", [this](bool enabled) {
+        setControlEnabled(Control::Brightness, enabled);
+    });
+    object->addMethod("SetKeyboardBrightnessEnabled", [this](bool enabled) {
+        setControlEnabled(Control::KeyboardBrightness, enabled);
+    });
+    object->addMethod("SetMicrophoneEnabled", [this](bool enabled) {
+        setControlEnabled(Control::Microphone, enabled);
+    });
     object->addProperty("Active", [this] { return m_current.toVariantMap(); });
     object->addProperty("Expanded", [this] { return m_expanded; });
     object->addProperty("Enabled", [this] { return m_islandEnabled; });
+    object->addProperty("VolumeEnabled", [this] { return m_volumeControlEnabled; });
+    object->addProperty("BrightnessEnabled", [this] { return m_brightnessControlEnabled; });
+    object->addProperty("KeyboardBrightnessEnabled", [this] { return m_keyboardControlEnabled; });
+    object->addProperty("MicrophoneEnabled", [this] { return m_microphoneControlEnabled; });
     object->addSignal("ActionTaken", "ss");
     if (!object->publish() || !bus->requestName("org.bayu.Island", dbus::Connection::DoNotQueue)) {
         CF_WARNING(cfIsland) << "Cannot own org.bayu.Island";
@@ -343,6 +402,10 @@ void Island::setIslandEnabled(bool enabled)
     writeSettings(m_settingsPath, [enabled](base::Settings &settings) {
         settings.setValue("Shell/Island", enabled);
     });
+    // Turning the island off ends the level HUD at once; the OSD takes the
+    // next key back (showLevelHud checks m_islandEnabled before presenting).
+    if (!enabled)
+        hideLevelHud();
     if (enabled) {
         // Bring the island back with the activities it was showing, if any.
         if (!m_window->isShown() && !m_activities.empty()) {
@@ -356,6 +419,154 @@ void Island::setIslandEnabled(bool enabled)
         // Glide it out; the window hides when the presence rests at 0.
         playPresence(1.0, 0.0);
     }
+}
+
+Island::Control Island::controlFor(Osd::Kind kind)
+{
+    switch (kind) {
+    case Osd::Kind::Volume:
+        return Control::Volume;
+    case Osd::Kind::Brightness:
+        return Control::Brightness;
+    case Osd::Kind::KeyboardBrightness:
+        return Control::KeyboardBrightness;
+    case Osd::Kind::Microphone:
+        return Control::Microphone;
+    }
+    return Control::Volume;
+}
+
+bool Island::controlEnabled(Control control) const
+{
+    switch (control) {
+    case Control::Volume:
+        return m_volumeControlEnabled;
+    case Control::Brightness:
+        return m_brightnessControlEnabled;
+    case Control::KeyboardBrightness:
+        return m_keyboardControlEnabled;
+    case Control::Microphone:
+        return m_microphoneControlEnabled;
+    }
+    return false;
+}
+
+void Island::setControlEnabled(Control control, bool enabled)
+{
+    bool *target = nullptr;
+    const char *key = nullptr;
+    switch (control) {
+    case Control::Volume:
+        target = &m_volumeControlEnabled;
+        key = "Shell/IslandVolume";
+        break;
+    case Control::Brightness:
+        target = &m_brightnessControlEnabled;
+        key = "Shell/IslandBrightness";
+        break;
+    case Control::KeyboardBrightness:
+        target = &m_keyboardControlEnabled;
+        key = "Shell/IslandKeyboardBrightness";
+        break;
+    case Control::Microphone:
+        target = &m_microphoneControlEnabled;
+        key = "Shell/IslandMicrophone";
+        break;
+    }
+    if (!target || *target == enabled)
+        return;
+    *target = enabled;
+    writeSettings(m_settingsPath, [key, enabled](base::Settings &settings) {
+        settings.setValue(key, enabled);
+    });
+    if (!enabled && m_levelHudKind && controlFor(*m_levelHudKind) == control)
+        hideLevelHud();
+}
+
+void Island::setLevelSource(Osd *osd)
+{
+    m_levelHudSub.reset();
+    m_osd = osd;
+    if (m_osd)
+        m_levelHudSub = m_osd->levels()->changed.connect([this] { refreshLevelHud(); });
+}
+
+IslandActivity Island::levelHudActivity(Osd::Kind kind, const Osd::LevelState &state) const
+{
+    IslandActivity activity;
+    activity.id = kLevelHudId;
+    activity.kind = IslandActivity::Kind::Progress;
+    activity.category = IslandActivity::Category::TransientHUD;
+    activity.compact = true;
+    activity.levelHud = true;
+    activity.levelHudInteractive = kind != Osd::Kind::Microphone;
+    // Above every app activity and the shell's own (recording 40), so the
+    // key's feedback is never buried while it is showing.
+    activity.priority = 50;
+    switch (kind) {
+    case Osd::Kind::Volume:
+        activity.title = tr("Volume");
+        break;
+    case Osd::Kind::Brightness:
+        activity.title = tr("Screen brightness");
+        break;
+    case Osd::Kind::KeyboardBrightness:
+        activity.title = tr("Keyboard backlight");
+        break;
+    case Osd::Kind::Microphone:
+        activity.title = tr("Microphone");
+        break;
+    }
+    if (state.muted)
+        activity.subtitle = tr("Muted");
+    else if (kind == Osd::Kind::Microphone)
+        activity.subtitle = tr("On");
+    activity.progress = IslandActivity::clampPercent(state.position * 100.0);
+    activity.icon = state.iconFile;
+    return activity;
+}
+
+bool Island::showLevelHud(Osd::Kind kind)
+{
+    if (!m_islandEnabled || !m_osd || !controlEnabled(controlFor(kind)) || !m_osd->available(kind))
+        return false;
+    m_levelHudKind = kind;
+    m_focusedId.clear();
+    showActivity(levelHudActivity(kind, m_osd->levelState()));
+    if (!m_expanded) {
+        setExpanded(true);
+    } else if (m_view->expansion() != IslandExpansion::Card) {
+        m_view->setExpansion(IslandExpansion::Card);
+    }
+    m_collapseTimer.stop();
+    m_peekTimer.stop();
+    m_levelHudTimer.start();
+    return true;
+}
+
+void Island::refreshLevelHud()
+{
+    if (!m_levelHudKind)
+        return;
+    if (!m_islandEnabled || !m_osd || !controlEnabled(controlFor(*m_levelHudKind))) {
+        hideLevelHud();
+        return;
+    }
+    updateActivity(levelHudActivity(*m_levelHudKind, m_osd->levelState()));
+}
+
+void Island::hideLevelHud()
+{
+    m_levelHudTimer.stop();
+    if (!m_levelHudKind)
+        return;
+    // Collapsing the HUD resets m_levelHudKind and removes its activity.
+    if (m_expanded) {
+        setExpanded(false);
+        return;
+    }
+    m_levelHudKind.reset();
+    hideActivity(kLevelHudId);
 }
 
 void Island::setRecording(bool recording)
@@ -548,39 +759,51 @@ void Island::onServicesChanged()
         }
     }
 
-    // Privacy: a microphone or camera active shows the micro-dot indicator,
-    // which takes the bar's rank-3 slot.
-    const bool camera = m_services->cameraEnabled();
-    const bool mic = m_services->microphoneEnabled();
-    // Compare the subtitle, not just the on/off flag, so starting the second
-    // sensor while the first already runs updates "Camera is active" to
-    // "Camera and microphone are active".
-    std::string privacySubtitle;
-    if (camera && mic)
-        privacySubtitle = tr("Camera and microphone are active");
-    else if (camera)
-        privacySubtitle = tr("Camera is active");
-    else if (mic)
-        privacySubtitle = tr("Microphone is active");
-    if (privacySubtitle != m_lastPrivacySubtitle) {
-        m_lastPrivacySubtitle = privacySubtitle;
-        if (!privacySubtitle.empty()) {
-            IslandActivity activity;
-            activity.id = "privacy";
-            activity.category = IslandActivity::Category::CriticalAlert;
-            activity.title = tr("Privacy");
-            activity.subtitle = privacySubtitle;
-            // Below media (35) and recording (40), above the generic default.
-            activity.priority = 25;
-            updateActivity(std::move(activity));
-        } else {
-            hideActivity("privacy");
-        }
-    }
+    refreshPrivacy();
 
     // The collapsed pill's bell badge and DND moon (which also refreshes the
     // open idle hub's notification stack/toggles).
     refreshIdleBadge();
+}
+
+void Island::refreshPrivacy()
+{
+    if (!m_services)
+        return;
+    bool camera = false;
+    bool microphone = false;
+    for (const DeviceUser &user : m_services->deviceUsers()) {
+        camera = camera || user.camera;
+        microphone = microphone || user.microphone;
+    }
+    // Compare the subtitle, not just the on/off flag, so starting the second
+    // sensor while the first already runs updates "Camera is active" to
+    // "Camera and microphone are active".
+    std::string privacySubtitle;
+    if (camera && microphone)
+        privacySubtitle = tr("Camera and microphone are active");
+    else if (camera)
+        privacySubtitle = tr("Camera is active");
+    else if (microphone)
+        privacySubtitle = tr("Microphone is active");
+    if (privacySubtitle == m_lastPrivacySubtitle)
+        return;
+    m_lastPrivacySubtitle = privacySubtitle;
+    if (privacySubtitle.empty()) {
+        hideActivity("privacy");
+        return;
+    }
+    IslandActivity activity;
+    activity.id = "privacy";
+    activity.category = IslandActivity::Category::CriticalAlert;
+    activity.title = tr("Privacy");
+    activity.subtitle = privacySubtitle;
+    // The active sensors travel in the icon field so the view can draw the
+    // real camera/microphone icons instead of a generic colour dot.
+    activity.icon = camera && microphone ? "camera,microphone" : (camera ? "camera" : "microphone");
+    // Below media (35) and recording (40), above the generic default.
+    activity.priority = 25;
+    updateActivity(std::move(activity));
 }
 
 void Island::showActivity(IslandActivity activity)
@@ -636,6 +859,8 @@ void Island::hideActivity(std::string id)
     // re-add the activity through updateActivity and undo the hide.
     if (id == "timer")
         m_timerTick.stop();
+    if (id == m_current.id)
+        m_transient = false;
     refreshSlots();
 }
 
@@ -659,12 +884,23 @@ void Island::refreshSlots()
     if (!focused)
         focused = m_slots.primary;
     m_current = focused ? *focused : IslandActivity{};
+    // Keep the clock+date chip fed from the clock activity while a task runs:
+    // the clock no longer gets a bar slot (the top bar shows the time), but the
+    // island still shows it beside the running task.
+    std::string clockText;
+    for (const auto &a : m_activities) {
+        if (a.id == "clock") {
+            clockText = islandClockChipText(a.title);
+            break;
+        }
+    }
+    m_view->setClockText(clockText);
     m_view->setSlots(m_slots);
     m_view->setActivity(m_current, true);
     // While expanded, the expansion mode follows the registry: the idle hub
     // while only the clock runs, the primary's card once a task takes over.
     if (m_expanded) {
-        if (m_slots.primary && m_slots.primary->id == "clock") {
+        if (m_focusedId.empty() && m_slots.primary && m_slots.primary->id == "clock") {
             if (m_view->expansion() != IslandExpansion::IdleHub)
                 m_view->setExpansion(IslandExpansion::IdleHub);
             refreshHubData();
@@ -748,6 +984,7 @@ void Island::refreshHubData()
     if (hubNotifications)
         data.notifications = hubNotifications();
     data.unreadCount = int(data.notifications.size());
+    data.timerActive = m_timerTick.isActive();
     if (m_services) {
         data.doNotDisturb = m_services->doNotDisturb();
         for (const AudioOutput &output : m_services->outputs())
@@ -774,7 +1011,12 @@ void Island::onHubToggle(const std::string &id)
             setNightLight(!active);
         }
     } else if (id == "timer") {
-        startLocalTimer();
+        if (m_timerTick.isActive()) {
+            m_timerTick.stop();
+            hideActivity("timer");
+        } else {
+            startLocalTimer();
+        }
     } else if (id == "audio") {
         cycleAudioOutput();
     }
@@ -814,6 +1056,7 @@ void Island::setExpanded(bool expanded)
     m_expanded = expanded;
     m_peekTimer.stop();
     if (!expanded) {
+        m_transient = false;
         // Collapsing drops any secondary-bubble focus, so the collapsed pill
         // and the next expansion show the primary activity again.
         m_focusedId.clear();
@@ -824,7 +1067,7 @@ void Island::setExpanded(bool expanded)
         // Collapsing resets the expansion mode, so the next expansion shows
         // the primary card by default — unless a slot callback picks another.
         m_view->setExpansion(IslandExpansion::Card);
-    } else if (m_slots.primary && m_slots.primary->id == "clock") {
+    } else if (m_focusedId.empty() && m_slots.primary && m_slots.primary->id == "clock") {
         // Nothing is running: the idle hub (mini calendar, notification stack
         // and quick controls) replaces the primary card. Fill its data before
         // the geometry is computed so the dynamic width measures the real
@@ -834,15 +1077,22 @@ void Island::setExpanded(bool expanded)
     }
     m_view->setExpanded(expanded, true);
     if (expanded) {
-        // The expansion is pointer-driven, so the pointer is normally still
-        // over the card: keep it open until it leaves (the hover handler arms
-        // the delay then). A non-pointer expansion starts the delay at once.
-        if (m_view->isHovered())
+        if (m_levelHudKind) {
+            // The level HUD's own 1.5 s timer owns its auto-hide.
             m_collapseTimer.stop();
-        else
+        } else if (m_view->isHovered()) {
+            m_collapseTimer.stop();
+        } else {
             m_collapseTimer.start();
+        }
     } else {
         m_collapseTimer.stop();
+        if (m_levelHudKind) {
+            // Collapsing the level HUD ends it; the next key shows it again.
+            m_levelHudTimer.stop();
+            m_levelHudKind.reset();
+            hideActivity(kLevelHudId);
+        }
     }
     emitPropertiesChanged();
 }
@@ -865,6 +1115,7 @@ void Island::maybePeek(const IslandActivity &activity)
         m_view->setExpansion(IslandExpansion::Compact);
     }
     setExpanded(true);
+    m_transient = true;
     if (activity.attention == IslandActivity::Attention::Peek)
         m_peekTimer.start();
     // Interrupt leaves the collapse to the pointer/collapse timer like any
@@ -893,6 +1144,7 @@ void Island::place()
     if (!output)
         return;
     const base::Rect screen = output->bounds;
+    m_view->setAvailableWidth(screen.width());
     const int width = int(std::lround(m_geometry.width));
     const int height = int(std::lround(m_geometry.height));
     // Centred horizontally; vertically, centred in the panel while it fits
@@ -917,7 +1169,8 @@ void Island::updateInputRegion()
         m_window->setInputRegion(std::nullopt);
         return;
     }
-    m_window->setInputRegion(islandInputRegion(base::Rect(0, 0, width, height), m_geometry.radius));
+    m_window->setInputRegion(islandInputRegion(base::Rect(0, 0, width, height), m_geometry.radius,
+                                               m_geometry.height > IslandMetrics::kDockPanelHeight + 0.5));
 }
 
 void Island::applyGlass()

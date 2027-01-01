@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1440, initial-scale=1.0" />
+  <title>Bayu Dynamic Island — Pitaloka Light States</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --pit-bg-window: #F5F6FA;
+      --pit-bg-sidebar: #F7F8FA;
+      --pit-bg-card: #FFFFFF;
+      --pit-bg-field: #EFF0F3;
+      --pit-bg-hover: #E9EAEE;
+      --pit-bg-selected: #E2E4E9;
+      --pit-text-primary: #17191D;
+      --pit-text-secondary: #6B7280;
+      --pit-text-tertiary: #9BA1AC;
+      --pit-text-on-accent: #FFFFFF;
+      --pit-border: #E1E4E9;
+      --pit-divider: #ECEEF1;
+      --pit-track-off: #D6D8DE;
+      --pit-accent: #3385FF;
+      --pit-accent-hover: #2B73E6;
+      --pit-accent-soft: #E8F1FF;
+      --pit-success: #2FB457;
+      --pit-warning: #F0A030;
+      --pit-danger: #E8453C;
+      --pit-caution-text: #C2501E;
+      --pit-shell-bg: rgba(250, 250, 252, 0.95);
+      --pit-shell-border: rgba(255, 255, 255, 0.7);
+      --pit-shell-outline: rgba(225, 228, 233, 0.95);
+      --pit-card-shadow: 0 12px 32px rgba(23, 25, 29, 0.08), 0 2px 8px rgba(23, 25, 29, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1440px;
+      height: 1000px;
+      background: var(--pit-bg-window);
+      color: var(--pit-text-primary);
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .island-shell {
+      background: var(--pit-shell-bg);
+      backdrop-filter: blur(20px) saturate(2.4);
+      -webkit-backdrop-filter: blur(20px) saturate(2.4);
+      border: 1px solid var(--pit-shell-border);
+      box-shadow: 0 0 0 1px var(--pit-shell-outline), var(--pit-card-shadow);
+    }
+
+    .island-pill {
+      background: var(--pit-shell-bg);
+      backdrop-filter: blur(20px) saturate(2.4);
+      -webkit-backdrop-filter: blur(20px) saturate(2.4);
+      border: 1px solid var(--pit-shell-outline);
+    }
+
+    .state-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--pit-text-tertiary);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .state-label span.dim {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--pit-text-secondary);
+      background: var(--pit-bg-field);
+      padding: 1px 6px;
+      border-radius: 4px;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .tile-20 {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #FFFFFF;
+    }
+    .tile-24 {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #FFFFFF;
+    }
+    .tile-28 {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #FFFFFF;
+    }
+    .tile-48 {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #FFFFFF;
+    }
+  </style>
+</head>
+<body class="relative select-none">
+  <!-- Decorative soft desktop window silhouettes (low contrast, non-distracting) -->
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
+    <div class="absolute top-[64px] left-[36px] w-[420px] h-[300px] rounded-xl bg-[#FFFFFF]/55 border border-[#E1E4E9]/70">
+      <div class="h-8 border-b border-[#ECEEF1]/80 px-3 flex items-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#D6D8DE]"></span>
+        <span class="w-2.5 h-2.5 rounded-full bg-[#D6D8DE]"></span>
+        <span class="w-2.5 h-2.5 rounded-full bg-[#D6D8DE]"></span>
+      </div>
+    </div>
+    <div class="absolute bottom-[40px] right-[44px] w-[460px] h-[280px] rounded-xl bg-[#F7F8FA]/70 border border-[#E1E4E9]/70">
+      <div class="h-8 border-b border-[#ECEEF1]/80 px-3 flex items-center gap-2">
+        <span class="w-24 h-2.5 rounded bg-[#E9EAEE]"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bayu Linux 32px Top Panel -->
+  <header class="relative z-20 h-[32px] w-full bg-[#FFFFFF]/85 backdrop-blur-md border-b border-[#E1E4E9] px-4 flex items-center justify-between text-[12px] font-medium text-[#6B7280]">
+    <div class="flex items-center gap-3">
+      <span class="inline-flex items-center gap-1.5 text-[#17191D] font-semibold">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" stroke="#3385FF" stroke-width="1.6"/><circle cx="8" cy="8" r="2.5" fill="#3385FF"/></svg>
+        Bayu OS
+      </span>
+      <span class="text-[#9BA1AC]">·</span>
+      <span>Berkas</span>
+      <span>Terminal</span>
+    </div>
+
+    <!-- Center-docked live Dynamic Island pill in panel -->
+    <div class="island-pill h-[26px] px-3 rounded-full flex items-center gap-2 text-[12px]">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" class="text-[#6B7280]"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.8V8l2.2 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <span class="tabular font-semibold text-[#17191D]">Rab 30 Des · 12:41</span>
+      <span class="tabular inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-full bg-[#E8453C] text-white text-[10px] font-semibold">3</span>
+    </div>
+
+    <div class="flex items-center gap-3 tabular">
+      <span>Wi-Fi</span>
+      <span>Vol 72%</span>
+      <span class="text-[#2FB457] font-semibold">94%</span>
+    </div>
+  </header>
+
+  <!-- Main Board -->
+  <main class="relative z-10 w-[1440px] h-[968px] px-[48px] pt-[20px] pb-[24px] flex flex-col">
+    <!-- Board Title -->
+    <div class="flex items-end justify-between pb-[18px] border-b border-[#ECEEF1]">
+      <div>
+        <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC]">
+          Bayu Linux Compositor · Pitaloka Design System (Light)
+        </div>
+        <h1 class="text-[22px] font-bold tracking-[-0.02em] text-[#17191D] mt-0.5">
+          Bayu Dynamic Island — 7 State Komponen
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-1 rounded-md bg-[#FFFFFF] border border-[#E1E4E9] text-[12px] font-medium text-[#6B7280]">Tema Terang · <code class="font-mono text-[#17191D]">#F5F6FA</code></span>
+        <span class="px-2.5 py-1 rounded-md bg-[#E8F1FF] text-[12px] font-semibold text-[#3385FF]">Aksen #3385FF</span>
+      </div>
+    </div>
+
+    <!-- 2-Column States Grid -->
+    <div class="mt-[22px] grid grid-cols-[670px_640px] gap-[34px] items-start">
+      <!-- LEFT COLUMN -->
+      <div class="flex flex-col gap-[22px]">
+        <!-- State 1: Idle Collapsed Pill -->
+        <section>
+          <div class="state-label">
+            1. Pil Diam (Idle Collapsed Pill) <span class="dim">26 px · 140–360 px</span>
+          </div>
+          <div class="inline-flex items-center">
+            <div class="island-pill h-[26px] px-[14px] rounded-full flex items-center gap-[8px]">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="text-[#6B7280] shrink-0">
+                <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M8 4.8V8l2.2 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <span class="tabular text-[13px] font-semibold text-[#17191D] whitespace-nowrap">Rab 30 Des · 12:41</span>
+              <span class="tabular inline-flex items-center justify-center min-w-[18px] h-[16px] px-[5px] rounded-full bg-[#E8453C] text-white text-[11px] font-semibold leading-none">3</span>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" class="text-[#6B7280] shrink-0" title="Jangan Ganggu">
+                <path d="M12.5 10.2A5.2 5.2 0 0 1 5.8 3.5a5.5 5.5 0 1 0 6.7 6.7Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- State 2: Active Collapsed Pill -->
+        <section>
+          <div class="state-label">
+            2. Pil Aktif (Active Collapsed Pill + Chip Jam Persisten) <span class="dim">26 px · max 360 px</span>
+          </div>
+          <div class="inline-flex items-center">
+            <div class="island-pill h-[26px] max-w-[360px] pl-[4px] pr-[10px] rounded-full flex items-center gap-[8px]">
+              <span class="tile-20" style="background:#2D7CF6;">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+                  <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M11 3H4.5A1.5 1.5 0 0 0 3 4.5V11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <span class="text-[13px] font-semibold text-[#17191D] truncate">Menyalin “ign26-bayu-beta6.iso” ke “arissupriy”</span>
+              <span class="h-[14px] w-[1px] bg-[#ECEEF1] shrink-0"></span>
+              <span class="tabular text-[12px] font-semibold text-[#17191D] bg-[#EFF0F3]/75 px-[7px] py-[2px] rounded-full shrink-0 leading-none">12:41</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- State 3: Expanded File-Copy Card (640x136) -->
+        <section>
+          <div class="state-label">
+            3. Kartu Diperluas — Salin Berkas <span class="dim">640 × 136 px · bahu 14 px · bawah 24 px</span>
+          </div>
+          <div class="island-shell w-[640px] h-[136px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[10px] flex flex-col justify-between">
+            <!-- Header row: 48px tile + eyebrow + right-aligned clock chip & close -->
+            <div class="flex items-center justify-between gap-[12px]">
+              <div class="flex items-center gap-[12px] min-w-0">
+                <span class="tile-48" style="background:#2D7CF6;">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <rect x="8" y="8" width="11" height="13" rx="2" stroke="currentColor" stroke-width="2"/>
+                    <path d="M16 4H6a2 2 0 0 0-2 2v11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC] leading-tight">
+                  SEDANG BERJALAN
+                </div>
+              </div>
+              <div class="flex items-center gap-[8px] shrink-0">
+                <span class="tabular text-[12px] font-medium text-[#6B7280] bg-[#EFF0F3]/80 px-[8px] py-[4px] rounded-full whitespace-nowrap">
+                  Rab 30 Des · 12:41
+                </span>
+                <button type="button" aria-label="Tutup" class="w-[26px] h-[26px] rounded-full bg-[#EFF0F3] hover:bg-[#E9EAEE] border border-[#E1E4E9] flex items-center justify-center text-[#6B7280]">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Full-width title row (never truncated) -->
+            <div class="text-[16px] font-semibold text-[#17191D] leading-snug">
+              Menyalin “ign26-bayu-beta6.iso” ke “arissupriy”
+            </div>
+
+            <!-- Footer: Progress + Actions -->
+            <div class="flex flex-col gap-[5px]">
+              <div class="flex items-center justify-between gap-3">
+                <span class="tabular text-[12px] font-medium text-[#6B7280]">812,6 MB dari 1,3 GB</span>
+                <span class="tabular text-[13px] font-semibold text-[#17191D]">62%</span>
+              </div>
+              <div class="w-full h-[4px] rounded-[2px] bg-[#D6D8DE] overflow-hidden">
+                <div class="h-full w-[62%] rounded-[2px] bg-[#3385FF]"></div>
+              </div>
+              <div class="flex items-center justify-end gap-[8px]">
+                <button type="button" class="h-[24px] px-[12px] rounded-full bg-[#EFF0F3] hover:bg-[#E9EAEE] border border-[#E1E4E9] text-[13px] font-semibold text-[#E8453C] inline-flex items-center">
+                  Batal
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- State 6: Idle Hub (670x240) -->
+        <section>
+          <div class="state-label">
+            6. Hub Diam (Idle Hub) <span class="dim">670 × 240 px · 3 kolom 32% / 38% / 30%</span>
+          </div>
+          <div class="island-shell w-[670px] h-[240px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[14px] grid grid-cols-[32%_1px_38%_1px_1fr] gap-x-[12px]">
+            <!-- Col 1: Calendar -->
+            <div class="flex flex-col justify-between">
+              <div>
+                <div class="flex items-baseline justify-between">
+                  <span class="tabular text-[20px] font-bold text-[#17191D] leading-none">12:41</span>
+                  <span class="text-[11px] font-medium text-[#6B7280]">Rab, 30 Des</span>
+                </div>
+                <div class="flex items-center justify-between mt-[8px] mb-[6px]">
+                  <span class="text-[12px] font-semibold text-[#17191D]">Desember 2026</span>
+                  <div class="flex items-center gap-1 text-[#6B7280]">
+                    <span class="w-4 h-4 rounded bg-[#EFF0F3] inline-flex items-center justify-center text-[10px]">‹</span>
+                    <span class="w-4 h-4 rounded bg-[#EFF0F3] inline-flex items-center justify-center text-[10px]">›</span>
+                  </div>
+                </div>
+                <div class="grid grid-cols-7 text-center text-[10px] font-semibold text-[#9BA1AC] mb-1">
+                  <span>S</span><span>S</span><span>R</span><span>K</span><span>J</span><span>S</span><span>M</span>
+                </div>
+                <div class="grid grid-cols-7 gap-y-[2px] text-center text-[11px] tabular text-[#17191D]">
+                  <span class="text-[#9BA1AC]">30</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span>
+                  <span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span>
+                  <span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span>
+                  <span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span>
+                  <span>28</span><span>29</span><span class="mx-auto w-[20px] h-[20px] rounded-full bg-[#3385FF] text-white font-semibold inline-flex items-center justify-center">30</span><span>31</span><span class="text-[#9BA1AC]">1</span><span class="text-[#9BA1AC]">2</span><span class="text-[#9BA1AC]">3</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-[#ECEEF1] h-full"></div>
+
+            <!-- Col 2: Notifications -->
+            <div class="flex flex-col min-w-0">
+              <div class="flex items-center justify-between mb-[8px]">
+                <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC]">NOTIFIKASI</span>
+                <button type="button" class="text-[11px] font-medium text-[#3385FF] hover:underline">Hapus semua</button>
+              </div>
+              <div class="flex flex-col gap-[8px]">
+                <div class="flex items-start gap-[8px]">
+                  <span class="tile-28" style="background:#2FB457;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[12px] font-semibold text-[#17191D] truncate">Unduhan selesai</span>
+                      <span class="tabular text-[10px] text-[#9BA1AC] shrink-0">12:38</span>
+                    </div>
+                    <p class="text-[11px] text-[#6B7280] truncate">bayu-notes-2.4.tar.zst siap dipasang</p>
+                  </div>
+                </div>
+                <div class="flex items-start gap-[8px]">
+                  <span class="tile-28" style="background:#2D7CF6;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 3v7M5 7l3 3 3-3M3.5 12.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[12px] font-semibold text-[#17191D] truncate">Pembaruan sistem</span>
+                      <span class="tabular text-[10px] text-[#9BA1AC] shrink-0">11:50</span>
+                    </div>
+                    <p class="text-[11px] text-[#6B7280] truncate">Kernel 6.12 LTS tersedia</p>
+                  </div>
+                </div>
+                <div class="flex items-start gap-[8px]">
+                  <span class="tile-28" style="background:#7B61FF;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M8 6v2.8l1.8 1.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[12px] font-semibold text-[#17191D] truncate">Fokus 25 menit</span>
+                      <span class="tabular text-[10px] text-[#9BA1AC] shrink-0">10:15</span>
+                    </div>
+                    <p class="text-[11px] text-[#6B7280] truncate">Sesi pagi selesai · Semua bersih</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-[#ECEEF1] h-full"></div>
+
+            <!-- Col 3: Quick Controls -->
+            <div class="flex flex-col justify-between">
+              <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC] mb-[6px]">KONTROL</div>
+              <div class="grid grid-cols-2 gap-[8px]">
+                <div class="px-[4px] py-[6px] rounded-[8px] bg-[#E8F1FF] flex flex-col items-center gap-1">
+                  <span class="tile-28" style="background:#2D7CF6;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2.5 6.5a8 8 0 0 1 11 0M5 9a4.5 4.5 0 0 1 6 0M7.5 11.5a1 1 0 0 1 1 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  </span>
+                  <span class="text-[11px] font-semibold text-[#3385FF] w-full text-center">Wi-Fi</span>
+                </div>
+                <div class="px-[4px] py-[6px] rounded-[8px] bg-[#E8F1FF] flex flex-col items-center gap-1">
+                  <span class="tile-28" style="background:#5B5BE6;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 2.5v11l3.5-3L5 5.5m3 8l3.5-3-6.5-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <span class="text-[11px] font-semibold text-[#3385FF] w-full text-center">Bluetooth</span>
+                </div>
+                <div class="px-[4px] py-[6px] rounded-[8px] bg-[#EFF0F3] flex flex-col items-center gap-1">
+                  <span class="tile-28" style="background:#7A818C;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M12.5 10.2A5.2 5.2 0 0 1 5.8 3.5a5.5 5.5 0 1 0 6.7 6.7Z" stroke="currentColor" stroke-width="1.5"/></svg>
+                  </span>
+                  <span class="text-[11px] font-medium text-[#6B7280] w-full text-center">Hening</span>
+                </div>
+                <div class="px-[4px] py-[6px] rounded-[8px] bg-[#EFF0F3] flex flex-col items-center gap-1">
+                  <span class="tile-28" style="background:#7B61FF;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M8 6v2.8l1.6 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </span>
+                  <span class="text-[11px] font-medium text-[#6B7280] w-full text-center">Fokus</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN -->
+      <div class="flex flex-col gap-[22px]">
+        <!-- State 4: Compact Card (300px) -->
+        <section>
+          <div class="state-label">
+            4. Kartu Ringkas — Aktivitas Sekunder <span class="dim">300 px lebar · chip jam di kanan atas</span>
+          </div>
+          <div class="island-shell w-[300px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[14px] flex flex-col gap-[10px]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-[8px]">
+                <span class="tile-24" style="background:#17B8CE;">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 3v7M5 7l3 3 3-3M3.5 12.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC]">AKTIVITAS LAIN</span>
+              </div>
+              <span class="tabular text-[12px] font-medium text-[#6B7280] whitespace-nowrap">Rab 30 Des · 12:41</span>
+            </div>
+            <div>
+              <div class="text-[14px] font-semibold text-[#17191D] truncate">Mengunduh bayu-kernel-6.12.pkg</div>
+              <div class="flex items-center justify-between mt-[4px] mb-[6px]">
+                <span class="tabular text-[12px] text-[#6B7280]">48,2 MB dari 120 MB</span>
+                <span class="tabular text-[12px] font-semibold text-[#17191D]">40%</span>
+              </div>
+              <div class="w-full h-[4px] rounded-[2px] bg-[#D6D8DE] overflow-hidden">
+                <div class="h-full w-[40%] rounded-[2px] bg-[#17B8CE]"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- State 5: Expanded Media Card -->
+        <section>
+          <div class="state-label">
+            5. Kartu Media Diperluas (Now Playing) <span class="dim">640 × 136 px · ubin pink #D858C8</span>
+          </div>
+          <div class="island-shell w-[640px] h-[136px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[14px] flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-[12px]">
+              <div class="flex items-center gap-[12px] min-w-0">
+                <span class="tile-48" style="background:#D858C8;">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <path d="M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm10-2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z" stroke="currentColor" stroke-width="2"/>
+                    <path d="M9 17.5V6l10-2v11.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC]">SEKARANG DIPUTAR</div>
+                  <div class="text-[16px] font-semibold text-[#17191D] truncate">Lembayung Senja — Efek Rumah Kaca</div>
+                  <div class="text-[12px] text-[#6B7280] truncate">Album: Rimpang · 2023</div>
+                </div>
+              </div>
+
+              <!-- Media controls + Clock chip -->
+              <div class="flex flex-col items-end gap-[6px] shrink-0">
+                <div class="flex items-center gap-[8px]">
+                  <span class="tabular text-[12px] font-medium text-[#6B7280]">Rab 30 Des · 12:41</span>
+                  <button type="button" aria-label="Tutup" class="w-[26px] h-[26px] rounded-full bg-[#EFF0F3] border border-[#E1E4E9] flex items-center justify-center text-[#6B7280]">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-[16px]">
+              <div class="flex-1 flex items-center gap-[10px]">
+                <span class="tabular text-[12px] font-medium text-[#6B7280]">02:14</span>
+                <div class="flex-1 h-[4px] rounded-[2px] bg-[#D6D8DE] overflow-hidden">
+                  <div class="h-full w-[48%] rounded-[2px] bg-[#3385FF]"></div>
+                </div>
+                <span class="tabular text-[12px] font-medium text-[#6B7280]">04:38</span>
+              </div>
+              <div class="flex items-center gap-[8px] shrink-0">
+                <button type="button" aria-label="Sebelumnya" class="w-[34px] h-[34px] rounded-full bg-[#EFF0F3] hover:bg-[#E9EAEE] border border-[#E1E4E9] flex items-center justify-center text-[#17191D]">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M4 3.5h1.5v9H4v-9Zm2.5 4.5 6 4V4l-6 4Z"/></svg>
+                </button>
+                <button type="button" aria-label="Jeda" class="w-[40px] h-[40px] rounded-full bg-[#EFF0F3] hover:bg-[#E9EAEE] border border-[#E1E4E9] flex items-center justify-center text-[#17191D]">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><rect x="4" y="3.5" width="3" height="9" rx="1"/><rect x="9" y="3.5" width="3" height="9" rx="1"/></svg>
+                </button>
+                <button type="button" aria-label="Berikutnya" class="w-[34px] h-[34px] rounded-full bg-[#EFF0F3] hover:bg-[#E9EAEE] border border-[#E1E4E9] flex items-center justify-center text-[#17191D]">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M10.5 3.5H12v9h-1.5v-9ZM9.5 8l-6 4V4l6 4Z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- State 7: Quick Status Drawer (360px) -->
+        <section>
+          <div class="state-label">
+            7. Laci Status Cepat (Quick Status Drawer) <span class="dim">360 px lebar · baris 44 px</span>
+          </div>
+          <div class="island-shell w-[360px] rounded-t-[14px] rounded-b-[24px] px-[16px] py-[12px]">
+            <div class="flex items-center justify-between pb-[8px] border-b border-[#ECEEF1]">
+              <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9BA1AC]">AKTIVITAS BERJALAN (4)</span>
+              <span class="tabular text-[12px] font-medium text-[#6B7280]">Rab 30 Des · 12:41</span>
+            </div>
+            <div class="divide-y divide-[#ECEEF1]">
+              <div class="h-[44px] flex items-center justify-between gap-[10px]">
+                <div class="flex items-center gap-[10px] min-w-0">
+                  <span class="tile-28" style="background:#2D7CF6;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M11 3H4.5A1.5 1.5 0 0 0 3 4.5V11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-semibold text-[#17191D] truncate">Menyalin ign26-bayu-beta6.iso</div>
+                    <div class="tabular text-[11px] text-[#6B7280] truncate">812,6 MB dari 1,3 GB</div>
+                  </div>
+                </div>
+                <span class="tabular text-[13px] font-semibold text-[#17191D] shrink-0">62%</span>
+              </div>
+
+              <div class="h-[44px] flex items-center justify-between gap-[10px]">
+                <div class="flex items-center gap-[10px] min-w-0">
+                  <span class="tile-28" style="background:#17B8CE;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 3v7M5 7l3 3 3-3M3.5 12.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-semibold text-[#17191D] truncate">Mengunduh bayu-kernel-6.12</div>
+                    <div class="tabular text-[11px] text-[#6B7280] truncate">48,2 MB dari 120 MB</div>
+                  </div>
+                </div>
+                <span class="tabular text-[13px] font-semibold text-[#17191D] shrink-0">40%</span>
+              </div>
+
+              <div class="h-[44px] flex items-center justify-between gap-[10px]">
+                <div class="flex items-center gap-[10px] min-w-0">
+                  <span class="tile-28" style="background:#F0893A;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-semibold text-[#17191D] truncate">Memindahkan arsip-proyek.tar</div>
+                    <div class="tabular text-[11px] text-[#6B7280] truncate">1,1 GB dari 1,4 GB</div>
+                  </div>
+                </div>
+                <span class="tabular text-[13px] font-semibold text-[#17191D] shrink-0">79%</span>
+              </div>
+
+              <div class="h-[44px] flex items-center justify-between gap-[10px]">
+                <div class="flex items-center gap-[10px] min-w-0">
+                  <span class="tile-28" style="background:#7B61FF;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M8 6v2.8l1.6 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-semibold text-[#17191D] truncate">Timer Fokus</div>
+                    <div class="text-[11px] text-[#6B7280] truncate">Sesi kerja mendalam</div>
+                  </div>
+                </div>
+                <span class="tabular text-[13px] font-semibold text-[#3385FF] shrink-0">18:42</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

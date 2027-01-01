@@ -2962,6 +2962,38 @@ msgstr "Tidak ada hasil"
 #~ msgid "Broadcom Wi-Fi"
 #~ msgstr "Wi-Fi Broadcom"
 
+#: src/pages/dock/dockpage.cpp
+msgid "Dynamic Island controls"
+msgstr "Kontrol Pulau Dinamis"
+
+#: src/pages/island/islandpage.cpp
+msgid "Show in the Dynamic Island"
+msgstr "Tampilkan di Pulau Dinamis"
+
+#: src/pages/island/islandpage.cpp
+msgid "Volume"
+msgstr "Volume"
+
+#: src/pages/island/islandpage.cpp
+msgid "Screen brightness"
+msgstr "Kecerahan layar"
+
+#: src/pages/island/islandpage.cpp
+msgid "Keyboard backlight"
+msgstr "Cahaya keyboard"
+
+#: src/pages/island/islandpage.cpp
+msgid "Microphone"
+msgstr "Mikrofon"
+
+#: src/pages/island/islandpage.cpp
+msgid "Each control you turn on appears in the Dynamic Island when its key is pressed, instead of the built-in on-screen display. While the Dynamic Island is turned off, the on-screen display is used."
+msgstr "Setiap kontrol yang Anda nyalakan muncul di Pulau Dinamis saat tombolnya ditekan, menggantikan tampilan OSD bawaan. Saat Pulau Dinamis dimatikan, tampilan OSD tetap digunakan."
+
+#: src/window/pagelist.cpp
+msgid "dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, on-screen display"
+msgstr "pulau dinamis, pil, volume, kecerahan, lampu latar keyboard, mikrofon, OSD, tampilan di layar"
+
 #~ msgid "AMD graphics"
 #~ msgstr "Grafis AMD"
 

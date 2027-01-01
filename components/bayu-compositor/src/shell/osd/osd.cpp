@@ -140,6 +140,14 @@ void Osd::present(Kind kind)
 {
     m_kind = kind;
     update();
+    // A presenter (the Dynamic Island's level HUD) may take the display over;
+    // then the OSD's own window stays hidden so the level appears only once.
+    if (presenter && presenter(kind)) {
+        m_hideTimer.stop();
+        if (m_window->isShown())
+            m_window->hide();
+        return;
+    }
     place();
     applyGlass();
     m_window->show();
@@ -194,8 +202,10 @@ double Osd::position() const
                 ? double(keyboardBrightness()) / m_levels->keyboardMaximum()
                 : 0;
     case Kind::Microphone:
-        if (!m_levels->hasMicrophone() || microphoneMuted())
+        if (!m_levels->hasMicrophone())
             return 0;
+        // Keep showing the microphone's level while muted: muting toggles
+        // the capture state, it does not throw away the underlying level.
         return std::clamp(m_levels->microphoneVolume() / kNormalVolume, 0.0, 1.0);
     case Kind::Volume:
         break;
@@ -223,6 +233,82 @@ std::string Osd::iconFile() const
     if (percent <= 75)
         return shellDataFile("audio-volume-medium-symbolic.svg");
     return shellDataFile("audio-volume-high-symbolic.svg");
+}
+
+Osd::LevelState Osd::levelState() const
+{
+    LevelState state;
+    state.kind = m_kind;
+    state.position = position();
+    switch (m_kind) {
+    case Kind::Volume:
+        state.muted = muted();
+        break;
+    case Kind::Microphone:
+        state.muted = microphoneMuted();
+        break;
+    case Kind::Brightness:
+    case Kind::KeyboardBrightness:
+        break;
+    }
+    state.iconFile = iconFile();
+    return state;
+}
+
+bool Osd::available(Kind kind) const
+{
+    switch (kind) {
+    case Kind::Volume:
+        return m_levels->hasSink();
+    case Kind::Microphone:
+        return m_levels->hasMicrophone();
+    case Kind::Brightness:
+        return m_levels->brightnessEnabled();
+    case Kind::KeyboardBrightness:
+        return m_levels->keyboardMaximum() > 0;
+    }
+    return false;
+}
+
+void Osd::setLevel(Kind kind, double fraction)
+{
+    fraction = std::clamp(fraction, 0.0, 1.0);
+    switch (kind) {
+    case Kind::Volume: {
+        if (!m_levels->hasSink())
+            return;
+        const double value = fraction * kNormalVolume;
+        const bool mute = value <= 0.0;
+        m_pendingVolume = value;
+        m_pendingMuted = mute ? 1 : 0;
+        settle();
+        m_levels->setVolume(value);
+        m_levels->setMuted(mute);
+        break;
+    }
+    case Kind::Brightness: {
+        if (!m_levels->brightnessEnabled())
+            return;
+        const int value = int(std::clamp(std::lround(fraction * 100.0), 1L, 100L));
+        m_pendingBrightness = value;
+        settle();
+        m_levels->setBrightness(value);
+        break;
+    }
+    case Kind::KeyboardBrightness: {
+        const int maximum = m_levels->keyboardMaximum();
+        if (maximum <= 0)
+            return;
+        const int value = int(std::clamp(std::lround(fraction * maximum), 0L, long(maximum)));
+        m_pendingKeyboardBrightness = value;
+        settle();
+        m_levels->setKeyboardBrightness(value);
+        break;
+    }
+    case Kind::Microphone:
+        return;
+    }
+    update();
 }
 
 void Osd::update()

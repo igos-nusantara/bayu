@@ -9,6 +9,7 @@
 #include "shell/island/island_view.h"
 #include "ui/application.h"
 #include "ui/event.h"
+#include "ui/keys.h"
 #include "ui/view.h"
 
 #include <algorithm>
@@ -356,6 +357,16 @@ TEST(IslandStyleTest, formatTime)
     EXPECT_EQ(islandFormatTime(59.6), "01:00");
 }
 
+TEST(IslandStyleTest, clockChipText)
+{
+    // The clock title's double space becomes a middle dot separator.
+    EXPECT_EQ(islandClockChipText("Rab 30 Des  12:41"), "Rab 30 Des · 12:41");
+    EXPECT_EQ(islandClockChipText("Rab 30 Des 12:41"), "Rab 30 Des · 12:41");
+    EXPECT_EQ(islandClockChipText("  12:41  "), "12:41");
+    EXPECT_EQ(islandClockChipText("Rab"), "Rab");
+    EXPECT_EQ(islandClockChipText(""), "");
+}
+
 // --- islandArbitrate (Rule of 2 + Overflow) ---
 //
 // The slots hold pointers into the input vector, so each test keeps its
@@ -535,22 +546,20 @@ TEST(IslandDockedPathTest, expandedCardHasFlatTopNoHole)
     EXPECT_FALSE(path.contains({2.0, 134.0}));
 }
 
-TEST(IslandDockedPathTest, expandedCardHasConcaveShoulderAtThePanelLine)
+TEST(IslandDockedPathTest, expandedCardHasNoWaistAtThePanelLine)
 {
-    // At the top panel's bottom edge (y = 32) the sides ease inward into a
-    // concave shoulder fillet, so the silhouette is narrower there than at
-    // the flush top; the flat top and the body below stay inside.
+    // The expanded silhouette stays at full width all the way from the flush
+    // top past the panel line — no inward shoulder bow that would read as a
+    // waist — and only the bottom corners are rounded.
     const auto path = buildDockedIslandPath(640.0, 136.0, IslandMetrics::kDockPanelHeight, 24.0, 14.0);
-    // The flat top and the body are inside.
     EXPECT_TRUE(path.contains({320.0, 2.0}));
     EXPECT_TRUE(path.contains({320.0, 100.0}));
-    // Above the shoulder the side is still out at the full width.
+    // Right at the panel line the side is still out at the full width.
     EXPECT_TRUE(path.contains({638.0, 8.0}));
-    // At the panel line the right side has bowed inward (bow = 7): a point
-    // just inside the top corner's x is outside the silhouette there.
-    EXPECT_FALSE(path.contains({638.0, 32.0}));
-    // A little further in, the body at the panel line is inside.
-    EXPECT_TRUE(path.contains({620.0, 32.0}));
+    EXPECT_TRUE(path.contains({638.0, IslandMetrics::kDockPanelHeight}));
+    EXPECT_TRUE(path.contains({638.0, 100.0}));
+    // Outside the silhouette is still outside.
+    EXPECT_FALSE(path.contains({641.0, IslandMetrics::kDockPanelHeight}));
 }
 
 // --- IslandCalendar (idle hub mini-calendar) ---
@@ -655,6 +664,49 @@ TEST(IslandHubTest, fitsTheSpecBand)
     EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingV, 14.0);
 }
 
+TEST(IslandHubTest, fitsNarrowDisplays)
+{
+    double col1 = 210, col2 = 236, col3 = 280;
+    islandFitIdleHubColumns(0, col1, col2, col3);
+    EXPECT_DOUBLE_EQ(col1, 210);
+    EXPECT_DOUBLE_EQ(col2, 236);
+    EXPECT_DOUBLE_EQ(col3, 280);
+
+    // When the display is narrower than the natural hub, the columns shrink
+    // proportionally and leave the 24 px screen margin and content padding.
+    islandFitIdleHubColumns(620, col1, col2, col3);
+    const double total = col1 + col2 + col3 + 2 * IslandMetrics::kIdleHubColGap
+        + 2 * IslandMetrics::kContentPaddingH;
+    EXPECT_LE(total, 620.0 - 24.0 + 0.001);
+    EXPECT_GT(col1, 0.0);
+    EXPECT_GT(col2, 0.0);
+    EXPECT_GT(col3, 0.0);
+}
+
+TEST(IslandStyleTest, inputRegionFollowsDockedSilhouette)
+{
+    // Expanded card: flat top at full width, rounded bottom corners.
+    using bayu::base::Point;
+    using bayu::base::Rect;
+    using bayu::base::Region;
+    const Rect card(0, 0, 640, 136);
+    const Region docked = islandInputRegion(card, 24, true);
+    EXPECT_TRUE(docked.contains(Point(0, 0)));
+    EXPECT_TRUE(docked.contains(Point(639, 0)));
+    EXPECT_TRUE(docked.contains(Point(0, 100)));
+    EXPECT_TRUE(docked.contains(Point(639, 100)));
+    EXPECT_FALSE(docked.contains(Point(0, 135)));
+    EXPECT_FALSE(docked.contains(Point(639, 135)));
+    EXPECT_TRUE(docked.contains(Point(320, 135)));
+
+    // Collapsed pill: both top and bottom corners stay rounded.
+    const Rect pill(0, 0, 200, 26);
+    const Region rounded = islandInputRegion(pill, 13, false);
+    EXPECT_FALSE(rounded.contains(Point(0, 0)));
+    EXPECT_FALSE(rounded.contains(Point(0, 25)));
+    EXPECT_TRUE(rounded.contains(Point(100, 13)));
+}
+
 TEST(IslandHubTest, clockIsTheIdlePrimaryAndYieldsToTasks)
 {
     // The idle baseline: only the clock runs, so it is the primary — the
@@ -673,8 +725,10 @@ TEST(IslandHubTest, clockIsTheIdlePrimaryAndYieldsToTasks)
     EXPECT_TRUE(slots.secondary == nullptr);
     EXPECT_TRUE(slots.overflow.empty());
 
-    // A task takes over: media (35) becomes the primary, the clock falls back
-    // to the secondary bubble, and the hub yields to the card.
+    // A task takes over: media (35) becomes the primary and the clock yields
+    // completely (the top bar already shows the time, and a secondary clock
+    // bubble would squeeze the collapsed media title). The hub yields to the
+    // media card.
     IslandActivity media;
     media.id = "media";
     media.kind = IslandActivity::Kind::Progress;
@@ -685,8 +739,8 @@ TEST(IslandHubTest, clockIsTheIdlePrimaryAndYieldsToTasks)
     slots = islandArbitrate(activities);
     ASSERT_TRUE(slots.primary != nullptr);
     EXPECT_EQ(slots.primary->id, "media");
-    ASSERT_TRUE(slots.secondary != nullptr);
-    EXPECT_EQ(slots.secondary->id, "clock");
+    EXPECT_EQ(slots.secondary, nullptr);
+    EXPECT_TRUE(slots.overflow.empty());
 }
 
 TEST(IslandHubTest, timerSitsBetweenTheClockAndPrivacy)
@@ -714,11 +768,33 @@ TEST(IslandHubTest, timerSitsBetweenTheClockAndPrivacy)
     // Privacy owns the bar's micro-dot slot, not primary or secondary.
     ASSERT_TRUE(slots.privacy != nullptr);
     EXPECT_EQ(slots.privacy->id, "privacy");
-    // The timer (20) beats the clock (5) for the primary slot.
+    // The timer (20) beats the clock (5) for the primary slot; the clock
+    // yields instead of taking the secondary bubble.
+    ASSERT_TRUE(slots.primary != nullptr);
+    EXPECT_EQ(slots.primary->id, "timer");
+    EXPECT_EQ(slots.secondary, nullptr);
+    EXPECT_TRUE(slots.overflow.empty());
+}
+
+TEST(IslandHubTest, clockIsTheOnlyFallbackNotASecondaryOrOverflowTask)
+{
+    IslandActivity clock, timer, download, privacy;
+    clock.id = "clock";
+    clock.priority = 5;
+    timer.id = "timer";
+    timer.priority = 20;
+    download.id = "download";
+    download.priority = 15;
+    privacy.id = "privacy";
+    privacy.priority = 25;
+    const std::vector<IslandActivity> activities{clock, timer, download, privacy};
+    const IslandSlots slots = islandArbitrate(activities);
     ASSERT_TRUE(slots.primary != nullptr);
     EXPECT_EQ(slots.primary->id, "timer");
     ASSERT_TRUE(slots.secondary != nullptr);
-    EXPECT_EQ(slots.secondary->id, "clock");
+    EXPECT_EQ(slots.secondary->id, "download");
+    ASSERT_TRUE(slots.privacy != nullptr);
+    EXPECT_EQ(slots.privacy->id, "privacy");
     EXPECT_TRUE(slots.overflow.empty());
 }
 
@@ -915,6 +991,50 @@ TEST(IslandPointerTest, ScrubberPressSeeksWithoutCollapsingTheCard)
     EXPECT_FALSE(collapsed);
 }
 
+TEST(IslandPointerTest, LevelHudPressDragsWithoutCollapsingTheCard)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity hud;
+    hud.id = kLevelHudId;
+    hud.kind = IslandActivity::Kind::Progress;
+    hud.category = IslandActivity::Category::TransientHUD;
+    hud.compact = true;
+    hud.levelHud = true;
+    hud.title = "Volume";
+    hud.progress = 40.0;
+    hud.priority = 50;
+    view.setActivity(hud, false);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 300.0, 102.0});
+    view.layoutNow();
+
+    bool collapsed = false;
+    double level = -1.0;
+    view.onPressed = [&] { collapsed = true; };
+    view.onLevelChanged = [&](double fraction) { level = fraction; };
+
+    const ui::RectF bar = view.levelHudRect();
+    ASSERT_GT(bar.width, 100.0);
+    ASSERT_GT(bar.height, 0.0);
+
+    // A press at 30 % writes the level and must not toggle the card.
+    view.pressAt({bar.x + bar.width * 0.30, bar.y + bar.height / 2.0});
+    EXPECT_NEAR(level, 0.30, 0.01);
+    EXPECT_FALSE(collapsed);
+    EXPECT_TRUE(view.isAdjustingLevel());
+    EXPECT_NEAR(view.activity().progress, 30.0, 1.0);
+
+    // Dragging to 70 % follows the pointer too.
+    view.moveAt({bar.x + bar.width * 0.70, bar.y + bar.height / 2.0});
+    EXPECT_NEAR(level, 0.70, 0.01);
+
+    // Releasing keeps the card open and ends the drag.
+    view.releaseAt({bar.x + bar.width * 0.70, bar.y + bar.height / 2.0});
+    EXPECT_FALSE(collapsed);
+    EXPECT_FALSE(view.isAdjustingLevel());
+}
+
 TEST(IslandPointerTest, VisualizerIsInertAndCardBackgroundCollapses)
 {
     testApplication();
@@ -938,6 +1058,47 @@ TEST(IslandPointerTest, VisualizerIsInertAndCardBackgroundCollapses)
     EXPECT_TRUE(collapsed);
 }
 
+TEST(IslandPointerTest, ActionControlsAreFocusableAndActivateFromKeyboard)
+{
+    testApplication();
+
+    // A real expanded media card's action controls accept keyboard focus.
+    PointerIslandView view;
+    settleExpandedMedia(view, false);
+    const auto actions = actionViews(&view);
+    ASSERT_FALSE(actions.empty());
+    EXPECT_TRUE(actions.front()->acceptsFocus());
+
+    // Return, Space and keypad Enter activate the button; other keys are left
+    // for the window's focus navigation.
+    class KeyboardActionView final : public IslandActionView
+    {
+    public:
+        bool pressKey(const ui::KeyEvent &event) { return keyPress(event); }
+    };
+    KeyboardActionView action;
+    action.setGeometry(ui::RectF{0, 0, 120, 32});
+    EXPECT_TRUE(action.acceptsFocus());
+    action.setEnabled(false);
+    EXPECT_FALSE(action.acceptsFocus());
+    action.setEnabled(true);
+
+    int taken = 0;
+    action.onTaken = [&] { ++taken; };
+    ui::KeyEvent enter;
+    enter.key = ui::key::Return;
+    EXPECT_TRUE(action.pressKey(enter));
+    EXPECT_EQ(taken, 1);
+    ui::KeyEvent space;
+    space.key = ui::key::Space;
+    EXPECT_TRUE(action.pressKey(space));
+    EXPECT_EQ(taken, 2);
+    ui::KeyEvent left;
+    left.key = ui::key::Left;
+    EXPECT_FALSE(action.pressKey(left));
+    EXPECT_EQ(taken, 2);
+}
+
 TEST(IslandPointerTest, CollapsedPillPressExpandsAndNeverSeeks)
 {
     testApplication();
@@ -955,6 +1116,66 @@ TEST(IslandPointerTest, CollapsedPillPressExpandsAndNeverSeeks)
     view.pressAt({120.0, 13.0});
     EXPECT_TRUE(expanded);
     EXPECT_EQ(seekFraction, -1.0);
+}
+
+TEST(IslandPointerTest, ClockChipStaysWithRunningTask)
+{
+    testApplication();
+    PointerIslandView view;
+
+    IslandActivity clock;
+    clock.id = "clock";
+    clock.title = "Rab 30 Des  12:41";
+    clock.category = IslandActivity::Category::Idle;
+    clock.priority = 5;
+    IslandActivity task;
+    task.id = "file-op-copy";
+    task.title = "Menyalin berkas";
+    task.category = IslandActivity::Category::LiveProgress;
+    task.priority = 22;
+    task.progress = 62.0;
+    const std::vector<IslandActivity> idle{clock};
+    const std::vector<IslandActivity> busy{clock, task};
+
+    view.setClockText(islandClockChipText(clock.title));
+    // Idle: the clock is the pill's own title, so the chip is hidden.
+    view.setSlots(islandArbitrate(idle));
+    view.setActivity(clock, false);
+    view.setExpanded(false, false);
+    view.setGeometry(ui::RectF{0, 0, 360.0, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+    EXPECT_DOUBLE_EQ(view.clockRect().width, 0.0);
+
+    // A running task: the chip sits inside the collapsed pill.
+    view.setSlots(islandArbitrate(busy));
+    view.setActivity(task, false);
+    view.setGeometry(ui::RectF{0, 0, IslandMetrics::kMaxCollapsedWidth, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+    EXPECT_GT(view.clockRect().width, 0.0);
+    EXPECT_LE(view.clockRect().right(), IslandMetrics::kMaxCollapsedWidth);
+    EXPECT_GE(view.clockRect().y, 0.0);
+    EXPECT_LE(view.clockRect().bottom(), IslandMetrics::kCollapsedHeight);
+
+    // Expanded card: the chip stays, inside the card.
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, IslandMetrics::kExpandedWidth, IslandMetrics::kExpandedHeight});
+    view.layoutNow();
+    EXPECT_GT(view.clockRect().width, 0.0);
+    EXPECT_LE(view.clockRect().right(), IslandMetrics::kExpandedWidth);
+    EXPECT_LE(view.clockRect().bottom(), IslandMetrics::kExpandedHeight);
+
+    // Compact card: the chip still fits inside the narrow card.
+    view.setActivity(task, false);
+    view.setExpansion(IslandExpansion::Compact);
+    view.setGeometry(ui::RectF{0, 0, IslandMetrics::kCompactWidth, IslandMetrics::kExpandedHeight});
+    view.layoutNow();
+    EXPECT_GT(view.clockRect().width, 0.0);
+    EXPECT_LE(view.clockRect().right(), IslandMetrics::kCompactWidth);
+
+    // Drawer: the overflow list owns the card, so the chip is hidden.
+    view.setExpansion(IslandExpansion::Drawer);
+    view.layoutNow();
+    EXPECT_DOUBLE_EQ(view.clockRect().width, 0.0);
 }
 
 } // namespace
