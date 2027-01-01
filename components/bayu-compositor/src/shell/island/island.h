@@ -144,6 +144,8 @@ public:
     // still emitted. A "close" action is reported after the activity has
     // been hidden.
     std::function<bool(const std::string &activityId, const std::string &actionId)> onActivityAction;
+    // Stops the shell's active screen recording; wired to ScreenCapture.
+    std::function<void()> stopRecording;
 
     // The shell-side island wiring (island_services.cpp): builds and owns the
     // file-operations, downloads and updates monitors, wires their activities
@@ -185,6 +187,7 @@ private:
     // spring-interpolated shape, so clicks outside it fall through.
     void updateInputRegion();
     void actionTaken(const std::string &id);
+    void actionTakenFor(const std::string &activityId, const std::string &actionId);
     // Flips the media card's play/pause control immediately after a click,
     // before the player's PropertiesChanged round-trip, and rebinds the next
     // click to the opposite command. Preserves the polled scrubber position.
@@ -252,6 +255,10 @@ private:
     // never reassigns the std::function currently executing that click.
     base::Timer m_playbackOptimisticTimer;
     bool m_playbackOptimisticValue = false;
+    // The recording card's live elapsed timer: the start in epoch ms and the
+    // one-second tick that updates its position while recording.
+    int64_t m_recordingStartMs = 0;
+    base::Timer m_recordingTick;
     // The scrubber's position tracking: the last accepted real Position and
     // when it was accepted, plus the position last pushed to the view. Between
     // the player's periodic Position queries the scrubber advances from

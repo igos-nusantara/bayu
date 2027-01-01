@@ -34,6 +34,10 @@ ui::Color withAlpha(const ui::Color &color, double alpha);
 ui::Color *islandTaskSemantic(const IslandBarItem &item, ui::Color &scratch);
 
 bool privacyHasSensor(const IslandActivity &activity, const char *sensor);
+ui::Color islandPrivacySensorColor(bool camera);
+// The semantic accent a drawer row or progress card uses for this activity:
+// recording coral, privacy green/amber, download cyan, error red, else accent.
+ui::Color islandActivitySemantic(const IslandActivity &activity);
 double privacyWidth(const IslandActivity &activity);
 void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
                        double side, double alpha);

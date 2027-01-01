@@ -19,6 +19,7 @@
 #include "shell/island/island_style.h"
 #include "ui/frame_client.h"
 #include "ui/label.h"
+#include "ui/theme.h"
 #include "ui/view.h"
 
 namespace bayu::ui {
@@ -127,6 +128,19 @@ public:
     std::function<void()> onSecondaryTaken;
     std::function<void()> onPrivacyTaken;
     std::function<void()> onOverflowTaken;
+    // The Quick Status Drawer: a row press focuses that activity's card, its
+    // inline action button cancels/dismisses that activity only.
+    std::function<void(const std::string &activityId)> onDrawerRowTaken;
+    std::function<void(const std::string &activityId, const std::string &actionId)> onDrawerRowActionTaken;
+
+    // Laid-out drawer / privacy-card targets, exposed for hit tests and tests.
+    const std::vector<ui::RectF> &drawerRowRects() const { return m_drawerRowRects; }
+    const std::vector<ui::RectF> &drawerActionRects() const { return m_drawerActionRects; }
+    const std::vector<ui::Color> &drawerRowColors() const { return m_drawerRowColors; }
+    const std::vector<ui::RectF> &privacyRowRects() const { return m_privacyRowRects; }
+    const std::vector<ui::Color> &privacyRowColors() const { return m_privacyRowColors; }
+    std::string privacyDetailText(bool camera) const;
+    std::string subtitleText() const { return m_subtitle ? m_subtitle->text() : std::string(); }
 
     // The idle hub's data (calendar month, notification stack, quick-control
     // states); the Island fills it from the session's services.
@@ -273,8 +287,24 @@ private:
     ui::SizeF m_idleTimeSize;
     ui::RectF m_secondaryRect;
     ui::RectF m_privacyRect;
-    // The Quick Status Drawer's stacked rows, one label per overflow task.
+    // The Quick Status Drawer's stacked rows, one title/subtitle/action per
+    // overflow task, with their laid-out hit rects and semantic dot colours.
     std::vector<ui::Label *> m_drawerRows;
+    std::vector<ui::Label *> m_drawerSubtitles;
+    std::vector<ui::Label *> m_drawerActionLabels;
+    std::vector<std::string> m_drawerIds;
+    std::vector<std::string> m_drawerActionIds;
+    std::vector<double> m_drawerActionWidths;
+    std::vector<ui::RectF> m_drawerRowRects;
+    std::vector<ui::RectF> m_drawerActionRects;
+    std::vector<ui::Color> m_drawerRowColors;
+    // The privacy card's per-sensor rows: label "Kamera"/"Mikrofon", the app
+    // list line and the semantic status pill, indexed 0 = camera, 1 = mic.
+    std::vector<ui::Label *> m_privacyNames;
+    std::vector<ui::Label *> m_privacyDetails;
+    std::vector<ui::Label *> m_privacyStatuses;
+    std::vector<ui::RectF> m_privacyRowRects;
+    std::vector<ui::Color> m_privacyRowColors;
     // The idle hub sub-component (State 02): owns the hub's child views,
     // data and layout.
     IslandIdleHub m_idleHub;

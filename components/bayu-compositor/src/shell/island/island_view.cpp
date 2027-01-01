@@ -89,6 +89,7 @@ IslandView::IslandView()
     m_subtitle = addChild<ui::Label>();
     m_subtitle->setFontSize(IslandMetrics::kExpandedArtistSize);
     m_subtitle->setElide(ui::Label::Elide::Right);
+    m_subtitle->setFontFeatures({{"tnum", 1}});
     m_subtitle->setColor(ui::ColorRecipe(islandMutedText()));
     m_progress = addChild<ui::Label>();
     m_progress->setFontSize(11);
@@ -183,14 +184,55 @@ IslandView::IslandView()
     m_idleTime->setElide(ui::Label::Elide::None);
     m_idleTime->setColor(ui::ColorRecipe(islandText().withAlpha(0.94)));
     m_idleTime->setVisible(false);
-    // The Quick Status Drawer's rows: one label per overflow task.
+    // The Quick Status Drawer's rows: semantic dot, title, subtitle/percent
+    // and an inline action per overflow task.
     for (int i = 0; i < 6; ++i) {
         ui::Label *row = addChild<ui::Label>();
-        row->setFontSize(13);
+        row->setFontSize(12);
+        row->setWeight(600);
         row->setElide(ui::Label::Elide::Right);
         row->setColor(ui::ColorRecipe(islandText()));
         row->setVisible(false);
         m_drawerRows.push_back(row);
+        ui::Label *sub = addChild<ui::Label>();
+        sub->setFontSize(11);
+        sub->setElide(ui::Label::Elide::Right);
+        sub->setColor(ui::ColorRecipe(islandMutedText()));
+        sub->setVisible(false);
+        m_drawerSubtitles.push_back(sub);
+        ui::Label *act = addChild<ui::Label>();
+        act->setFontSize(11);
+        act->setWeight(600);
+        act->setTextAlignment(ui::Label::TextAlignment::Center);
+        act->setVerticallyCentered(true);
+        act->setElide(ui::Label::Elide::Right);
+        act->setColor(ui::ColorRecipe(islandText()));
+        act->setVisible(false);
+        m_drawerActionLabels.push_back(act);
+    }
+    // The privacy card's two sensor rows (camera, microphone).
+    for (int i = 0; i < 2; ++i) {
+        ui::Label *name = addChild<ui::Label>();
+        name->setFontSize(12);
+        name->setWeight(600);
+        name->setElide(ui::Label::Elide::Right);
+        name->setColor(ui::ColorRecipe(islandText()));
+        name->setVisible(false);
+        m_privacyNames.push_back(name);
+        ui::Label *detail = addChild<ui::Label>();
+        detail->setFontSize(11);
+        detail->setElide(ui::Label::Elide::Right);
+        detail->setColor(ui::ColorRecipe(islandMutedText()));
+        detail->setVisible(false);
+        m_privacyDetails.push_back(detail);
+        ui::Label *status = addChild<ui::Label>();
+        status->setFontSize(10);
+        status->setWeight(600);
+        status->setTextAlignment(ui::Label::TextAlignment::Center);
+        status->setVerticallyCentered(true);
+        status->setColor(ui::ColorRecipe(islandPrivacySensorColor(i == 0)));
+        status->setVisible(false);
+        m_privacyStatuses.push_back(status);
     }
     // An empty activity snaps to the pill's minimum, so the first frame is
     // never zero-sized.
@@ -225,6 +267,12 @@ void IslandView::updateScrubber(double position, double length)
         m_progressRemaining->setVisible(false);
     }
     requestPaint();
+}
+
+std::string IslandView::privacyDetailText(bool camera) const
+{
+    const size_t index = camera ? 0 : 1;
+    return index < m_privacyDetails.size() ? m_privacyDetails[index]->text() : std::string();
 }
 
 void IslandView::setClockText(const std::string &text)
@@ -292,13 +340,34 @@ void IslandView::setSlots(const IslandSlots &slots)
     m_overflow->setLabel(m_barPlan.overflowCount > 0
                                   ? "+" + std::to_string(m_barPlan.overflowCount)
                                   : std::string());
-    // The Quick Status Drawer's rows: one per overflow task.
+    // The Quick Status Drawer's rows: one per overflow task, with a concise
+    // subtitle/percentage and the activity's inline cancel/dismiss action.
+    m_drawerIds.clear();
+    m_drawerActionIds.clear();
+    m_drawerActionWidths.clear();
     for (size_t i = 0; i < m_drawerRows.size(); ++i) {
         if (i < m_slots.overflow.size()) {
             const IslandActivity &a = *m_slots.overflow[i];
             m_drawerRows[i]->setText(a.title.empty() ? a.id : a.title);
+            std::string sub;
+            if (a.id == "recording" && a.position > 0)
+                sub = islandFormatTime(a.position);
+            if (a.kind == IslandActivity::Kind::Progress)
+                sub = percentText(a.progress);
+            if (!a.subtitle.empty())
+                sub = sub.empty() ? a.subtitle : sub + " · " + a.subtitle;
+            m_drawerSubtitles[i]->setText(sub);
+            const std::string actionId = a.actions.empty() ? "close" : a.actions.front().id;
+            const std::string actionLabel = a.actions.empty() ? "×" : a.actions.front().label;
+            m_drawerActionLabels[i]->setText(actionLabel);
+            m_drawerIds.push_back(a.id);
+            m_drawerActionIds.push_back(actionId);
+            m_drawerActionWidths.push_back(
+                    std::clamp(m_drawerActionLabels[i]->preferredSize().width + 12.0, 20.0, 84.0));
         } else {
             m_drawerRows[i]->setText({});
+            m_drawerSubtitles[i]->setText({});
+            m_drawerActionLabels[i]->setText({});
         }
     }
     // Kick the elastic gap when the bar's composition changes: a task joins
@@ -399,7 +468,37 @@ void IslandView::rebuildContent()
         c = char(std::toupper(static_cast<unsigned char>(c)));
     m_eyebrow->setText(eyebrow);
     m_title->setText(m_activity.title);
-    m_subtitle->setText(m_activity.subtitle);
+    if (m_activity.id == "recording") {
+        std::string line = islandFormatTime(std::max(0.0, m_activity.position));
+        if (!m_activity.subtitle.empty())
+            line += " · " + m_activity.subtitle;
+        m_subtitle->setText(line);
+        m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(kRecordingColor)));
+    } else {
+        m_subtitle->setText(m_activity.subtitle);
+        m_subtitle->setColor(ui::ColorRecipe(islandMutedText()));
+    }
+    if (m_privacyNames.size() == 2 && m_activity.id.rfind("privacy", 0) == 0) {
+        const auto detail = [](const std::vector<std::string> &users) {
+            std::string line = "Digunakan oleh ";
+            if (users.empty())
+                return line + "—";
+            for (size_t i = 0; i < users.size(); ++i) {
+                if (i > 0)
+                    line += ", ";
+                line += users[i];
+            }
+            return line;
+        };
+        m_privacyNames[0]->setText(privacyHasSensor(m_activity, "camera")
+                                           ? std::string("Kamera") : std::string());
+        m_privacyDetails[0]->setText(detail(m_activity.cameraUsers));
+        m_privacyStatuses[0]->setText("Aktif");
+        m_privacyNames[1]->setText(privacyHasSensor(m_activity, "microphone")
+                                           ? std::string("Mikrofon") : std::string());
+        m_privacyDetails[1]->setText(detail(m_activity.microphoneUsers));
+        m_privacyStatuses[1]->setText("Aktif");
+    }
     // The scrubber: the media card shows elapsed (and, when the player reports
     // its track length, remaining) timestamps; the other activities show a
     // percent.
@@ -437,7 +536,7 @@ void IslandView::rebuildContent()
         if (i < m_activity.actions.size()) {
             const IslandActivity::Action &action = m_activity.actions[i];
             m_actions[i]->setLabel(action.label);
-            m_actions[i]->setFill(kPillFill);
+            m_actions[i]->setFill(m_activity.id == "recording" ? kRecordingColor : kPillFill);
             if (m_activity.category == IslandActivity::Category::Media
                 && m_expansion != IslandExpansion::Compact) {
                 // The media controls are round dark glass: the middle one
@@ -605,6 +704,23 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
                && inRect(m_barOverflowRect, event.position)) {
         if (onOverflowTaken)
             onOverflowTaken();
+    } else if (m_expansion == IslandExpansion::Drawer && m_morphProgress >= 0.5) {
+        for (size_t i = 0; i < m_drawerActionRects.size(); ++i) {
+            if (inRect(m_drawerActionRects[i], event.position)) {
+                if (onDrawerRowActionTaken && i < m_drawerIds.size() && i < m_drawerActionIds.size())
+                    onDrawerRowActionTaken(m_drawerIds[i], m_drawerActionIds[i]);
+                return;
+            }
+        }
+        for (size_t i = 0; i < m_drawerRowRects.size(); ++i) {
+            if (inRect(m_drawerRowRects[i], event.position)) {
+                if (onDrawerRowTaken && i < m_drawerIds.size())
+                    onDrawerRowTaken(m_drawerIds[i]);
+                return;
+            }
+        }
+        if (onPressed)
+            onPressed();
     } else if (m_expansion == IslandExpansion::IdleHub && m_morphProgress >= 0.5) {
         // The idle hub's top utility bar: the segmented tabs and the quick
         // strip take their presses; the battery pill cycles nothing (its

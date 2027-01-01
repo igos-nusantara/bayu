@@ -30,8 +30,10 @@ public:
     explicit IslandActionView(std::string label = {});
 
     void setLabel(std::string label);
+    std::string labelText() const;
     // The fill's packed 0xRRGGBB; the label's ink follows it.
     void setFill(uint32_t rgb);
+    uint32_t fill() const { return m_fill; }
     // A round icon button (the media controls): a circle of `diameter` with
     // the glyph centred and a luminous ring, instead of the label-sized pill.
     void setCircular(bool circular, double diameter = 36);

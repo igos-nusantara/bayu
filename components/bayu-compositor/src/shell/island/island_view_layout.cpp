@@ -351,6 +351,13 @@ void IslandView::layout()
     // Collapsed uses the capped visible title viewport, expanded uses the
     // title slot's full width; both scroll via the same clipped marquee.
     const double collapsedTitleW = m_collapsedTitleWidth > 0 ? m_collapsedTitleWidth : titleWidth;
+    const bool drawer = m_expansion == IslandExpansion::Drawer;
+    const bool idleHub = m_expansion == IslandExpansion::IdleHub;
+    const bool privacyCard = m_activity.id.rfind("privacy", 0) == 0 && !drawer && !idleHub;
+    if (!privacyCard) {
+        m_privacyRowRects.clear();
+        m_privacyRowColors.clear();
+    }
 
     // Collapsed multi-task notch: media chip | download ring | copy ring |
     // overflow pill | persistent clock chip, laid out left to right with the
@@ -484,13 +491,13 @@ void IslandView::layout()
         }
     }
 
-    const bool hasSubtitle = !m_activity.subtitle.empty();
+    const bool hasSubtitle = !privacyCard && !m_activity.subtitle.empty();
     const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
     const bool hasEyebrow = m_eyebrowSize.width > 0;
     const bool hud = m_activity.levelHud;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion != IslandExpansion::Compact;
-    const bool showEyebrow = hasEyebrow && !mediaCard;
+    const bool showEyebrow = hasEyebrow && !mediaCard && !privacyCard;
 
     // The expanded arrangement's rectangles, computed per layout below and
     // crossfaded in with the morph.
@@ -589,6 +596,34 @@ void IslandView::layout()
                 rowY += IslandMetrics::kExpandedTaskRowHeight + IslandMetrics::kExpandedTaskRowGap;
             }
         }
+    } else if (privacyCard) {
+        // Purpose-built privacy card: a compact header plus one rounded row
+        // per active sensor, each with its semantic colour and app list.
+        const double headerH = 20;
+        const double clockReserve = showClockChip ? m_clockSize.width + kTitleCloseGap : 0;
+        eCloseRect = {rect.width - pad - kCloseSize, pad + (headerH - kCloseSize) / 2.0,
+                      kCloseSize, kCloseSize};
+        eTitleRect = {pad, pad + (headerH - titleHeight) / 2.0,
+                      std::max(0.0, rect.width - 2 * pad - kCloseSize - kTitleCloseGap - clockReserve),
+                      titleHeight};
+        if (showClockChip) {
+            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
+            eClockRect = {eCloseRect.x - kTitleCloseGap - m_clockSize.width,
+                          pad + (headerH - clockH) / 2.0, m_clockSize.width, clockH};
+        }
+        double y = pad + headerH + 8;
+        m_privacyRowRects.clear();
+        m_privacyRowColors.clear();
+        for (int sensor = 0; sensor < 2; ++sensor) {
+            const bool active = privacyHasSensor(m_activity, sensor == 0 ? "camera" : "microphone");
+            m_privacyRowColors.push_back(islandPrivacySensorColor(sensor == 0));
+            if (active) {
+                m_privacyRowRects.push_back({pad, y, rect.width - 2 * pad, kPrivacyCardRowHeight});
+                y += kPrivacyCardRowHeight + 8;
+            } else {
+                m_privacyRowRects.push_back(ui::RectF{});
+            }
+        }
     } else {
         // The row layout: title row, subtitle, progress, actions — each row
         // reserved only when the activity has it, so the card is exactly as
@@ -639,8 +674,6 @@ void IslandView::layout()
     // The icon and the title glide between the two arrangements; the album art
     // takes the icon's place, resizing with the morph. On the drawer they fade
     // out as the stacked rows fade in.
-    const bool drawer = m_expansion == IslandExpansion::Drawer;
-    const bool idleHub = m_expansion == IslandExpansion::IdleHub;
     // The card's own views fade out for the drawer and the idle hub, which
     // replace them with their own content.
     const double cardFade = (drawer || idleHub) ? 0 : p;
@@ -763,19 +796,66 @@ void IslandView::layout()
             m_actions[i]->setGeometry(eActionRects[i]);
     }
 
-    // The Quick Status Drawer: a stacked list of the overflow tasks, shown in
-    // place of the card when the overflow cluster is focused.
-    constexpr double kDrawerRowHeight = 32;
+    // The privacy card's sensor rows: name, "Digunakan oleh ..." detail and
+    // the semantic status pill label, indexed 0 = camera, 1 = microphone.
+    for (int sensor = 0; sensor < 2 && sensor < int(m_privacyNames.size()); ++sensor) {
+        const bool active = privacyCard && sensor < int(m_privacyRowRects.size())
+                            && m_privacyRowRects[sensor].width > 0;
+        auto place = [&](ui::Label *label, const ui::RectF &r) {
+            label->setVisible(active);
+            label->setOpacity(active ? cardFade : 0);
+            if (active)
+                label->setGeometry(r);
+        };
+        if (active) {
+            const ui::RectF &row = m_privacyRowRects[sensor];
+            const double textX = row.x + 10 + 14 + 8;
+            const ui::RectF status{row.x + row.width - 10 - 40,
+                                   row.y + (row.height - 20) / 2.0, 40, 20};
+            place(m_privacyNames[sensor],
+                  {textX, row.y + 5, std::max(0.0, status.x - 8 - textX), 15});
+            place(m_privacyDetails[sensor],
+                  {textX, row.y + 22, std::max(0.0, row.x + row.width - 10 - textX), 14});
+            place(m_privacyStatuses[sensor], status);
+        } else {
+            place(m_privacyNames[sensor], {});
+            place(m_privacyDetails[sensor], {});
+            place(m_privacyStatuses[sensor], {});
+        }
+    }
+
+    // The Quick Status Drawer: an interactive stacked list of the overflow
+    // tasks, each row with a semantic dot, title/subtitle and inline action.
+    m_drawerRowRects.clear();
+    m_drawerActionRects.clear();
+    m_drawerRowColors.clear();
     double ry = IslandMetrics::kPadding;
     for (size_t i = 0; i < m_drawerRows.size(); ++i) {
-        const bool hasText = !m_drawerRows[i]->text().empty();
-        m_drawerRows[i]->setVisible(drawer && hasText);
-        m_drawerRows[i]->setOpacity(drawer && hasText ? p : 0);
-        if (drawer && hasText) {
-            m_drawerRows[i]->setGeometry({IslandMetrics::kPadding, ry,
-                                          rect.width - 2 * IslandMetrics::kPadding, kDrawerRowHeight - 8});
-            ry += kDrawerRowHeight;
-        }
+        const bool active = drawer && i < m_drawerIds.size() && !m_drawerRows[i]->text().empty();
+        m_drawerRows[i]->setVisible(active);
+        m_drawerRows[i]->setOpacity(active ? p : 0);
+        m_drawerSubtitles[i]->setVisible(active);
+        m_drawerSubtitles[i]->setOpacity(active ? p : 0);
+        m_drawerActionLabels[i]->setVisible(active);
+        m_drawerActionLabels[i]->setOpacity(active ? p : 0);
+        if (!active)
+            continue;
+        const ui::RectF row{IslandMetrics::kPadding, ry,
+                            rect.width - 2 * IslandMetrics::kPadding, kDrawerRowHeight};
+        m_drawerRowRects.push_back(row);
+        m_drawerRowColors.push_back(i < m_slots.overflow.size()
+                                            ? islandActivitySemantic(*m_slots.overflow[i])
+                                            : islandAccent());
+        const double actionW = i < m_drawerActionWidths.size() ? m_drawerActionWidths[i] : 20.0;
+        const ui::RectF action{row.x + row.width - 10 - actionW,
+                               row.y + (row.height - 24) / 2.0, actionW, 24};
+        m_drawerActionRects.push_back(action);
+        const double titleX = row.x + 12 + 8 + 9;
+        const double titleW = std::max(0.0, action.x - 8 - titleX);
+        m_drawerRows[i]->setGeometry({titleX, row.y + 5, titleW, 15});
+        m_drawerSubtitles[i]->setGeometry({titleX, row.y + 21, titleW, 14});
+        m_drawerActionLabels[i]->setGeometry(action);
+        ry += kDrawerRowHeight + kDrawerRowGap;
     }
 
     // The idle hub: lay out its three columns when it is the expansion mode;

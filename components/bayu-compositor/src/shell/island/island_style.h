@@ -35,6 +35,11 @@ inline constexpr double kBarIconGap = 6;
 inline constexpr double kBarTitleWaveGap = 6;
 inline constexpr double kBarPercentGap = 5;
 inline constexpr double kClockChipPadH = 10;
+// Quick Status Drawer rows and the privacy card's sensor rows.
+inline constexpr double kDrawerRowHeight = 40;
+inline constexpr double kDrawerRowGap = 8;
+inline constexpr double kDrawerRowRadius = 10;
+inline constexpr double kPrivacyCardRowHeight = 46;
 
 // The pure styling and geometry of the island, kept out of the views so a
 // test can check it without a scene: the two states' metrics, the geometry
@@ -327,6 +332,13 @@ inline double islandExpandedHeight(const IslandActivity &activity, size_t taskRo
 {
     if (activity.category == IslandActivity::Category::Media)
         return islandExpandedMediaHeight(taskRows);
+    if (activity.id.rfind("privacy", 0) == 0) {
+        const int sensors = (activity.icon.find("camera") != std::string::npos ? 1 : 0)
+                          + (activity.icon.find("microphone") != std::string::npos ? 1 : 0);
+        const int rows = std::max(1, sensors);
+        return 2 * IslandMetrics::kPadding + 20.0 + 8.0
+             + rows * kPrivacyCardRowHeight + (rows - 1) * 8.0;
+    }
     double height = 2 * IslandMetrics::kPadding + IslandMetrics::kExpandedIconSize;
     if (!activity.subtitle.empty())
         height += IslandMetrics::kRowSpacing + 16;
@@ -460,9 +472,12 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
 // it without a view.
 inline IslandGeometry islandDrawerGeometry(const IslandSlots &slots)
 {
-    constexpr double kRowHeight = 32;
     const double pad = IslandMetrics::kPadding;
-    const double height = std::max(2 * pad + slots.overflow.size() * kRowHeight, 80.0);
+    const size_t rows = slots.overflow.size();
+    const double rowsHeight = rows > 0
+            ? rows * kDrawerRowHeight + (rows - 1) * kDrawerRowGap
+            : 0.0;
+    const double height = std::max(2 * pad + rowsHeight, 80.0);
     return IslandGeometry{IslandMetrics::kDrawerWidth, height, IslandMetrics::kExpandedBottomRadius};
 }
 

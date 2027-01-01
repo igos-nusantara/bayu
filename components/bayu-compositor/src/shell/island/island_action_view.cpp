@@ -37,6 +37,11 @@ void IslandActionView::setLabel(std::string label)
     requestLayout();
 }
 
+std::string IslandActionView::labelText() const
+{
+    return m_label->text();
+}
+
 void IslandActionView::setFill(uint32_t rgb)
 {
     m_fill = rgb;

@@ -152,6 +152,19 @@ void Island::hideLevelHud()
 void Island::setRecording(bool recording)
 {
     if (recording) {
+        bool running = false;
+        double elapsed = 0;
+        for (const IslandActivity &activity : m_activities) {
+            if (activity.id == "recording") {
+                running = true;
+                elapsed = activity.position;
+                break;
+            }
+        }
+        if (!running || m_recordingStartMs <= 0) {
+            m_recordingStartMs = nowEpochMs();
+            elapsed = 0;
+        }
         IslandActivity activity;
         activity.id = "recording";
         activity.kind = IslandActivity::Kind::Status;
@@ -159,8 +172,14 @@ void Island::setRecording(bool recording)
         activity.subtitle = tr("Bayu screen recorder");
         activity.priority = 40;
         activity.accent = kRecordingColor; // the mockup's recording coral
+        activity.position = elapsed;
+        activity.actions = {{tr("Stop"), "", "stop"}};
         showActivity(std::move(activity));
+        m_recordingTick.stop();
+        m_recordingTick.start();
     } else {
+        m_recordingTick.stop();
+        m_recordingStartMs = 0;
         hideActivity("recording");
     }
 }
@@ -352,13 +371,18 @@ void Island::refreshPrivacy()
         return;
     bool camera = false;
     bool microphone = false;
+    std::vector<std::string> cameraUsers;
+    std::vector<std::string> microphoneUsers;
     for (const DeviceUser &user : m_services->deviceUsers()) {
         camera = camera || user.camera;
         microphone = microphone || user.microphone;
+        if (user.camera && !user.name.empty())
+            cameraUsers.push_back(user.name);
+        if (user.microphone && !user.name.empty())
+            microphoneUsers.push_back(user.name);
     }
-    // Compare the subtitle, not just the on/off flag, so starting the second
-    // sensor while the first already runs updates "Camera is active" to
-    // "Camera and microphone are active".
+    // Compare the subtitle and the per-sensor app lists, so adding an app or
+    // starting the second sensor refreshes the card.
     std::string privacySubtitle;
     if (camera && microphone)
         privacySubtitle = tr("Camera and microphone are active");
@@ -366,9 +390,20 @@ void Island::refreshPrivacy()
         privacySubtitle = tr("Camera is active");
     else if (microphone)
         privacySubtitle = tr("Microphone is active");
-    if (privacySubtitle == m_lastPrivacySubtitle)
+    auto join = [](const std::vector<std::string> &names) {
+        std::string out;
+        for (const std::string &name : names) {
+            if (!out.empty())
+                out += ",";
+            out += name;
+        }
+        return out;
+    };
+    const std::string privacyKey = privacySubtitle + "|" + join(cameraUsers) + "|"
+                                 + join(microphoneUsers);
+    if (privacyKey == m_lastPrivacySubtitle)
         return;
-    m_lastPrivacySubtitle = privacySubtitle;
+    m_lastPrivacySubtitle = privacyKey;
     if (privacySubtitle.empty()) {
         hideActivity("privacy");
         return;
@@ -381,6 +416,8 @@ void Island::refreshPrivacy()
     // The active sensors travel in the icon field so the view can draw the
     // real camera/microphone icons instead of a generic colour dot.
     activity.icon = camera && microphone ? "camera,microphone" : (camera ? "camera" : "microphone");
+    activity.cameraUsers = std::move(cameraUsers);
+    activity.microphoneUsers = std::move(microphoneUsers);
     // Below media (35) and recording (40), above the generic default.
     activity.priority = 25;
     updateActivity(std::move(activity));
@@ -619,10 +656,26 @@ void Island::actionTaken(const std::string &id)
     const std::string actionId = id;
     if (m_current.id.empty())
         return;
+    actionTakenFor(m_current.id, actionId);
+}
+
+void Island::actionTakenFor(const std::string &activityId, const std::string &actionId)
+{
+    if (activityId.empty())
+        return;
+    if (activityId == "recording" && actionId == "stop") {
+        if (stopRecording)
+            stopRecording();
+        setRecording(false);
+        if (onActivityAction)
+            onActivityAction(activityId, actionId);
+        if (m_service)
+            m_service->emitSignal("ActionTaken", activityId, actionId);
+        return;
+    }
     if (actionId == "close") {
         // The clock is the persistent baseline; its close action is ignored.
-        if (m_current.id != "clock") {
-            const std::string activityId = m_current.id;
+        if (activityId != "clock") {
             hideActivity(activityId);
             if (onActivityAction)
                 onActivityAction(activityId, actionId);
@@ -631,7 +684,7 @@ void Island::actionTaken(const std::string &id)
     }
     // The media controls drive the session's media service; its `changed`
     // comes back through onServicesChanged and refreshes the pill.
-    if (m_services && m_current.id == "media") {
+    if (m_services && activityId == "media") {
         if (actionId == "media-previous") {
             m_services->mediaPrevious();
         } else if (actionId == "media-play") {
@@ -651,9 +704,9 @@ void Island::actionTaken(const std::string &id)
         }
     }
     if (onActivityAction)
-        onActivityAction(m_current.id, actionId);
+        onActivityAction(activityId, actionId);
     if (m_service)
-        m_service->emitSignal("ActionTaken", m_current.id, actionId);
+        m_service->emitSignal("ActionTaken", activityId, actionId);
 }
 
 void Island::applyOptimisticPlayback(bool playing)
@@ -725,6 +778,7 @@ Island::Monitors Island::attachMonitors(Shell *shell, Island *island, Notificati
     shell->addComponent(std::make_unique<IslandMonitorSubscriptions>(island, history));
 
     // The internal triggers, as the status bar's stop buttons.
+    island->stopRecording = [screenshot] { screenshot->stopRecording(); };
     island->setRecording(screenshot->isRecording());
     screenshot->recordingChanged.connect(
             [island, screenshot] { island->setRecording(screenshot->isRecording()); });

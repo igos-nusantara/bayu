@@ -209,6 +209,25 @@ Island::Island(Shell *shell, std::string settingsPath)
         m_view->setExpansion(IslandExpansion::Drawer);
         setExpanded(true);
     };
+    // A drawer row opens that activity as the focused card; its inline action
+    // cancels/dismisses only that activity and leaves the drawer open when
+    // other activities remain.
+    m_view->onDrawerRowTaken = [this](const std::string &id) {
+        for (const IslandActivity &activity : m_activities) {
+            if (activity.id != id)
+                continue;
+            m_focusedId = id;
+            m_current = activity;
+            m_view->setActivity(m_current, true);
+            m_view->setExpansion(IslandExpansion::Card);
+            if (!m_expanded)
+                setExpanded(true);
+            return;
+        }
+    };
+    m_view->onDrawerRowActionTaken = [this](const std::string &id, const std::string &actionId) {
+        actionTakenFor(id, actionId);
+    };
 
     // Escape collapses the expanded island, as the shell's other overlays.
     m_window->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { setExpanded(false); });
@@ -334,6 +353,23 @@ Island::Island(Shell *shell, std::string settingsPath)
             }
         }
         refreshHubData();
+    };
+
+    // The recording card's live elapsed timer (MM:SS in the subtitle).
+    m_recordingTick.setSingleShot(false);
+    m_recordingTick.setInterval(std::chrono::seconds(1));
+    m_recordingTick.onTimeout = [this] {
+        if (m_recordingStartMs <= 0)
+            return;
+        const double elapsed = std::max(0.0, double(nowEpochMs() - m_recordingStartMs) / 1000.0);
+        for (const IslandActivity &activity : m_activities) {
+            if (activity.id != "recording")
+                continue;
+            IslandActivity updated = activity;
+            updated.position = elapsed;
+            updateActivity(std::move(updated));
+            break;
+        }
     };
 
     // The local timer activity's countdown: it starts at 25 minutes and ticks

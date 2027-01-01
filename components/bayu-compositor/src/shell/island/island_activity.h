@@ -105,6 +105,10 @@ struct IslandActivity
     int priority = 10;
     // Up to three.
     std::vector<Action> actions;
+    // The apps currently capturing each sensor, mirrored from the services'
+    // DeviceUsers for the privacy card. Internal, not on the D-Bus map.
+    std::vector<std::string> cameraUsers;
+    std::vector<std::string> microphoneUsers;
 
     bool operator==(const IslandActivity &) const = default;
 

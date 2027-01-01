@@ -290,6 +290,76 @@ void IslandView::paint(ui::Painter &painter)
         }
     }
 
+    // The Quick Status Drawer's interactive rows: rounded row surfaces,
+    // semantic category dots and the inline action pill behind their labels.
+    if (m_expansion == IslandExpansion::Drawer && m_morphProgress > 0.05) {
+        painter.save();
+        painter.multiplyOpacity(m_morphProgress);
+        for (size_t i = 0; i < m_drawerRowRects.size(); ++i) {
+            const ui::RectF &row = m_drawerRowRects[i];
+            painter.drawRoundedRect(row, ui::RoundedShape{kDrawerRowRadius, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.05), 1, islandSurfaceInk(0.08));
+            if (i < m_drawerRowColors.size()) {
+                const ui::RectF dot{row.x + 12, row.y + (row.height - 8) / 2.0, 8, 8};
+                painter.fillEllipse(dot, m_drawerRowColors[i]);
+            }
+        }
+        for (size_t i = 0; i < m_drawerActionRects.size(); ++i) {
+            const ui::RectF &action = m_drawerActionRects[i];
+            painter.drawRoundedRect(action,
+                                    ui::RoundedShape{action.height / 2.0, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.10), 1, islandSurfaceInk(0.14));
+        }
+        painter.restore();
+    }
+
+    // The purpose-built privacy card: one elevated rounded row per active
+    // sensor with its semantic vector icon and status pill behind the labels.
+    const bool privacyCard = m_activity.id.rfind("privacy", 0) == 0
+                             && m_expansion != IslandExpansion::Drawer
+                             && m_expansion != IslandExpansion::IdleHub;
+    if (privacyCard && m_morphProgress > 0.05) {
+        painter.save();
+        painter.multiplyOpacity(m_morphProgress);
+        for (int sensor = 0; sensor < 2 && sensor < int(m_privacyRowRects.size()); ++sensor) {
+            const ui::RectF &row = m_privacyRowRects[sensor];
+            if (row.width <= 0)
+                continue;
+            const ui::Color color = islandPrivacySensorColor(sensor == 0);
+            painter.drawRoundedRect(row, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.06), 1, islandSurfaceInk(0.10));
+            const ui::RectF iconRect{row.x + 10, row.y + (row.height - 14) / 2.0, 14, 14};
+            const std::string svg = panel::artwork(sensor == 0 ? "camera" : "microphone", islandDark());
+            if (!svg.empty()) {
+                painter.drawSvg(svg, iconRect, color);
+            } else if (sensor == 0) {
+                // Camera fallback: body outline with a lens disc.
+                ui::Path body;
+                body.addRoundedRect({iconRect.x + 0.5, iconRect.y + 3, iconRect.width - 1,
+                                     iconRect.height - 6}, 2, 2);
+                painter.fillPath(body.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), color);
+                const double cx = iconRect.x + iconRect.width / 2.0;
+                const double cy = iconRect.y + iconRect.height / 2.0;
+                painter.fillEllipse({cx - 2, cy - 2, 4, 4}, color);
+            } else {
+                // Microphone fallback: capsule, arc and stand stem.
+                const double cx = iconRect.x + iconRect.width / 2.0;
+                painter.fillRoundedRect({cx - 2.5, iconRect.y + 1, 5, 8}, 2.5, color);
+                ui::Path stand;
+                stand.moveTo(cx - 4.5, iconRect.y + 6.5);
+                stand.cubicTo(cx - 4.5, iconRect.y + 11, cx + 4.5, iconRect.y + 11,
+                              cx + 4.5, iconRect.y + 6.5);
+                stand.moveTo(cx, iconRect.y + 10);
+                stand.lineTo(cx, iconRect.y + 13);
+                painter.fillPath(stand.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), color);
+            }
+            const ui::RectF status{row.x + row.width - 10 - 40, row.y + (row.height - 20) / 2.0, 40, 20};
+            painter.drawRoundedRect(status, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                    color.withAlpha(0.15), 1, color.withAlpha(0.35));
+        }
+        painter.restore();
+    }
+
     // The collapsed bar's privacy micro-dot, drawn behind its views; it fades
     // out as the expanded card fades in.
     if (barFade > 0.05) {
@@ -383,6 +453,16 @@ void IslandView::paint(ui::Painter &painter)
                                           side, side};
                 painter.drawSvg(m_activity.icon, iconRect, islandText());
             }
+        } else if (m_activity.id == "recording") {
+            // The recording card: a coral-tinted disc carrying the live dot.
+            painter.save();
+            painter.multiplyOpacity(m_morphProgress);
+            const ui::Color record = ui::Color::rgb(kRecordingColor);
+            painter.fillEllipse(m_iconRect, record.withAlpha(0.16));
+            const double d = std::min(11.0, m_iconRect.width * 0.35);
+            painter.fillEllipse({m_iconRect.x + (m_iconRect.width - d) / 2.0,
+                                 m_iconRect.y + (m_iconRect.height - d) / 2.0, d, d}, record);
+            painter.restore();
         } else if (m_activity.id.rfind("privacy", 0) == 0) {
             // The privacy card: the active sensors' icons over a subtle disc.
             painter.fillEllipse(m_iconRect, islandSurfaceInk(0.08));
@@ -435,7 +515,8 @@ void IslandView::paint(ui::Painter &painter)
             grad.stops = {{0.0, accent}, {1.0, accent.withAlpha(0.65)}};
             painter.fillRoundedRect(fillRect, r, grad);
         } else {
-            painter.drawRoundedRect(fillRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, icon);
+            painter.drawRoundedRect(fillRect, ui::RoundedShape{r, 0, ui::Corners::Circular},
+                                    islandActivitySemantic(m_activity));
         }
         painter.restore();
     }

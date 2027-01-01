@@ -5,7 +5,9 @@
 #include "shell/island/island_activity.h"
 #include "shell/island/island_calendar.h"
 #include "shell/island/island_spring.h"
+#include "shell/island/island_painters.h"
 #include "shell/island/island_style.h"
+#include "shell/island/island_theme.h"
 #include "shell/island/island_view.h"
 #include "ui/application.h"
 #include "ui/event.h"
@@ -513,8 +515,8 @@ TEST(IslandStyleTest, drawerGeometryScalesWithOverflow)
         slots.overflow.push_back(&acts[i]);
     const IslandGeometry geo = islandDrawerGeometry(slots);
     EXPECT_DOUBLE_EQ(geo.width, IslandMetrics::kDrawerWidth);
-    // Two paddings plus one 32 px row per overflow task.
-    EXPECT_DOUBLE_EQ(geo.height, 2 * IslandMetrics::kPadding + 3 * 32);
+    // Two paddings plus one 40 px row and 8 px gap per overflow task.
+    EXPECT_DOUBLE_EQ(geo.height, 2 * IslandMetrics::kPadding + 3 * 40 + 2 * 8);
     EXPECT_DOUBLE_EQ(geo.radius, IslandMetrics::kExpandedBottomRadius);
 }
 
@@ -1625,6 +1627,143 @@ TEST(IslandHubTabTest, selectingSegmentTabsThroughViewUpdatesActiveState)
     view.setIdleHubData(data);
     view.layoutNow();
     EXPECT_EQ(view.idleHubData().tab, IdleHubTab::Ringkasan);
+}
+
+TEST(IslandPointerTest, DrawerRowPressFocusesAndInlineActionCancelsOnlyThatTask)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    download.actions = {{"Cancel", "", "cancel"}};
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandSlots slots;
+    slots.overflow = {&download, &copy};
+    const IslandGeometry geo = islandDrawerGeometry(slots);
+    view.setSlots(slots);
+    view.setActivity(download, false);
+    view.setExpansion(IslandExpansion::Drawer);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view.layoutNow();
+
+    ASSERT_EQ(view.drawerRowRects().size(), 2u);
+    ASSERT_EQ(view.drawerActionRects().size(), 2u);
+    EXPECT_EQ(view.drawerRowColors()[0], ui::Color::rgb(kDownloadColor));
+    EXPECT_EQ(view.drawerRowColors()[1], islandActivitySemantic(copy));
+
+    std::vector<std::string> opened;
+    std::vector<std::pair<std::string, std::string>> actions;
+    view.onDrawerRowTaken = [&](const std::string &id) { opened.push_back(id); };
+    view.onDrawerRowActionTaken = [&](const std::string &id, const std::string &actionId) {
+        actions.emplace_back(id, actionId);
+    };
+
+    // Clicking the row body (left of the action pill) focuses that card.
+    const ui::RectF row = view.drawerRowRects()[1];
+    view.pressAt({row.x + 60.0, row.y + row.height / 2.0});
+    ASSERT_EQ(opened.size(), 1u);
+    EXPECT_EQ(opened.back(), "file-op-copy");
+    EXPECT_TRUE(actions.empty());
+
+    // Clicking the inline action pill cancels that activity without opening
+    // its card; the dismiss fallback uses the close action.
+    const ui::RectF cancel = view.drawerActionRects()[0];
+    view.pressAt({cancel.x + cancel.width / 2.0, cancel.y + cancel.height / 2.0});
+    ASSERT_EQ(actions.size(), 1u);
+    EXPECT_EQ(actions.back().first, "download-1");
+    EXPECT_EQ(actions.back().second, "cancel");
+    const ui::RectF dismiss = view.drawerActionRects()[1];
+    view.pressAt({dismiss.x + dismiss.width / 2.0, dismiss.y + dismiss.height / 2.0});
+    ASSERT_EQ(actions.size(), 2u);
+    EXPECT_EQ(actions.back().first, "file-op-copy");
+    EXPECT_EQ(actions.back().second, "close");
+    EXPECT_EQ(opened.size(), 1u);
+}
+
+TEST(IslandPointerTest, PrivacyCardShowsSemanticSensorColorsAndUsers)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity privacy;
+    privacy.id = "privacy";
+    privacy.kind = IslandActivity::Kind::Status;
+    privacy.category = IslandActivity::Category::CriticalAlert;
+    privacy.title = "Privacy";
+    privacy.subtitle = "Camera and microphone are active";
+    privacy.icon = "camera,microphone";
+    privacy.cameraUsers = {"Firefox", "Zoom"};
+    privacy.microphoneUsers = {"Discord"};
+    privacy.priority = 25;
+    view.setActivity(privacy, false);
+    view.setExpanded(true, false);
+    IslandGeometry geo = islandGeometryFor(privacy, true, 0);
+    view.setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view.layoutNow();
+
+    ASSERT_EQ(view.privacyRowRects().size(), 2u);
+    ASSERT_EQ(view.privacyRowColors().size(), 2u);
+    EXPECT_EQ(view.privacyRowColors()[0], ui::Color::rgb(kPrivacyCameraColor));
+    EXPECT_EQ(view.privacyRowColors()[1], ui::Color::rgb(kPrivacyMicrophoneColor));
+    EXPECT_GT(view.privacyRowRects()[0].width, 0.0);
+    EXPECT_GT(view.privacyRowRects()[1].width, 0.0);
+    EXPECT_NE(view.privacyDetailText(true).find("Firefox"), std::string::npos);
+    EXPECT_NE(view.privacyDetailText(true).find("Zoom"), std::string::npos);
+    EXPECT_NE(view.privacyDetailText(false).find("Discord"), std::string::npos);
+
+    // Microphone-only card keeps the amber sensor colour and leaves the
+    // camera row empty.
+    IslandActivity mic = privacy;
+    mic.icon = "microphone";
+    mic.cameraUsers.clear();
+    view.setActivity(mic, false);
+    geo = islandGeometryFor(mic, true, 0);
+    view.setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view.layoutNow();
+    ASSERT_EQ(view.privacyRowColors().size(), 2u);
+    EXPECT_DOUBLE_EQ(view.privacyRowRects()[0].width, 0.0);
+    EXPECT_GT(view.privacyRowRects()[1].width, 0.0);
+    EXPECT_EQ(view.privacyRowColors()[1], ui::Color::rgb(kPrivacyMicrophoneColor));
+}
+
+TEST(IslandPointerTest, RecordingCardShowsElapsedTimerAndCoralStopAction)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity recording;
+    recording.id = "recording";
+    recording.kind = IslandActivity::Kind::Status;
+    recording.title = "Recording screen";
+    recording.subtitle = "Bayu screen recorder";
+    recording.position = 83.0;
+    recording.accent = kRecordingColor;
+    recording.actions = {{"Stop", "", "stop"}};
+    recording.priority = 40;
+    view.setActivity(recording, false);
+    view.setExpanded(true, false);
+    const IslandGeometry geo = islandGeometryFor(recording, true, 0);
+    view.setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view.layoutNow();
+
+    EXPECT_NE(view.subtitleText().find("01:23"), std::string::npos);
+    bool foundStop = false;
+    for (const auto *action : actionViews(&view)) {
+        if (!action->isVisible())
+            continue;
+        if (action->labelText() != "Stop")
+            continue;
+        foundStop = true;
+        EXPECT_EQ(action->fill(), kRecordingColor);
+        EXPECT_EQ(action->fill(), 0xFF5C6Du);
+    }
+    EXPECT_TRUE(foundStop);
 }
 
 TEST(IslandHubTest, idleHubGeometryMatchesSpecV3)

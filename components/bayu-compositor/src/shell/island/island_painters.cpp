@@ -73,6 +73,29 @@ bool privacyHasSensor(const IslandActivity &activity, const char *sensor)
     return activity.icon.find(sensor) != std::string::npos;
 }
 
+ui::Color islandPrivacySensorColor(bool camera)
+{
+    return ui::Color::rgb(camera ? kPrivacyCameraColor : kPrivacyMicrophoneColor);
+}
+
+ui::Color islandActivitySemantic(const IslandActivity &activity)
+{
+    if (activity.accent && *activity.accent == kErrorColor)
+        return ui::Color::rgb(kErrorColor);
+    if (activity.id == "recording" || activity.category == IslandActivity::Category::ActiveCallRecording)
+        return ui::Color::rgb(kRecordingColor);
+    if (activity.id.rfind("privacy", 0) == 0) {
+        const bool camera = privacyHasSensor(activity, "camera");
+        const bool microphone = privacyHasSensor(activity, "microphone");
+        return islandPrivacySensorColor(camera || !microphone);
+    }
+    if (activity.id.rfind("download", 0) == 0
+        || activity.id.rfind("file-op", 0) == 0
+        || activity.id.rfind("copy", 0) == 0)
+        return ui::Color::rgb(kDownloadColor);
+    return islandAccent();
+}
+
 double privacyWidth(const IslandActivity &activity)
 {
     const int count = (privacyHasSensor(activity, "camera") ? 1 : 0)
