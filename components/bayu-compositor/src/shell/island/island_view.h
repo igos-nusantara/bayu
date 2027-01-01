@@ -15,6 +15,7 @@
 #include "shell/island/island_spring.h"
 #include "shell/island/island_style.h"
 #include "ui/frame_client.h"
+#include "ui/label.h"
 #include "ui/view.h"
 
 namespace bayu::ui {
@@ -85,6 +86,28 @@ protected:
 
 private:
     IslandSpring m_gap{IslandMetrics::kElasticGap};
+    uint64_t m_lastNs = 0;
+};
+
+// Steps the collapsed notch's hover breath: a subtle elastic 1.5 px expansion
+// while the pointer is over the collapsed bar, damped with the island's
+// spring model. Hover never expands the island; it only gives this cue.
+class IslandBreath : public ui::FrameClient
+{
+public:
+    explicit IslandBreath(ui::Window *window);
+
+    void setHovered(bool hovered);
+    double position() const { return m_breath.position(); }
+    bool atRest() const { return m_breath.atRest(); }
+
+    std::function<void()> onBreath;
+
+protected:
+    void tick(uint64_t frameTimeNs) override;
+
+private:
+    IslandSpring m_breath{0.0, 4.0, 0.85};
     uint64_t m_lastNs = 0;
 };
 
@@ -259,6 +282,9 @@ enum class IslandExpansion {
     Drawer,  // the Quick Status Drawer (the overflow tasks)
 };
 
+// The title's marquee label, which edge-fades its own glyphs while scrolling.
+class MarqueeLabel;
+
 // The island's surface: the pill and the card. It paints the icon and the
 // progress track, holds the text and the action pills, and hears the
 // pointer and the hover; what the island does with them is the Island's.
@@ -272,10 +298,12 @@ public:
     // geometry to it instead of snapping.
     void setActivity(const IslandActivity &activity, bool animate);
     const IslandActivity &activity() const { return m_activity; }
+
     // The current scrubber track rect in view coordinates (empty when the
     // activity has no scrubber). Lets tests and automation target the bar.
     ui::RectF scrubberRect() const { return m_progressRect; }
-    // The media visualizer's hit zone, so tests can prove it stays inert.
+    // The expanded media card has no sine-wave visualizer; kept empty for
+    // the existing hit-zone query so callers can assert it is inert.
     ui::RectF visualizerRect() const { return m_visualizerRect; }
     // Advances a media card's scrubber and timestamps in place — the light
     // per-second update while a track plays, without rebuilding the content
@@ -283,16 +311,27 @@ public:
     void updateScrubber(double position, double length);
 
     // The output width the idle hub must fit inside (0 = unknown/wide).
-    void setAvailableWidth(double width) { m_availableWidth = width; }
+    void setAvailableWidth(double width);
     // The collapsed bar's arbitrated slots (Rule of 2 + Overflow): the primary
     // pill, the secondary bubble, the privacy dot and the overflow cluster.
     void setSlots(const IslandSlots &slots);
     const IslandSlots &slots() const { return m_slots; }
+    // The collapsed notch's task composition (media, download, copy, …).
+    const IslandBarPlan &barPlan() const { return m_barPlan; }
+    // The collapsed overflow pill's hit rect (empty when nothing overflows).
+    ui::RectF overflowRect() const { return m_barOverflowRect; }
 
     void setClockText(const std::string &text);
     const std::string &clockText() const { return m_clockText; }
-    // The clock+date chip shown beside a running task; empty when hidden.
+    // The clock+date chip and the collapsed multi-task modules, exposed so
+    // tests can verify simultaneous multi-task rendering without overlap.
     ui::RectF clockRect() const { return m_clockRect; }
+    const std::vector<ui::RectF> &barChips() const { return m_barChips; }
+    const std::vector<ui::RectF> &barIcons() const { return m_barIcons; }
+    const std::vector<ui::RectF> &barRings() const { return m_barRings; }
+    ui::RectF barWaveRect() const { return m_barWaveRect; }
+    ui::RectF barOverflowRect() const { return m_barOverflowRect; }
+    const std::vector<ui::RectF> &expandedTaskRings() const { return m_expandedTaskRings; }
 
     // Collapsed (the bar) or expanded (the card or drawer).
     void setExpanded(bool expanded, bool animate);
@@ -356,6 +395,12 @@ private:
     void rebuildContent();
     void computeGeometry();
     void updateGeometry(bool animate);
+    // Rebuilds the collapsed multi-task composition from the arbitrated slots,
+    // fitting it inside the screen width and folding extras into +N.
+    void refreshBarPlan();
+    // Active download / file-copy rows stacked under the expanded media card.
+    size_t expandedTaskCount() const;
+    double barChipWidth(const IslandBarItem &item) const;
     // Seeks on a press over the media scrubber, when the card has one.
     void seekAt(const ui::PointerEvent &event);
     bool onScrubber(const ui::PointerEvent &event) const;
@@ -416,8 +461,7 @@ private:
     // slides horizontally as the marquee; the viewport itself is positioned by
     // layout() and sized to the visible title slot.
     ui::View *m_titleClip = nullptr;
-    ui::Label *m_title = nullptr;
-    ui::View *m_titleFade = nullptr;
+    MarqueeLabel *m_title = nullptr;
     ui::Label *m_subtitle = nullptr;
     ui::Label *m_progress = nullptr;
     // The scrubber's remaining-time timestamp, right of the elapsed one.
@@ -428,6 +472,29 @@ private:
     // per-slot hit rects (secondary, privacy dot, overflow) for pointer routing.
     ui::Label *m_secondary = nullptr;
     IslandActionView *m_overflow = nullptr;
+    // The collapsed multi-task notch: the plan of task chips and the labels
+    // that belong to the non-media chips (percentages / compact titles).
+    IslandBarPlan m_barPlan;
+    std::vector<ui::Label *> m_barLabels;
+    std::vector<double> m_barLabelWidths;
+    // Hover micro-feedback: the damped 1.5 px breath, never an expansion.
+    std::unique_ptr<IslandBreath> m_breath;
+    double m_breathValue = 0;
+    // Layout results the collapsed paint pass uses for chips, rings, play-ring
+    // fallback and waveform.
+    std::vector<ui::RectF> m_barChips;
+    std::vector<ui::RectF> m_barIcons;
+    std::vector<ui::RectF> m_barRings;
+    ui::RectF m_barWaveRect;
+    ui::RectF m_barOverflowRect;
+    // The expanded media card's compact active-task rows (downloads / file
+    // copies stacked under the playback controls).
+    std::vector<IslandBarItem> m_expandedTaskItems;
+    std::vector<ui::RectF> m_expandedTaskRings;
+    std::vector<ui::RectF> m_expandedTaskBars;
+    ui::RectF m_expandedTaskDivider;
+    std::vector<ui::Label *> m_taskTitles;
+    std::vector<ui::Label *> m_taskPercents;
     // The persistent clock+date chip beside a running task (collapsed pill,
     // compact card and expanded card), so the time never disappears while
     // something is running.
@@ -437,7 +504,6 @@ private:
     ui::RectF m_clockRect;
     ui::RectF m_secondaryRect;
     ui::RectF m_privacyRect;
-    ui::RectF m_overflowRect;
     // The Quick Status Drawer's stacked rows, one label per overflow task.
     std::vector<ui::Label *> m_drawerRows;
     // The idle hub's data and views (State 02): a mini calendar, a
@@ -473,6 +539,10 @@ private:
     // Measurements cached in rebuildContent, so layout() during a morph
     // costs no text measuring.
     ui::SizeF m_titleSize;
+    // The collapsed title's 13 px measurement, separate from the expanded
+    // card's 16 px measurement.
+    ui::SizeF m_barTitleSize;
+    bool m_titleCompact = true;
     // The collapsed pill's visible title width: the full title unless the bar
     // would exceed kMaxCollapsedWidth, in which case the remainder scrolls.
     double m_collapsedTitleWidth = 0;
@@ -482,15 +552,12 @@ private:
     std::vector<double> m_actionHeights;
     ui::RectF m_iconRect;
     ui::RectF m_progressRect;
-    // The media visualizer's clip zone (column 2), so the waves never bleed
-    // into the text or the controls.
+    // The expanded media card no longer has a visualizer; kept empty so the
+    // hit-zone query stays inert.
     ui::RectF m_visualizerRect;
     // The collapsed pill's mini visualizer: a compact waveform beside a media
     // pill's title, fading out as the island expands into the card.
     ui::RectF m_miniVisRect;
-    // The media card's utility audio-output icon (column 3, below the
-    // controls), drawn in paint(); empty for the other activities.
-    ui::RectF m_audioRect;
     // The media visualizer: its animation phase and the pulse that advances
     // it while the activity wants continuous frames.
     double m_visualizerPhase = 0;

@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include "shell/island/island_calendar.h"
+#include "shell/island/island_theme.h"
 
 #include "base/i18n.h"
 #include "base/locale.h"
@@ -48,9 +49,19 @@ constexpr double kPrivacyIconSize = 14;
 constexpr double kPrivacyIconGap = 2;
 // The entrance/exit scale: 0.85 at presence 0, 1 at presence 1.
 constexpr double kPresenceScaleMin = 0.85;
+// The collapsed multi-task notch: chip inner padding, icon/text gaps and the
+// clock chip's inner padding.
+constexpr double kBarChipPadH = 8;
+constexpr double kBarIconGap = 6;
+constexpr double kBarTitleWaveGap = 6;
+constexpr double kBarPercentGap = 5;
+constexpr double kClockChipPadH = 10;
+constexpr double kPlayRingStroke = 1.7;
 
-// Theme-aware island palette: the shell follows Pitaloka's light/dark tokens
-// instead of staying a dark pill with a hardcoded cyan/violet gradient.
+// Theme-aware island palette: the shell follows Pitaloka's live theme tokens
+// through the module-local island_theme.h extension. The surface stays an
+// obsidian notch in both light and dark themes so it keeps AA contrast over
+// transparent panels and bright wallpapers.
 bool islandDark()
 {
     return ui::Theme::current().darkMode;
@@ -58,29 +69,39 @@ bool islandDark()
 
 ui::Color islandShellFill()
 {
-    return islandDark() ? ui::Color::rgb(0x0E101Au).withAlpha(0.88)
-                         : ui::Color::rgb(0xFAFAFCu).withAlpha(0.95);
+    return islandTheme().surface;
 }
 
 ui::Color islandText()
 {
-    return ui::Theme::current().text;
+    return islandTheme().textPrimary;
 }
 
 ui::Color islandMutedText()
 {
-    return ui::Theme::current().disabledText;
+    return islandTheme().textMuted;
 }
 
 ui::Color islandSurfaceInk(double alpha)
 {
-    return islandDark() ? ui::Color::rgb(0xFFFFFFu).withAlpha(alpha)
-                         : ui::Color::rgb(0x000000u).withAlpha(alpha * 0.6);
+    return ui::Color::rgb(0xFFFFFFu).withAlpha(alpha);
 }
 
 ui::Color islandAccent()
 {
-    return ui::Theme::current().highlight;
+    return islandTheme().accent;
+}
+
+ui::Color withAlpha(const ui::Color &color, double alpha)
+{
+    return color.withAlpha(std::clamp(color.a * alpha, 0.0, 1.0));
+}
+
+std::string percentText(double progress)
+{
+    char buffer[8];
+    std::snprintf(buffer, sizeof buffer, "%d%%", int(std::lround(std::clamp(progress, 0.0, 100.0))));
+    return buffer;
 }
 
 double hubFontScale()
@@ -137,33 +158,44 @@ void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, con
         draw("microphone", ui::accent::orange);
 }
 
-// A transparent overlay over the clipped title, fading its edges while the
-// marquee scrolls so text does not hard-cut at the slot boundary.
-class IslandTitleFade : public ui::View
+// A Label that edge-fades its own glyphs while the marquee scrolls: when the
+// mask is armed, the text renders into an offscreen layer which is then drawn
+// back through a kDstIn horizontal alpha gradient — opaque in the centre,
+// fading at the slot's edges — so the fade acts on the real text pixels, not
+// a surface-coloured patch over them. When disarmed (the title fits its
+// slot), the label paints directly with no layer.
+} // namespace
+
+class MarqueeLabel : public ui::Label
 {
 public:
-    bool acceptsPointer() const override { return false; }
+    // The mask's slot bounds, in the label's own coordinates, and the
+    // marquee's scroll offset (a left fade only once the text has scrolled
+    // past the slot's leading edge).
+    bool maskArmed = false;
+    ui::RectF maskRect;
+    double maskScrollOffset = 0;
 
 protected:
     void paint(ui::Painter &painter) override
     {
-        const ui::RectF r = localRect();
-        const double fadeW = std::min(18.0, r.width * 0.25);
-        if (fadeW <= 0)
+        if (!maskArmed || maskRect.width <= 0 || maskRect.height <= 0) {
+            Label::paint(painter);
             return;
-        const ui::Color edge = islandShellFill();
-        ui::LinearGradient left;
-        left.start = {r.x, 0};
-        left.end = {r.x + fadeW, 0};
-        left.stops = {{0.0, edge}, {1.0, edge.withAlpha(0.0)}};
-        painter.fillRoundedRect({r.x, r.y, fadeW, r.height}, 0, left);
-        ui::LinearGradient right;
-        right.start = {r.x + r.width - fadeW, 0};
-        right.end = {r.x + r.width, 0};
-        right.stops = {{0.0, edge.withAlpha(0.0)}, {1.0, edge}};
-        painter.fillRoundedRect({r.x + r.width - fadeW, r.y, fadeW, r.height}, 0, right);
+        }
+        // The text first, into the layer.
+        painter.beginLayer(maskRect);
+        Label::paint(painter);
+        // Then the layer comes back with a kDstIn alpha gradient: opaque from
+        // the leading fade's end on, fading to transparent at the leading
+        // edge when the text has scrolled past the slot's start.
+        const double fadeW = std::min(18.0, maskRect.width * 0.25);
+        const bool fadeLeft = maskScrollOffset > 0.5;
+        painter.endHorizontalAlphaFade(fadeLeft ? fadeW / maskRect.width : 1.0);
     }
 };
+
+namespace {
 
 ui::RectF lerpRect(const ui::RectF &a, const ui::RectF &b, double t)
 {
@@ -180,11 +212,99 @@ IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, do
                           a.radius + (b.radius - a.radius) * t};
 }
 
-// The media card's utility audio-output icon: the shell's symbolic speaker,
-// resolved once (paint() tints it, so the file's own colour does not matter).
-const std::string audioIconFile()
+// A compact circular progress ring: muted track + Pitaloka accent arc.
+void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progress,
+                        const IslandTheme &theme, double alpha)
 {
-    return panel::artwork("audio-volume-high-symbolic", islandDark());
+    const double stroke = IslandMetrics::kBarRingStroke;
+    const ui::RectF ring{rect.x + stroke / 2.0, rect.y + stroke / 2.0,
+                          rect.width - stroke, rect.height - stroke};
+    ui::Path track;
+    track.addEllipse(ring);
+    painter.strokePath(track, withAlpha(theme.track, alpha), stroke, ui::LineCap::Round,
+                        ui::LineJoin::Round);
+    const double fraction = std::clamp(progress / 100.0, 0.0, 1.0);
+    if (fraction > 0.001) {
+        ui::Path arc;
+        arc.arcTo(ring, -90.0, 360.0 * fraction);
+        painter.strokePath(arc, withAlpha(theme.accent, alpha), stroke, ui::LineCap::Round,
+                            ui::LineJoin::Round);
+    }
+}
+
+void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path arrow;
+    arrow.moveTo(cx, cy - 3.6);
+    arrow.lineTo(cx, cy + 3.6);
+    arrow.moveTo(cx - 3.0, cy + 0.6);
+    arrow.lineTo(cx, cy + 3.6);
+    arrow.lineTo(cx + 3.0, cy + 0.6);
+    painter.strokePath(arrow, ink, 1.6, ui::LineCap::Round, ui::LineJoin::Round);
+}
+
+void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path back;
+    back.addRoundedRect(ui::RectF{cx - 2.4, cy - 4.4, 6.4, 7.4}, 1.6, 1.6);
+    ui::Path front;
+    front.addRoundedRect(ui::RectF{cx - 4.0, cy - 2.0, 6.4, 7.4}, 1.6, 1.6);
+    painter.strokePath(back, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+    painter.strokePath(front, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+}
+
+// The fallback icon when album art is missing, loading or failed: a rotating
+// sweep-gradient accent play-ring, spring-damped to rest when paused.
+void paintPlayRing(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
+                    double phase, double spin, double alpha)
+{
+    const ui::RectF ring{rect.x + kPlayRingStroke / 2.0, rect.y + kPlayRingStroke / 2.0,
+                          rect.width - kPlayRingStroke, rect.height - kPlayRingStroke};
+    ui::Path track;
+    track.addEllipse(ring);
+    painter.strokePath(track, withAlpha(theme.accent, 0.28 * alpha), 1.2, ui::LineCap::Round,
+                        ui::LineJoin::Round);
+    const double sweep = M_PI * 1.45;
+    constexpr int kSegments = 3;
+    for (int i = 0; i < kSegments; ++i) {
+        ui::Path arc;
+        arc.arcTo(ring, phase + sweep * double(i) / kSegments, sweep / kSegments + 0.06);
+        painter.strokePath(arc, withAlpha(theme.accent, alpha * (0.95 - i * 0.28)),
+                            kPlayRingStroke, ui::LineCap::Round, ui::LineJoin::Round);
+    }
+    const double cx = rect.x + rect.width / 2.0 + 0.6;
+    const double cy = rect.y + rect.height / 2.0;
+    const double half = std::min(rect.width, rect.height) * 0.22;
+    ui::Path play;
+    play.moveTo(cx - half * 0.75, cy - half);
+    play.lineTo(cx + half * 0.95, cy);
+    play.lineTo(cx - half * 0.75, cy + half);
+    play.close();
+    painter.fillPath(play, withAlpha(theme.accent, alpha * (0.6 + 0.4 * spin)));
+}
+
+// Five to seven minimal vertical equalizer bars: animated in primary ink +
+// accent while playing, flat and damped when paused.
+void paintWaveform(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
+                     double phase, double energy, double alpha)
+{
+    const int bars = IslandMetrics::kBarWaveformBars;
+    const double gap = 2.0;
+    const double barW = std::max(1.5, (rect.width - gap * (bars - 1)) / bars);
+    for (int i = 0; i < bars; ++i) {
+        const double wobble = 0.5 + 0.5 * std::sin(phase * (5.0 + i * 0.7) + i * 1.1);
+        const double level = 0.22 + 0.78 * wobble * std::clamp(energy, 0.0, 1.0);
+        const double h = std::max(2.0, rect.height * level);
+        const double x = rect.x + i * (barW + gap);
+        const double y = rect.y + (rect.height - h) / 2.0;
+        const ui::Color ink = i == bars / 2 ? withAlpha(theme.accent, alpha)
+                                             : withAlpha(theme.textPrimary, alpha * 0.9);
+        painter.fillRoundedRect(ui::RectF{x, y, barW, h}, barW / 2.0, ink);
+    }
 }
 
 } // namespace
@@ -260,6 +380,38 @@ void IslandGap::tick(uint64_t frameTimeNs)
         stopTicking();
 }
 
+IslandBreath::IslandBreath(ui::Window *window)
+    : ui::FrameClient(window)
+{
+}
+
+void IslandBreath::setHovered(bool hovered)
+{
+    const double target = hovered ? 1.0 : 0.0;
+    if (m_breath.target() == target)
+        return;
+    m_breath.setTarget(target);
+    if (!isTicking()) {
+        m_lastNs = 0;
+        startTicking();
+    }
+}
+
+void IslandBreath::tick(uint64_t frameTimeNs)
+{
+    if (!m_lastNs) {
+        m_lastNs = frameTimeNs;
+        return;
+    }
+    const double dt = double(frameTimeNs - m_lastNs) / 1e9;
+    m_lastNs = frameTimeNs;
+    m_breath.step(dt);
+    if (onBreath)
+        onBreath();
+    if (m_breath.atRest())
+        stopTicking();
+}
+
 // --- IslandActionView ---
 
 IslandActionView::IslandActionView(std::string label)
@@ -275,6 +427,7 @@ IslandActionView::IslandActionView(std::string label)
     // The pill crossfades with the morph's opacity; a disabled fade would
     // fight it.
     m_label->setFadesWhenDisabled(false);
+    m_label->setColor(ui::ColorRecipe(islandText()));
 }
 
 void IslandActionView::setLabel(std::string label)
@@ -286,7 +439,10 @@ void IslandActionView::setLabel(std::string label)
 void IslandActionView::setFill(uint32_t rgb)
 {
     m_fill = rgb;
-    m_label->setColor(ui::ColorRecipe(ui::Color::rgb(islandContrastInk(rgb))));
+    // The pill always sits on the obsidian notch, in both themes: its ink is
+    // the island's light-on-obsidian token (the fill itself is now also
+    // dark-on-dark, so the contrast rule agrees with it).
+    m_label->setColor(ui::ColorRecipe(islandText()));
     requestPaint();
 }
 
@@ -500,7 +656,7 @@ void IslandActionView::paint(ui::Painter &painter)
             painter.drawRoundedRect(rect, ui::RoundedShape{12, 0, ui::Corners::Circular}, fill, 1, border);
             if (m_toggleIcon != ToggleIcon::None)
                 paintToggleIcon(painter, rect.x + 12 + 8, rect.y + rect.height / 2.0,
-                                m_active ? ui::Theme::current().highlightedText : islandMutedText());
+                                m_active ? islandText() : islandMutedText());
             break;
         }
         case Style::Ghost: {
@@ -557,11 +713,11 @@ void IslandActionView::paint(ui::Painter &painter)
                           {1.0, accent}};
         painter.fillPath(ring, gradient);
     } else if (m_pressed || isHovered()) {
-        // Skip: transparent, with a subtle disc on hover or press.
-        painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.14 : 0.08));
+        // Skip: transparent, with a subtle hover/press disc.
+        painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.14 : 0.10));
     }
     if (!m_iconFile.empty()) {
-        const double side = std::min(rect.width, rect.height) * 0.5;
+        const double side = std::min(rect.width, rect.height) * 0.56;
         painter.drawSvg(m_iconFile,
                         ui::RectF{rect.x + (rect.width - side) / 2.0,
                                   rect.y + (rect.height - side) / 2.0,
@@ -647,28 +803,27 @@ IslandView::IslandView()
     // inside its slot instead of eliding or escaping into neighbouring zones.
     m_titleClip = addChild<ui::View>();
     m_titleClip->setClipsChildren(true);
-    m_title = m_titleClip->addChild<ui::Label>();
-    m_titleFade = addChild<IslandTitleFade>();
-    m_titleFade->setVisible(false);
-    m_title->setFontSize(16);
-    m_title->setWeight(700);
+    m_title = m_titleClip->addChild<MarqueeLabel>();
+    m_title->setFontSize(13);
+    m_title->setWeight(600);
     // No ellipsis: the clip viewport hides the overflow while scrolling.
     m_title->setElide(ui::Label::Elide::None);
     // Tabular numerals so the idle clock's digits never jitter as they tick.
     m_title->setFontFeatures({{"tnum", 1}});
     m_title->setColor(ui::ColorRecipe(islandText()));
     m_subtitle = addChild<ui::Label>();
-    m_subtitle->setFontSize(13);
+    m_subtitle->setFontSize(IslandMetrics::kExpandedArtistSize);
     m_subtitle->setElide(ui::Label::Elide::Right);
     m_subtitle->setColor(ui::ColorRecipe(islandMutedText()));
     m_progress = addChild<ui::Label>();
-    m_progress->setFontSize(12);
+    m_progress->setFontSize(11);
     m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
     m_progress->setFontFeatures({{"tnum", 1}});
     m_progress->setColor(ui::ColorRecipe(islandText()));
-    // The scrubber's remaining-time timestamp, right of the elapsed one.
+    // The scrubber's total-time timestamp, right of the track.
     m_progressRemaining = addChild<ui::Label>();
-    m_progressRemaining->setFontSize(12);
+    m_progressRemaining->setFontSize(11);
+    m_progressRemaining->setFontFeatures({{"tnum", 1}});
     m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Right);
     m_progressRemaining->setColor(ui::ColorRecipe(islandMutedText()));
     m_close = addChild<IslandActionView>("×");
@@ -695,13 +850,47 @@ IslandView::IslandView()
         if (onOverflowTaken)
             onOverflowTaken();
     };
-    // The persistent clock+date chip: small, tabular, muted, never elided.
+    m_overflow->setVisible(false);
+    // The collapsed multi-task notch's labels: one per item slot (a media
+    // slot leaves its label empty) plus the overflow "+N" label.
+    for (int i = 0; i < int(IslandMetrics::kMaxCollapsedTasks) + 1; ++i) {
+        ui::Label *label = addChild<ui::Label>();
+        label->setFontSize(12);
+        label->setWeight(600);
+        label->setFontFeatures({{"tnum", 1}});
+        label->setElide(ui::Label::Elide::None);
+        label->setVerticallyCentered(true);
+        label->setColor(ui::ColorRecipe(islandText()));
+        label->setVisible(false);
+        m_barLabels.push_back(label);
+    }
+    // The expanded media card's compact active-task rows: one title and one
+    // tabular percentage per row (download / file-copy stacked under controls).
+    for (int i = 0; i < IslandMetrics::kMaxExpandedTaskRows; ++i) {
+        ui::Label *title = addChild<ui::Label>();
+        title->setFontSize(12);
+        title->setWeight(600);
+        title->setElide(ui::Label::Elide::Right);
+        title->setColor(ui::ColorRecipe(islandText()));
+        title->setVisible(false);
+        m_taskTitles.push_back(title);
+        ui::Label *percent = addChild<ui::Label>();
+        percent->setFontSize(12);
+        percent->setWeight(600);
+        percent->setFontFeatures({{"tnum", 1}});
+        percent->setTextAlignment(ui::Label::TextAlignment::Right);
+        percent->setColor(ui::ColorRecipe(islandAccent()));
+        percent->setVisible(false);
+        m_taskPercents.push_back(percent);
+    }
+    // The persistent clock+date chip: small, tabular, never elided.
     m_clock = addChild<ui::Label>();
     m_clock->setFontSize(12);
     m_clock->setWeight(600);
     m_clock->setFontFeatures({{"tnum", 1}});
     m_clock->setElide(ui::Label::Elide::None);
-    m_clock->setColor(ui::ColorRecipe(islandMutedText()));
+    m_clock->setVerticallyCentered(true);
+    m_clock->setColor(ui::ColorRecipe(islandText()));
     m_clock->setVisible(false);
     // The Quick Status Drawer's rows: one label per overflow task.
     for (int i = 0; i < 6; ++i) {
@@ -860,6 +1049,164 @@ IslandView::IslandView()
 
 IslandView::~IslandView() = default;
 
+void IslandView::setAvailableWidth(double width)
+{
+    if (width == m_availableWidth)
+        return;
+    m_availableWidth = width;
+    refreshBarPlan();
+    computeGeometry();
+    m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
+    if (onGeometryChanged)
+        onGeometryChanged(m_drawn);
+    requestLayout();
+    requestPaint();
+}
+
+double IslandView::barChipWidth(const IslandBarItem &item) const
+{
+    if (!item.activity)
+        return 0;
+    if (item.role == IslandBarRole::Media) {
+        const double natural = m_barTitleSize.width > 0 ? m_barTitleSize.width : m_titleSize.width;
+        const double titleW = m_collapsedTitleWidth > 0
+                ? m_collapsedTitleWidth
+                : std::min(natural, IslandMetrics::kBarTitleMaxWidth);
+        return 2 * kBarChipPadH + IslandMetrics::kCollapsedIconSize + kBarIconGap + titleW
+             + kBarTitleWaveGap + IslandMetrics::kBarWaveformWidth;
+    }
+    double labelW = 26.0;
+    for (size_t i = 0; i < m_barPlan.items.size(); ++i) {
+        if (m_barPlan.items[i].activity == item.activity) {
+            if (i < m_barLabelWidths.size())
+                labelW = std::max(26.0, m_barLabelWidths[i]);
+            break;
+        }
+    }
+    return 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
+}
+
+void IslandView::refreshBarPlan()
+{
+    // Rule of 2 + Overflow: at most three task chips; lower-priority tasks
+    // fold into the +N pill with a combined progress arc. The horizontal
+    // budget may fold more tasks when the screen is narrow.
+    const double gap = IslandMetrics::kModuleGap;
+    const double budget = m_availableWidth > 0
+            ? std::max(IslandMetrics::kMinCollapsedWidth, m_availableWidth - 24.0)
+            : IslandMetrics::kMaxCollapsedWidth;
+    m_barPlan = islandPlanBar(m_slots, IslandMetrics::kMaxCollapsedTasks);
+    m_barLabelWidths.assign(m_barPlan.items.size() + 1, 0.0);
+    auto refreshLabels = [this] {
+        for (size_t i = 0; i < m_barLabels.size(); ++i) {
+            std::string text;
+            if (i < m_barPlan.items.size()) {
+                const IslandBarItem &item = m_barPlan.items[i];
+                if (item.role != IslandBarRole::Media && item.activity)
+                    text = percentText(item.activity->progress);
+            } else if (i == m_barPlan.items.size() && m_barPlan.overflowCount > 0) {
+                text = "+" + std::to_string(m_barPlan.overflowCount);
+            }
+            m_barLabels[i]->setText(text);
+            m_barLabels[i]->setVisible(!text.empty());
+        }
+        m_barLabelWidths.assign(m_barPlan.items.size() + 1, 0.0);
+        for (size_t i = 0; i < m_barLabels.size() && i < m_barLabelWidths.size(); ++i) {
+            if (!m_barLabels[i]->text().empty())
+                m_barLabelWidths[i] = m_barLabels[i]->preferredSize().width;
+        }
+        m_overflow->setLabel(m_barPlan.overflowCount > 0
+                                      ? "+" + std::to_string(m_barPlan.overflowCount)
+                                      : std::string());
+    };
+    refreshLabels();
+    auto estimated = [this, gap] {
+        double w = 2 * IslandMetrics::kCollapsedPaddingH;
+        int modules = 0;
+        for (const IslandBarItem &item : m_barPlan.items) {
+            w += barChipWidth(item);
+            ++modules;
+        }
+        if (m_barPlan.overflowCount > 0) {
+            const double labelW = m_barLabelWidths.size() > m_barPlan.items.size()
+                    ? std::max(18.0, m_barLabelWidths[m_barPlan.items.size()])
+                    : 18.0;
+            w += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
+            ++modules;
+        }
+        if (!m_clockText.empty()) {
+            w += 2 * kClockChipPadH + m_clockSize.width;
+            ++modules;
+        }
+        if (m_slots.privacy)
+            w += privacyWidth(*m_slots.privacy);
+        if (modules > 1)
+            w += gap * (modules - 1);
+        return w;
+    };
+    while (m_barPlan.items.size() > 1 && estimated() > budget) {
+        const IslandActivity *dropped = m_barPlan.items.back().activity;
+        m_barPlan.items.pop_back();
+        ++m_barPlan.overflowCount;
+        const double droppedProgress = dropped ? std::clamp(dropped->progress, 0.0, 100.0) : 0.0;
+        m_barPlan.overflowProgress = (m_barPlan.overflowProgress * (m_barPlan.overflowCount - 1)
+                                       + droppedProgress) / m_barPlan.overflowCount;
+    }
+    refreshLabels();
+    {
+        size_t row = 0;
+        for (const IslandBarItem &item : m_barPlan.items) {
+            if (item.role == IslandBarRole::Media || !item.activity)
+                continue;
+            if (row >= m_taskTitles.size())
+                break;
+            const std::string title = item.activity->title.empty() ? item.activity->id
+                                                                    : item.activity->title;
+            m_taskTitles[row]->setText(title);
+            m_taskPercents[row]->setText(percentText(item.activity->progress));
+            ++row;
+        }
+        for (; row < m_taskTitles.size(); ++row) {
+            m_taskTitles[row]->setText({});
+            m_taskPercents[row]->setText({});
+        }
+    }
+    // The collapsed bar shows the media item's title wherever it sits in the
+    // priority order; the expanded card shows the focused activity's.
+    std::string desiredTitle = m_activity.title;
+    if (!m_expanded) {
+        for (const IslandBarItem &item : m_barPlan.items) {
+            if (item.role == IslandBarRole::Media && item.activity)
+                desiredTitle = item.activity->title.empty() ? item.activity->id : item.activity->title;
+        }
+    }
+    if (m_title->text() != desiredTitle) {
+        m_title->setText(desiredTitle);
+        m_marqueeText = desiredTitle;
+        m_marqueeViewport = -1;
+        m_marqueeOffset = 0;
+        m_marqueeHold = 0;
+        m_title->setGeometry({0, 0, m_titleSize.width, m_titleSize.height});
+    }
+    // Keep the 13 px notch metrics current without disturbing the expanded
+    // title's 15 px type while a morph is in progress.
+    m_title->setFontSize(13);
+    m_title->setWeight(600);
+    m_barTitleSize = m_title->preferredSize();
+    m_title->setFontSize(m_titleCompact ? 13 : IslandMetrics::kExpandedTitleSize);
+    m_title->setWeight(600);
+}
+
+size_t IslandView::expandedTaskCount() const
+{
+    size_t count = 0;
+    for (const IslandBarItem &item : m_barPlan.items) {
+        if (item.role != IslandBarRole::Media && item.activity)
+            ++count;
+    }
+    return std::min(count, size_t(IslandMetrics::kMaxExpandedTaskRows));
+}
+
 void IslandView::setActivity(const IslandActivity &activity, bool animate)
 {
     m_activity = activity;
@@ -880,7 +1227,7 @@ void IslandView::updateScrubber(double position, double length)
     // the scrubber advances without a full content rebuild.
     m_progress->setText(islandFormatTime(m_activity.position));
     if (length > 0) {
-        m_progressRemaining->setText("-" + islandFormatTime(length - position));
+        m_progressRemaining->setText(islandFormatTime(length));
         m_progressRemaining->setVisible(true);
     } else {
         m_progressRemaining->setVisible(false);
@@ -895,6 +1242,7 @@ void IslandView::setClockText(const std::string &text)
     m_clockText = text;
     m_clock->setText(text);
     m_clockSize = text.empty() ? ui::SizeF{} : m_clock->preferredSize();
+    refreshBarPlan();
     computeGeometry();
     m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
     if (onGeometryChanged)
@@ -908,6 +1256,8 @@ void IslandView::setExpanded(bool expanded, bool animate)
     if (expanded == m_expanded)
         return;
     m_expanded = expanded;
+    if (expanded && m_breath)
+        m_breath->setHovered(false);
     if (!expanded) {
         m_adjustingLevel = false;
         m_lastLevelFraction = -1;
@@ -940,7 +1290,9 @@ void IslandView::setSlots(const IslandSlots &slots)
         m_secondary->setText({});
         m_secondarySize = ui::SizeF{};
     }
-    m_overflow->setLabel("+" + std::to_string(m_slots.overflow.size()));
+    m_overflow->setLabel(m_barPlan.overflowCount > 0
+                                  ? "+" + std::to_string(m_barPlan.overflowCount)
+                                  : std::string());
     // The Quick Status Drawer's rows: one per overflow task.
     for (size_t i = 0; i < m_drawerRows.size(); ++i) {
         if (i < m_slots.overflow.size()) {
@@ -1310,8 +1662,9 @@ void IslandView::rebuildContent()
     if (m_activity.category == IslandActivity::Category::Media) {
         m_progress->setText(islandFormatTime(m_activity.position));
         m_progress->setTextAlignment(ui::Label::TextAlignment::Left);
+        m_progress->setColor(ui::ColorRecipe(islandMutedText()));
         if (m_activity.length > 0) {
-            m_progressRemaining->setText("-" + islandFormatTime(m_activity.length - m_activity.position));
+            m_progressRemaining->setText(islandFormatTime(m_activity.length));
             m_progressRemaining->setVisible(true);
         } else {
             m_progressRemaining->setVisible(false);
@@ -1321,27 +1674,28 @@ void IslandView::rebuildContent()
         std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
         m_progress->setText(percent);
         m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
+        m_progress->setColor(ui::ColorRecipe(islandText()));
         m_progressRemaining->setVisible(false);
     } else {
         m_progress->setText({});
+        m_progress->setColor(ui::ColorRecipe(islandMutedText()));
         m_progressRemaining->setVisible(false);
     }
-    const bool mediaCard = m_activity.category == IslandActivity::Category::Media
-                           && m_expansion != IslandExpansion::Compact;
-    m_overflow->setFill(islandDark() ? 0x141826u : 0xE9ECF4u);
-    // The media controls are dark glass; the other activities' pills are
-    // light with dark ink by the island's contrast rule.
-    const uint32_t fill = mediaCard ? (islandDark() ? 0x141826u : 0xECEFF5u)
-                                     : (islandDark() ? 0xF2F2F2u : 0xE6E9F0u);
-    m_close->setFill(fill);
+    // Every pill inside the obsidian notch is dark-on-dark in both themes:
+    // a translucent white surface with a hairline, never a Light-Mode white
+    // plate over the obsidian shell.
+    constexpr uint32_t kPillFill = 0x1B1E28u; // ~7% white over the obsidian shell
+    m_overflow->setFill(kPillFill);
+    m_close->setFill(kPillFill);
     m_actionWidths.clear();
     m_actionHeights.clear();
     for (size_t i = 0; i < m_actions.size(); ++i) {
         if (i < m_activity.actions.size()) {
             const IslandActivity::Action &action = m_activity.actions[i];
             m_actions[i]->setLabel(action.label);
-            m_actions[i]->setFill(fill);
-            if (mediaCard) {
+            m_actions[i]->setFill(kPillFill);
+            if (m_activity.category == IslandActivity::Category::Media
+                && m_expansion != IslandExpansion::Compact) {
                 // The media controls are round dark glass: the middle one
                 // (play/pause) is the primary with the luminous ring, the
                 // skips flank it, transparent.
@@ -1371,8 +1725,16 @@ void IslandView::rebuildContent()
         }
     }
     // Cache the measurements layout() needs every morph tick, so a morph
-    // costs no text measuring.
+    // costs no text measuring. Measure the notch title (13 px medium) and the
+    // expanded title (16 px bold) separately, then restore the live state.
+    m_title->setFontSize(13);
+    m_title->setWeight(600);
+    m_barTitleSize = m_title->preferredSize();
+    m_title->setFontSize(IslandMetrics::kExpandedTitleSize);
+    m_title->setWeight(600);
     m_titleSize = m_title->preferredSize();
+    m_title->setFontSize(m_titleCompact ? 13 : IslandMetrics::kExpandedTitleSize);
+    m_title->setWeight(600);
     m_eyebrowSize = m_eyebrow->preferredSize();
     resetMarquee();
     // The media visualizer pulses while the activity wants continuous frames
@@ -1427,13 +1789,14 @@ void IslandView::updateMarquee(double viewportWidth)
     if (std::abs(viewportWidth - m_marqueeViewport) < 0.5)
         return;
     m_marqueeViewport = viewportWidth;
-    const double distance = m_titleSize.width - viewportWidth;
+    const double fullWidth = m_titleCompact ? m_barTitleSize.width : m_titleSize.width;
+    const double distance = fullWidth - viewportWidth;
     if (distance <= 1.0) {
         // The whole title fits its slot: no scrolling, no timer.
         m_marqueeActive = false;
         m_marqueeTimer.stop();
         m_marqueeOffset = 0;
-        m_title->setGeometry({0, 0, m_titleSize.width, m_titleSize.height});
+        m_title->setGeometry({0, 0, fullWidth, m_title->geometry().height});
         return;
     }
     // Scroll smoothly across the full title inside the clip viewport: pause
@@ -1479,62 +1842,77 @@ void IslandView::updateMarquee(double viewportWidth)
 void IslandView::computeGeometry()
 {
     const double titleWidth = m_titleSize.width;
-    // Collapsed: the multi-activity bar — the primary pill, the secondary
-    // bubble, the privacy dot and the overflow cluster, with elastic gaps.
-    const double pad = IslandMetrics::kPadding;
-    // The gap springs while the bar's composition changes; without a window
-    // (and thus no IslandGap) it rests at the elastic value.
-    const double gap = m_gap ? m_gap->position() : IslandMetrics::kElasticGap;
+    const double barTitleWidth = m_barTitleSize.width > 0 ? m_barTitleSize.width : titleWidth;
+    const double pad = IslandMetrics::kCollapsedPaddingH;
+    const double gap = m_gap ? m_gap->position() : IslandMetrics::kModuleGap;
+    const double breath = m_breathValue * 1.5;
+    const double budget = m_availableWidth > 0 ? m_availableWidth - 24.0
+                                                : IslandMetrics::kMaxCollapsedWidth;
     double barWidth = 2 * pad;
-    int shown = 0;
-    if (m_slots.primary) {
-        const bool isClock = m_slots.primary->id == "clock";
-        // The idle clock has no art and no task indicator, so it reserves no
-        // icon slot; other primaries do. The clock's bell (or the DND moon)
-        // and its badge sit just past the title, so reserve their width.
-        if (!isClock)
-            barWidth += IslandMetrics::kCollapsedIconSize + kCollapsedGap;
-        barWidth += titleWidth + 2 * pad;
-        if (isClock)
-            barWidth += 24;
-        ++shown;
-    }
-    if (m_slots.secondary && m_secondarySize.width > 0) {
-        barWidth += m_secondarySize.width + 2 * pad;
-        ++shown;
-    }
-    if (m_slots.privacy) {
-        barWidth += privacyWidth(*m_slots.privacy);
-        ++shown;
-    }
-    if (!m_slots.overflow.empty()) {
-        barWidth += IslandMetrics::kCollapsedHeight; // the overflow cluster
-        ++shown;
-    }
-    // While a task runs the clock chip stays pinned at the bar's trailing edge.
-    if (m_slots.primary && m_slots.primary->id != "clock" && !m_clockText.empty())
-        barWidth += kClockChipGap + m_clockSize.width;
-    // A media pill carries a mini visualizer beside its title: reserve its
-    // width (10 px lead + 42 px wave) so the pill does not crowd the text.
-    if (m_slots.primary && m_slots.primary->id == "media")
-        barWidth += 52;
-    if (shown > 1)
-        barWidth += gap * (shown - 1);
-    // The bar is capped at kMaxCollapsedWidth: when the title pushes it past
-    // that, the title's visible viewport narrows to whatever room is left and
-    // the remainder scrolls as a marquee (layout() uses this same viewport).
-    double collapsedTitleW = titleWidth;
-    if (m_slots.primary) {
-        const double withoutTitle = barWidth - titleWidth;
-        const double room = IslandMetrics::kMaxCollapsedWidth - withoutTitle;
-        if (room < titleWidth) {
-            collapsedTitleW = std::max(room, 48.0);
-            barWidth = withoutTitle + collapsedTitleW;
+    double collapsedTitleW = 0;
+    if (m_barPlan.items.empty()) {
+        // Idle: the clock-only pill (the clock activity's title + bell).
+        if (m_slots.primary && m_slots.primary->id == "clock") {
+            collapsedTitleW = barTitleWidth;
+            barWidth = 2 * pad + collapsedTitleW + 10 + 24;
+        }
+        if (m_slots.privacy)
+            barWidth += gap + privacyWidth(*m_slots.privacy);
+    } else {
+        const size_t itemCount = m_barPlan.items.size();
+        const bool hasOverflow = m_barPlan.overflowCount > 0;
+        const bool hasClock = !m_clockText.empty() && m_clockSize.width > 0;
+        bool hasMedia = false;
+        double fixed = 2 * pad;
+        int modules = 0;
+        for (size_t i = 0; i < itemCount; ++i) {
+            const IslandBarItem &item = m_barPlan.items[i];
+            if (item.role == IslandBarRole::Media) {
+                hasMedia = true;
+            } else {
+                const double labelW = i < m_barLabelWidths.size()
+                        ? std::max(26.0, m_barLabelWidths[i]) : 26.0;
+                fixed += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
+            }
+            ++modules;
+        }
+        if (m_slots.privacy) {
+            fixed += privacyWidth(*m_slots.privacy);
+            ++modules;
+        }
+        if (hasOverflow) {
+            const double overflowLabelW = itemCount < m_barLabelWidths.size()
+                    ? std::max(18.0, m_barLabelWidths[itemCount]) : 18.0;
+            fixed += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap
+                   + overflowLabelW;
+            ++modules;
+        }
+        if (hasClock) {
+            fixed += 2 * kClockChipPadH + m_clockSize.width;
+            ++modules;
+        }
+        if (modules > 1)
+            fixed += gap * (modules - 1);
+        if (hasMedia) {
+            const double chipFixed = 2 * kBarChipPadH + IslandMetrics::kCollapsedIconSize
+                                    + kBarIconGap + kBarTitleWaveGap
+                                    + IslandMetrics::kBarWaveformWidth;
+            const double available = std::max(0.0, budget - fixed - chipFixed);
+            const double natural = std::min(barTitleWidth, IslandMetrics::kBarTitleMaxWidth);
+            if (available >= IslandMetrics::kBarTitleMinWidth)
+                collapsedTitleW = std::min(natural, available);
+            else
+                collapsedTitleW = std::max(0.0, available);
+            barWidth = fixed + chipFixed + collapsedTitleW;
+        } else {
+            barWidth = fixed;
         }
     }
     m_collapsedTitleWidth = collapsedTitleW;
-    m_collapsedGeometry = IslandGeometry{std::max(barWidth, IslandMetrics::kMinCollapsedWidth),
-                                         IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight / 2};
+    const double collapsedHeight = IslandMetrics::kCollapsedHeight + breath;
+    m_collapsedGeometry = IslandGeometry{std::max(barWidth + 2 * breath,
+                                                  IslandMetrics::kMinCollapsedWidth),
+                                          collapsedHeight, IslandMetrics::kCollapsedBottomRadius};
     // Expanded: the focused card, the idle hub, or the Quick Status Drawer.
     if (m_expansion == IslandExpansion::Drawer) {
         m_expandedGeometry = islandDrawerGeometry(m_slots);
@@ -1548,20 +1926,28 @@ void IslandView::computeGeometry()
                                             IslandMetrics::kExpandedBottomRadius};
     } else if (m_expansion == IslandExpansion::Compact) {
         // The compact card: the narrow, stacked layout. The stacked height
-        // formula applies even to media activities, which the rich card gives
-        // a fixed 3-column height.
+        // formula applies even to media activities.
         IslandActivity compact = m_activity;
         compact.compact = true;
         if (compact.category == IslandActivity::Category::Media)
             compact.category = IslandActivity::Category::LiveProgress;
         m_expandedGeometry = islandGeometryFor(compact, true, titleWidth);
     } else {
-        m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth);
+        m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth, expandedTaskCount());
     }
 }
 
 void IslandView::updateGeometry(bool animate)
 {
+    // Collapsed titles use the 13 px medium notch type; expanded cards keep
+    // the 16 px bold title.
+    const bool compactTitle = !m_expanded;
+    if (compactTitle != m_titleCompact) {
+        m_titleCompact = compactTitle;
+        m_title->setFontSize(compactTitle ? 13 : IslandMetrics::kExpandedTitleSize);
+        m_title->setWeight(600);
+    }
+    refreshBarPlan();
     computeGeometry();
     const double target = m_expanded ? 1.0 : 0.0;
     if (!animate || !window()) {
@@ -1605,46 +1991,40 @@ void IslandView::layout()
     const double pad = IslandMetrics::kPadding;
     const double titleWidth = m_titleSize.width;
     const double titleHeight = m_titleSize.height;
+    const double barTitleHeight = m_barTitleSize.height > 0 ? m_barTitleSize.height : titleHeight;
     // Collapsed uses the capped visible title viewport, expanded uses the
     // title slot's full width; both scroll via the same clipped marquee.
     const double collapsedTitleW = m_collapsedTitleWidth > 0 ? m_collapsedTitleWidth : titleWidth;
 
-    // The collapsed bar: the primary pill (art + title), the secondary
-    // bubble, the privacy dot and the overflow cluster, laid out left to
-    // right with elastic gaps. Only the slots that exist take space.
+    // Collapsed multi-task notch: media chip | download ring | copy ring |
+    // overflow pill | persistent clock chip, laid out left to right with the
+    // notch's module gap. Every rect is in the view's own coordinates.
     const double cIcon = IslandMetrics::kCollapsedIconSize;
-    const double gap = m_gap ? m_gap->position() : IslandMetrics::kElasticGap;
-    const bool hasClockChip = m_slots.primary && m_slots.primary->id != "clock"
-                              && !m_clockText.empty() && m_clockSize.width > 0;
-    const bool showClockChip = hasClockChip && m_expansion != IslandExpansion::Drawer
+    const double gap = IslandMetrics::kModuleGap;
+    const bool idleClock = m_slots.primary && m_slots.primary->id == "clock";
+    const bool hasTasks = !m_barPlan.items.empty();
+    const bool showClockChip = hasTasks && !m_clockText.empty() && m_clockSize.width > 0
+                              && m_expansion != IslandExpansion::Drawer
                               && m_expansion != IslandExpansion::IdleHub;
+    const double chipH = std::min(IslandMetrics::kBarChipHeight, std::max(16.0, rect.height - 6.0));
+    const double chipY = (rect.height - chipH) / 2.0;
+    const double ring = IslandMetrics::kBarRingSize;
     ui::RectF cIconRect, cTitleRect, cSecondaryRect, cPrivacyRect, cOverflowRect, cClockRect;
-    double bx = pad;
-    if (m_slots.primary) {
-        const bool isClock = m_slots.primary->id == "clock";
-        if (isClock) {
-            // The idle clock: no icon slot, the title sits at the left padding.
-            cTitleRect = {bx + pad, (rect.height - titleHeight) / 2.0, collapsedTitleW, titleHeight};
-            bx += pad + collapsedTitleW + pad + gap;
-        } else {
-            cIconRect = {bx + pad, (rect.height - cIcon) / 2.0, cIcon, cIcon};
-            cTitleRect = {bx + pad + cIcon + kCollapsedGap,
-                          (rect.height - titleHeight) / 2.0,
-                          collapsedTitleW,
-                          titleHeight};
-            bx += 2 * pad + cIcon + kCollapsedGap + collapsedTitleW + gap;
-            // A media pill carries a mini visualizer after its title; advance
-            // past it so the secondary bubble and the privacy dot do not
-            // overlap it, leaving the bar's right side properly filled.
-            if (m_slots.primary->id == "media")
-                bx += 52;
-        }
-        // The badge count label, over the amber disc paint() draws at the
-        // bell's top-right; it fades out as the island expands.
+    m_barChips.clear();
+    m_barIcons.clear();
+    m_barRings.clear();
+    m_barWaveRect = ui::RectF{};
+    m_barOverflowRect = ui::RectF{};
+    m_miniVisRect = ui::RectF{};
+    double bx = IslandMetrics::kCollapsedPaddingH;
+    const bool collapsedMedia = hasTasks
+                               && m_barPlan.items.front().role == IslandBarRole::Media;
+    if (idleClock && !hasTasks) {
+        // Idle: the localized clock+date title, with room for the bell/moon.
+        cTitleRect = {bx + 2.0, (rect.height - barTitleHeight) / 2.0, collapsedTitleW, barTitleHeight};
+        bx += collapsedTitleW + 10.0 + 24.0 + gap;
         if (m_hubBadgeLabel) {
-            // While Do Not Disturb is on the bell is replaced by the moon, so
-            // the count label must not linger over it as a stray artifact.
-            if (isClock && m_unreadCount > 0 && !m_dndActive) {
+            if (m_unreadCount > 0 && !m_dndActive) {
                 const double bellY = (rect.height - 13) / 2.0;
                 m_hubBadgeLabel->setGeometry({cTitleRect.x + cTitleRect.width + 7 + 10, bellY - 5, 14, 14});
                 m_hubBadgeLabel->setVisible(true);
@@ -1653,32 +2033,68 @@ void IslandView::layout()
                 m_hubBadgeLabel->setVisible(false);
             }
         }
-    }
-    // The mini visualizer: a compact waveform beside a media pill's title,
-    // resting at its collapsed position (paint() fades it out as the island
-    // expands into the card).
-    m_miniVisRect = m_slots.primary && m_slots.primary->id == "media"
-                        ? ui::RectF{cTitleRect.x + cTitleRect.width + 10, (rect.height - 14) / 2.0, 42, 14}
-                        : ui::RectF{};
-    if (m_slots.secondary && m_secondarySize.width > 0) {
-        cSecondaryRect = {bx, (rect.height - kSubtitleHeight) / 2.0, m_secondarySize.width, kSubtitleHeight};
-        bx += m_secondarySize.width + gap;
-    }
-    if (m_slots.privacy) {
-        const double privacyW = privacyWidth(*m_slots.privacy);
-        cPrivacyRect = {bx, (rect.height - kPrivacyIconSize) / 2.0, privacyW, kPrivacyIconSize};
-        bx += privacyW + gap;
-    }
-    if (!m_slots.overflow.empty()) {
-        cOverflowRect = {bx, (rect.height - IslandMetrics::kCollapsedHeight) / 2.0,
-                         IslandMetrics::kCollapsedHeight, IslandMetrics::kCollapsedHeight};
-    }
-    if (showClockChip) {
-        const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
-        const double clockX = bx
-                + (m_slots.overflow.empty() ? 0 : IslandMetrics::kCollapsedHeight)
-                + kClockChipGap;
-        cClockRect = {clockX, (rect.height - clockH) / 2.0, m_clockSize.width, clockH};
+    } else {
+        if (m_hubBadgeLabel)
+            m_hubBadgeLabel->setVisible(false);
+        for (size_t i = 0; i < m_barPlan.items.size(); ++i) {
+            const IslandBarItem &item = m_barPlan.items[i];
+            if (!item.activity)
+                continue;
+            if (item.role == IslandBarRole::Media) {
+                const double chipW = 2 * kBarChipPadH + cIcon + kBarIconGap + collapsedTitleW
+                                    + (collapsedTitleW > 0 ? kBarTitleWaveGap : 0)
+                                    + IslandMetrics::kBarWaveformWidth;
+                const ui::RectF chip{bx, chipY, chipW, chipH};
+                cIconRect = {chip.x + kBarChipPadH, chip.y + (chipH - cIcon) / 2.0, cIcon, cIcon};
+                cTitleRect = {cIconRect.x + cIcon + kBarIconGap,
+                               chip.y + (chipH - barTitleHeight) / 2.0,
+                               collapsedTitleW, barTitleHeight};
+                m_barChips.push_back(chip);
+                m_barIcons.push_back(cIconRect);
+                m_barRings.push_back(ui::RectF{});
+                m_barWaveRect = {cTitleRect.x + cTitleRect.width + kBarTitleWaveGap,
+                                  chip.y + (chipH - IslandMetrics::kBarWaveformHeight) / 2.0,
+                                  IslandMetrics::kBarWaveformWidth,
+                                  IslandMetrics::kBarWaveformHeight};
+                bx += chipW + gap;
+            } else {
+                const double labelW = i < m_barLabelWidths.size()
+                        ? std::max(22.0, m_barLabelWidths[i]) : 22.0;
+                const double chipW = 2 * kBarChipPadH + ring + kBarPercentGap + labelW;
+                const ui::RectF chip{bx, chipY, chipW, chipH};
+                const ui::RectF ringRect{chip.x + kBarChipPadH, chip.y + (chipH - ring) / 2.0, ring, ring};
+                m_barChips.push_back(chip);
+                m_barIcons.push_back(ui::RectF{});
+                m_barRings.push_back(ringRect);
+                if (i < m_barLabels.size())
+                    m_barLabels[i]->setGeometry({ringRect.x + ring + kBarPercentGap, chip.y, labelW, chipH});
+                bx += chipW + gap;
+            }
+        }
+        if (m_barPlan.overflowCount > 0) {
+            const size_t labelIndex = m_barPlan.items.size();
+            const double labelW = labelIndex < m_barLabelWidths.size()
+                    ? std::max(18.0, m_barLabelWidths[labelIndex]) : 18.0;
+            const double chipW = 2 * kBarChipPadH + ring + kBarPercentGap + labelW;
+            const ui::RectF chip{bx, chipY, chipW, chipH};
+            m_barOverflowRect = chip;
+            cOverflowRect = chip;
+            const ui::RectF ringRect{chip.x + kBarChipPadH, chip.y + (chipH - ring) / 2.0, ring, ring};
+            if (labelIndex < m_barLabels.size())
+                m_barLabels[labelIndex]->setGeometry({ringRect.x + ring + kBarPercentGap, chip.y, labelW, chipH});
+            bx += chipW + gap;
+        }
+        if (m_slots.privacy) {
+            const double privacyW = privacyWidth(*m_slots.privacy);
+            cPrivacyRect = {bx, (rect.height - kPrivacyIconSize) / 2.0, privacyW, kPrivacyIconSize};
+            bx += privacyW + gap;
+        }
+        if (showClockChip) {
+            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
+            const double chipW = 2 * kClockChipPadH + m_clockSize.width;
+            cClockRect = {bx + kClockChipPadH, (rect.height - clockH) / 2.0, m_clockSize.width, clockH};
+            bx += chipW;
+        }
     }
 
     const bool hasSubtitle = !m_activity.subtitle.empty();
@@ -1687,100 +2103,112 @@ void IslandView::layout()
     const bool hud = m_activity.levelHud;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion != IslandExpansion::Compact;
+    const bool showEyebrow = hasEyebrow && !mediaCard;
 
     // The expanded arrangement's rectangles, computed per layout below and
     // crossfaded in with the morph.
     ui::RectF eIconRect, eTitleRect, eEyebrowRect, eSubtitleRect, eCloseRect, eProgressRect, eElapsedRect,
-        eRemainingRect, visualizerRect, eAudioRect, eClockRect;
+        eRemainingRect, eClockRect;
     std::vector<ui::RectF> eActionRects;
+    m_expandedTaskItems.clear();
+    m_expandedTaskRings.clear();
+    m_expandedTaskBars.clear();
+    m_expandedTaskDivider = {};
 
     if (mediaCard) {
-        // The 3-column card: track info & scrubber | visualizer | controls,
-        // inside the padded content area. Explicit, disjoint zones — nothing
-        // is drawn at a hardcoded offset that could overlap.
+        // The editorial horizontal card: album art + title/artist on the top
+        // row, a thin scrubber flanked by elapsed/total time, centered 32 px
+        // controls, and compact active-task rows stacked under a hairline.
         const double padH = IslandMetrics::kContentPaddingH;
         const double padV = IslandMetrics::kContentPaddingV;
         const double contentW = rect.width - 2 * padH;
-        const double contentH = rect.height - 2 * padV;
-        const double col1W = contentW * 0.42;
-        const double col2W = contentW * 0.28;
-        const double col3W = contentW - col1W - col2W;
-        const double col1X = padH;
-        const double col2X = padH + col1W;
-        const double col3X = padH + col1W + col2W;
         const double topY = padV;
-
-        // Column 1, top row: the album art beside the eyebrow / title / artist
-        // stack, vertically centred together.
         const double eIcon = IslandMetrics::kExpandedIconSize;
-        const double eyebrowH = hasEyebrow ? m_eyebrowSize.height : 0;
+
+        // Top row: album art, title (15 px medium) + artist (12 px), with the
+        // persistent clock chip and close button anchored at the right.
         const double artistH = hasSubtitle ? kSubtitleHeight : 0;
-        const double textStack = eyebrowH + (hasEyebrow ? 2 : 0) + titleHeight + (hasSubtitle ? 4 : 0) + artistH;
+        const double textStack = titleHeight + (hasSubtitle ? 4 : 0) + artistH;
         const double topRowH = std::max(eIcon, textStack);
-        eIconRect = {col1X, topY + (topRowH - eIcon) / 2.0, eIcon, eIcon};
-        const double textX = col1X + eIcon + 12;
-        const double textW = col1W - eIcon - 12;
-        const double stackTop = topY + (topRowH - textStack) / 2.0;
-        double ty = stackTop;
-        eEyebrowRect = {textX, ty, textW, eyebrowH};
-        ty += eyebrowH + (hasEyebrow ? 2 : 0);
+        eIconRect = {padH, topY + (topRowH - eIcon) / 2.0, eIcon, eIcon};
+        eCloseRect = {rect.width - padH - kCloseSize, topY + (topRowH - kCloseSize) / 2.0,
+                       kCloseSize, kCloseSize};
+        double rightReserved = kCloseSize + kTitleCloseGap;
+        if (showClockChip) {
+            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
+            eClockRect = {eCloseRect.x - kTitleCloseGap - m_clockSize.width,
+                           topY + (topRowH - clockH) / 2.0, m_clockSize.width, clockH};
+            rightReserved += m_clockSize.width + kTitleCloseGap;
+        }
+        const double textX = padH + eIcon + 12;
+        const double textW = std::max(0.0, rect.width - padH - textX - rightReserved);
+        double ty = topY + (topRowH - textStack) / 2.0;
         eTitleRect = {textX, ty, textW, titleHeight};
         ty += titleHeight + (hasSubtitle ? 4 : 0);
         eSubtitleRect = {textX, ty, textW, artistH};
+        eEyebrowRect = ui::RectF{};
 
-        // Column 1, bottom row: the gradient scrubber with its timestamps —
-        // elapsed left, remaining right.
-        const double trackY = topY + topRowH + 14;
-        eProgressRect = {col1X, trackY, col1W, IslandMetrics::kProgressHeight};
-        const double tsY = trackY + IslandMetrics::kProgressHeight + 4;
-        eElapsedRect = {col1X, tsY, col1W / 2.0, kSubtitleHeight};
-        eRemainingRect = {col1X + col1W / 2.0, tsY, col1W / 2.0, kSubtitleHeight};
+        // Middle row: thin 4 px scrubber flanked by tabular elapsed/total time.
+        const double scrubRowY = topY + topRowH + 12;
+        eElapsedRect = {padH, scrubRowY, kPercentWidth, kSubtitleHeight};
+        eProgressRect = {padH + kPercentWidth + 8,
+                          scrubRowY + (kSubtitleHeight - IslandMetrics::kProgressHeight) / 2.0,
+                          std::max(0.0, contentW - 2 * (kPercentWidth + 8)),
+                          IslandMetrics::kProgressHeight};
+        eRemainingRect = {rect.width - padH - kPercentWidth, scrubRowY,
+                           kPercentWidth, kSubtitleHeight};
 
-        // Column 2: the visualizer's clip zone, so the waves never bleed into
-        // the text or the controls.
-        visualizerRect = {col2X, topY, col2W, contentH};
-
-        // Column 3: the controls, centred as a group (skip, play, skip).
+        // Controls row: 32 px hit targets, centered as a group.
         double controlsW = 0;
         for (size_t i = 0; i < m_actions.size(); ++i)
             if (m_actionWidths[i] > 0)
                 controlsW += m_actionWidths[i] + kActionGap;
         if (controlsW > 0)
             controlsW -= kActionGap;
-        double cx = col3X + (col3W - controlsW) / 2.0;
-        const double cy = topY + (contentH - IslandMetrics::kMediaActionHeight) / 2.0;
+        double cx = padH + (contentW - controlsW) / 2.0;
+        const double controlsY = scrubRowY + kSubtitleHeight + 10;
         for (size_t i = 0; i < m_actions.size(); ++i) {
             if (m_actionWidths[i] > 0) {
                 const double h = m_actionHeights[i];
-                eActionRects.push_back({cx, cy + (IslandMetrics::kMediaActionHeight - h) / 2.0,
+                eActionRects.push_back({cx, controlsY + (IslandMetrics::kMediaActionHeight - h) / 2.0,
                                         m_actionWidths[i], h});
                 cx += m_actionWidths[i] + kActionGap;
             }
         }
 
-        // The utility audio-output icon: a small speaker below the playback
-        // controls, centred in column 3, marking the audio output the card
-        // controls.
-        constexpr double kAudioIcon = 16;
-        eAudioRect = {col3X + (col3W - kAudioIcon) / 2.0,
-                      cy + IslandMetrics::kMediaActionHeight + 8,
-                      kAudioIcon, kAudioIcon};
-
-        // The close button, top-right of the card, with the clock chip to its
-        // left.
-        eCloseRect = {rect.width - padH - kCloseSize, topY, kCloseSize, kCloseSize};
-        if (showClockChip) {
-            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
-            eClockRect = {eCloseRect.x - kTitleCloseGap - m_clockSize.width,
-                           topY + (kCloseSize - clockH) / 2.0, m_clockSize.width, clockH};
+        // Compact active-task rows under a hairline: 18 px ring with icon,
+        // title, tabular percent and a thin progress bar.
+        for (const IslandBarItem &item : m_barPlan.items) {
+            if (item.role == IslandBarRole::Media || !item.activity)
+                continue;
+            if (m_expandedTaskItems.size() >= size_t(IslandMetrics::kMaxExpandedTaskRows))
+                break;
+            m_expandedTaskItems.push_back(item);
+        }
+        if (!m_expandedTaskItems.empty()) {
+            const double controlsBottom = controlsY + IslandMetrics::kMediaActionHeight;
+            m_expandedTaskDivider = {padH, controlsBottom + 8, contentW, 1};
+            double rowY = controlsBottom + 8 + 1 + 7;
+            constexpr double kTaskRing = 18;
+            constexpr double kTaskPercentW = 40;
+            constexpr double kTaskIconGap = 10;
+            for (size_t i = 0; i < m_expandedTaskItems.size(); ++i) {
+                const ui::RectF ringRect{padH, rowY + (IslandMetrics::kExpandedTaskRowHeight - kTaskRing) / 2.0,
+                                          kTaskRing, kTaskRing};
+                m_expandedTaskRings.push_back(ringRect);
+                m_expandedTaskBars.push_back({ringRect.x + kTaskRing + kTaskIconGap,
+                                               rowY + IslandMetrics::kExpandedTaskRowHeight - 12,
+                                               std::max(0.0, contentW - kTaskRing - kTaskIconGap), 2});
+                rowY += IslandMetrics::kExpandedTaskRowHeight + IslandMetrics::kExpandedTaskRowGap;
+            }
         }
     } else {
         // The row layout: title row, subtitle, progress, actions — each row
         // reserved only when the activity has it, so the card is exactly as
         // tall as its content (islandExpandedHeight).
         const double eIcon = IslandMetrics::kExpandedIconSize;
-        const double eyebrowH = hasEyebrow ? m_eyebrowSize.height : 0;
-        const double textStack = eyebrowH + (hasEyebrow ? 2 : 0) + titleHeight;
+        const double eyebrowH = showEyebrow ? m_eyebrowSize.height : 0;
+        const double textStack = eyebrowH + (showEyebrow ? 2 : 0) + titleHeight;
         const double rowHeight = std::max({eIcon, textStack, kCloseSize});
         double y = pad;
         eIconRect = {pad, y + (rowHeight - eIcon) / 2.0, eIcon, eIcon};
@@ -1792,7 +2220,7 @@ void IslandView::layout()
         const double textWidth = rect.width - 2 * pad - eIcon - kIconGap - closeReserve - clockReserve;
         const double stackTop = y + (rowHeight - textStack) / 2.0;
         eEyebrowRect = {textX, stackTop, textWidth, eyebrowH};
-        eTitleRect = {textX, stackTop + eyebrowH + (hasEyebrow ? 2 : 0), textWidth, titleHeight};
+        eTitleRect = {textX, stackTop + eyebrowH + (showEyebrow ? 2 : 0), textWidth, titleHeight};
         eCloseRect = {rect.width - pad - kCloseSize, y + (rowHeight - kCloseSize) / 2.0, kCloseSize, kCloseSize};
         if (showClockChip) {
             const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
@@ -1829,15 +2257,23 @@ void IslandView::layout()
     // The card's own views fade out for the drawer and the idle hub, which
     // replace them with their own content.
     const double cardFade = (drawer || idleHub) ? 0 : p;
+    const double barOpacity = 1 - p;
+    const bool hasMediaChip = std::any_of(m_barPlan.items.begin(), m_barPlan.items.end(),
+                                            [](const IslandBarItem &item) {
+                                                return item.role == IslandBarRole::Media;
+                                            });
+    const bool showTitle = !hasTasks || idleClock || hasMediaChip;
+    const bool titleFadeOut = drawer || idleHub;
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
     m_art->setSourceSize({m_iconRect.width, m_iconRect.height});
-    m_art->setOpacity((drawer || idleHub) ? 1 - p : 1);
+    m_art->setOpacity(titleFadeOut ? 1 - p : 1);
+    m_titleClip->setVisible(showTitle);
+    m_titleClip->setOpacity(showTitle ? (titleFadeOut ? 1 - p : 1) : 0);
     m_titleClip->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
-    m_titleClip->setOpacity((drawer || idleHub) ? 1 - p : 1);
     // The title scrolls only when its visible slot is narrower than the text.
     // The drawer and idle hub hide the card, so the marquee rests there.
-    if (drawer || idleHub) {
+    if (drawer || idleHub || (!m_expanded && hasTasks && !hasMediaChip)) {
         if (m_marqueeActive) {
             m_marqueeActive = false;
             m_marqueeTimer.stop();
@@ -1847,17 +2283,34 @@ void IslandView::layout()
     } else {
         updateMarquee(m_expanded ? eTitleRect.width : collapsedTitleW);
     }
-    m_title->setGeometry({-m_marqueeOffset, 0, titleWidth, titleHeight});
-    if (m_titleFade) {
-        const bool fade = m_marqueeActive && !drawer && !idleHub && m_morphProgress < 0.5;
-        m_titleFade->setVisible(fade);
-        m_titleFade->setOpacity((drawer || idleHub) ? 1 - p : 1);
-        m_titleFade->setGeometry(m_titleClip->geometry());
+    const double activeTitleHeight = m_titleCompact ? barTitleHeight : titleHeight;
+    m_title->setGeometry({-m_marqueeOffset, 0, titleWidth, activeTitleHeight});
+    // The edge fade lives inside the label now: armed only while the marquee
+    // actually scrolls (a static title skips the layer entirely), over the
+    // clip slot's bounds.
+    const bool fade = m_marqueeActive && showTitle && !drawer && !idleHub;
+    m_title->maskArmed = fade && m_morphProgress < 0.5;
+    m_title->maskRect = ui::RectF{m_marqueeOffset, 0,
+                                  m_titleClip->geometry().width, activeTitleHeight};
+    m_title->maskScrollOffset = m_marqueeOffset;
+
+    // Bar labels (percent / +N) fade with the collapsed bar.
+    for (ui::Label *label : m_barLabels) {
+        const bool has = !label->text().empty() && p < 0.5;
+        label->setVisible(has);
+        label->setOpacity(has ? barOpacity : 0);
     }
+    // The collapsed media chip's play-ring and every non-media chip's ring
+    // are painted by paint(); the old secondary bubble and action view stay
+    // hidden, with m_barOverflowRect carrying the overflow hit area.
+    m_secondary->setVisible(false);
+    m_overflow->setVisible(false);
+    m_overflow->setEnabled(false);
+    m_overflow->setGeometry(cOverflowRect);
 
     // The expanded-only content crossfades in with the morph.
-    m_eyebrow->setVisible(hasEyebrow);
-    m_eyebrow->setOpacity(hasEyebrow ? cardFade : 0);
+    m_eyebrow->setVisible(showEyebrow);
+    m_eyebrow->setOpacity(showEyebrow ? cardFade : 0);
     m_eyebrow->setGeometry(eEyebrowRect);
     m_subtitle->setVisible(hasSubtitle);
     m_subtitle->setOpacity(hasSubtitle ? cardFade : 0);
@@ -1873,8 +2326,33 @@ void IslandView::layout()
     m_progressRemaining->setOpacity(showRemaining ? cardFade : 0);
     m_progressRemaining->setGeometry(eRemainingRect);
     m_progressRect = hasProgress ? eProgressRect : ui::RectF{};
-    m_visualizerRect = mediaCard ? visualizerRect : ui::RectF{};
-    m_audioRect = mediaCard ? eAudioRect : ui::RectF{};
+    // The expanded media card is now an editorial horizontal stack: the old
+    // 3-column sine visualizer and utility speaker icon are removed.
+    m_visualizerRect = ui::RectF{};
+    m_clock->setVisible(showClockChip);
+    m_clock->setOpacity(showClockChip ? 1.0 : 0.0);
+    m_clock->setGeometry(showClockChip ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
+    m_clockRect = showClockChip ? m_clock->geometry() : ui::RectF{};
+    // Compact active-task row labels inside the expanded media card.
+    for (size_t i = 0; i < m_taskTitles.size(); ++i) {
+        const bool shown = mediaCard && i < m_expandedTaskRings.size();
+        m_taskTitles[i]->setVisible(shown);
+        m_taskTitles[i]->setOpacity(shown ? cardFade : 0);
+        m_taskPercents[i]->setVisible(shown);
+        m_taskPercents[i]->setOpacity(shown ? cardFade : 0);
+        if (shown) {
+            const ui::RectF ring = m_expandedTaskRings[i];
+            constexpr double kTaskPercentW = 40;
+            constexpr double kTaskIconGap = 10;
+            const double contentW = rect.width - 2 * IslandMetrics::kContentPaddingH;
+            const double titleX = ring.x + ring.width + kTaskIconGap;
+            const double titleW = std::max(0.0, contentW - ring.width - kTaskIconGap - kTaskPercentW - 4);
+            const double textY = ring.y + (ring.height - kSubtitleHeight) / 2.0;
+            m_taskTitles[i]->setGeometry({titleX, textY, titleW, kSubtitleHeight});
+            m_taskPercents[i]->setGeometry({rect.width - IslandMetrics::kContentPaddingH - kTaskPercentW,
+                                              textY, kTaskPercentW, kSubtitleHeight});
+        }
+    }
 
     // The close button belongs to the card only: hidden and inert in the
     // drawer, the idle hub and the level HUD, so no invisible hit target sits
@@ -1938,18 +2416,6 @@ void IslandView::layout()
             v->setVisible(false);
     }
 
-    // The collapsed bar's secondary bubble, privacy dot and overflow cluster
-    // fade out as the expanded card fades in.
-    const double barOpacity = 1 - p;
-    const bool hasSecondary = m_slots.secondary && m_secondarySize.width > 0;
-    const bool hasOverflow = !m_slots.overflow.empty();
-    m_secondary->setVisible(hasSecondary);
-    m_secondary->setOpacity(hasSecondary ? barOpacity : 0);
-    m_secondary->setGeometry(cSecondaryRect);
-    m_overflow->setVisible(hasOverflow);
-    m_overflow->setOpacity(hasOverflow ? barOpacity : 0);
-    m_overflow->setEnabled(hasOverflow && p < 0.5);
-    m_overflow->setGeometry(cOverflowRect);
     m_clock->setVisible(showClockChip);
     m_clock->setOpacity(showClockChip ? 1.0 : 0.0);
     m_clock->setGeometry(showClockChip ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
@@ -1976,10 +2442,8 @@ void IslandView::paint(ui::Painter &painter)
     // and luminous border define the card on their own.
     painter.fillPath(shell, islandShellFill());
 
-    // The luminous border: a thin 1 px ring (the outer and inner outlines,
-    // even-odd) filled with the cyan -> violet -> magenta accent gradient at
-    // 35 % alpha, fading toward the panel seam so the island melts into the
-    // top panel instead of sitting on it as a detached card.
+    // A crisp 1 px subtle inner hairline border so the obsidian notch stays
+    // legible over bright and dark wallpapers without a neon outline.
     constexpr double kBorderWidth = 1.0;
     ui::Path ring;
     ring.setFillRule(ui::Path::FillRule::EvenOdd);
@@ -1990,18 +2454,66 @@ void IslandView::paint(ui::Painter &painter)
                                            std::max(IslandMetrics::kExpandedShoulderRadius - kBorderWidth, 0.0));
     inner.translate(kBorderWidth, kBorderWidth);
     ring.addPath(inner);
-    // The colour sweeps left-to-right while the alpha eases down toward the
-    // seam, so the border is strongest at the flush top and dissolves into
-    // the panel.
-    const double seamFade = std::clamp(IslandMetrics::kDockPanelHeight / std::max(bounds.height, 1.0), 0.0, 1.0);
-    ui::LinearGradient border;
-    border.start = {0, 0};
-    border.end = {bounds.width, 0};
-    const ui::Color accent = islandAccent();
-    border.stops = {{0.0, accent.withAlpha(0.35)},
-                    {0.5, accent.withAlpha(0.35 * (1.0 - seamFade * 0.4))},
-                    {1.0, accent.withAlpha(0.35 * (1.0 - seamFade * 0.7))}};
-    painter.fillPath(ring, border);
+    painter.fillPath(ring, islandSurfaceInk(0.10));
+
+    const double barFade = 1 - m_morphProgress;
+    // The collapsed multi-task notch: each module sits on a subtle chip, with
+    // the media chip's animated play-ring fallback and live waveform, and the
+    // download / file-copy chips' compact progress rings. Fades out with the
+    // morph into the expanded card.
+    const bool barIdleClock = m_slots.primary && m_slots.primary->id == "clock";
+    const bool hasBarTasks = !m_barPlan.items.empty();
+    if (barFade > 0.02 && hasBarTasks) {
+        const IslandTheme theme = islandTheme();
+        const bool hoveredNow = isHovered() && m_morphProgress < 0.5;
+        const ui::Color chipFill = hoveredNow ? theme.chipHover : theme.chip;
+        for (const ui::RectF &chip : m_barChips) {
+            painter.drawRoundedRect(chip, ui::RoundedShape{theme.chipRadius, 0, ui::Corners::Circular},
+                                     withAlpha(chipFill, barFade), 1,
+                                     withAlpha(theme.hairline, barFade));
+        }
+        if (m_clockRect.width > 0) {
+            const ui::RectF clockChip{m_clockRect.x - kClockChipPadH,
+                                       (bounds.height - theme.chipHeight) / 2.0,
+                                       m_clockRect.width + 2 * kClockChipPadH,
+                                       theme.chipHeight};
+            painter.drawRoundedRect(clockChip, ui::RoundedShape{theme.chipRadius, 0, ui::Corners::Circular},
+                                     withAlpha(chipFill, barFade), 1,
+                                     withAlpha(theme.hairline, barFade));
+        }
+        const double ringPhaseDegrees = m_ringPhase * 180.0 / 3.14159265358979323846;
+        const bool artReady = !m_art->source().empty()
+                            && m_art->status() == ui::ImageView::Status::Ready;
+        const double mediaEnergy = m_ringSpring
+                ? std::clamp(m_ringSpring->position(), 0.0, 1.0)
+                : (m_activity.wantsFrames ? 1.0 : 0.0);
+        for (size_t i = 0; i < m_barPlan.items.size() && i < m_barIcons.size(); ++i) {
+            const IslandBarItem &item = m_barPlan.items[i];
+            if (!item.activity)
+                continue;
+            if (item.role == IslandBarRole::Media) {
+                if (!artReady)
+                    paintPlayRing(painter, m_barIcons[i], theme, ringPhaseDegrees, mediaEnergy, barFade);
+            } else if (i < m_barRings.size() && m_barRings[i].width > 0) {
+                paintProgressRing(painter, m_barRings[i], item.activity->progress, theme, barFade);
+                const ui::Color ink = withAlpha(theme.textPrimary, barFade);
+                if (item.role == IslandBarRole::Download)
+                    paintDownloadIcon(painter, m_barRings[i], ink);
+                else
+                    paintCopyIcon(painter, m_barRings[i], ink);
+            }
+        }
+        if (m_barWaveRect.width > 0)
+            paintWaveform(painter, m_barWaveRect, theme, m_visualizerPhase, mediaEnergy, barFade);
+        if (m_barPlan.overflowCount > 0 && m_barOverflowRect.width > 0) {
+            const ui::RectF ringRect{
+                    m_barOverflowRect.x + kBarChipPadH,
+                    m_barOverflowRect.y
+                            + (m_barOverflowRect.height - IslandMetrics::kBarRingSize) / 2.0,
+                    IslandMetrics::kBarRingSize, IslandMetrics::kBarRingSize};
+            paintProgressRing(painter, ringRect, m_barPlan.overflowProgress, theme, barFade * 0.9);
+        }
+    }
 
     // The idle hub's furniture: a hairline down each column seam, the today
     // cell's 26 px gradient disc, a vector-bell fallback for notification cards
@@ -2027,7 +2539,7 @@ void IslandView::paint(ui::Painter &painter)
             const ui::RectF cell = m_hubDates[size_t(m_hubTodayCell)]->geometry();
             const double d = 26;
             const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
-            painter.fillRoundedRect(disc, d / 2.0, accent.withAlpha(hubFade));
+            painter.fillRoundedRect(disc, d / 2.0, islandAccent().withAlpha(hubFade));
         }
 
         // The notification fallback: where a card's app icon did not resolve, a
@@ -2090,16 +2602,9 @@ void IslandView::paint(ui::Painter &painter)
         }
     }
 
-    // The collapsed bar's secondary bubble and privacy micro-dot, drawn behind
-    // their views; they fade out as the expanded card fades in.
-    const double barFade = 1 - m_morphProgress;
+    // The collapsed bar's privacy micro-dot, drawn behind its views; it fades
+    // out as the expanded card fades in.
     if (barFade > 0.05) {
-        if (m_slots.secondary && m_secondarySize.width > 0) {
-            const ui::RectF g = m_secondary->geometry();
-            const ui::RectF bubble{g.x - 10, g.y - 5, g.width + 20, g.height + 10};
-            painter.fillRoundedRect(bubble, bubble.height / 2,
-                                    islandSurfaceInk(0.12 * barFade));
-        }
         if (m_slots.privacy && m_privacyRect.width > 0)
             paintPrivacyIcons(painter, *m_slots.privacy, m_privacyRect, kPrivacyIconSize, barFade);
         // The idle pill's notification furniture (State 01): the bell with its
@@ -2134,73 +2639,36 @@ void IslandView::paint(ui::Painter &painter)
         }
     }
 
-    // The media visualizer: layered sine-wave ribbons clipped to column 2, so
-    // they never bleed into the text or the controls. They drift while the
-    // activity wants frames and sit flatter (damped) when it does not. The
-    // sine fades to zero amplitude at the column's left and right edges.
-    if (mediaCard && m_visualizerRect.width > 0 && bounds.height > IslandMetrics::kCollapsedHeight + 8) {
-        constexpr double kPi = 3.14159265358979323846;
-        const ui::RectF zone = m_visualizerRect;
-        const double midY = zone.y + zone.height * 0.5;
-        const double baseAmp = zone.height * (m_activity.wants_frame_callback() ? 0.30 : 0.10);
-        const ui::Color accent = islandAccent();
+    // The media card's compact active-task rows (download / file-copy): a
+    // subtle hairline divider, then each row's ring + crisp vector icon and
+    // thin progress bar.
+    if (mediaCard && m_morphProgress > 0.05 && !m_expandedTaskItems.empty()) {
+        const IslandTheme theme = islandTheme();
         painter.save();
-        painter.clipRoundedRect(zone, 8);
-        for (int i = 0; i < 5; ++i) {
-            ui::Path wave;
-            const double amp = baseAmp * (1.0 - i * 0.12);
-            const double freq = 1.6 + i * 0.5;
-            const double phase = m_visualizerPhase * (1.0 + i * 0.25) + i * 1.1;
-            constexpr int kSteps = 48;
-            for (int s = 0; s <= kSteps; ++s) {
-                const double t = double(s) / kSteps;
-                const double x = zone.x + t * zone.width;
-                const double y = midY + std::sin(t * freq * 2.0 * kPi + phase) * amp * std::sin(t * kPi);
-                if (s == 0)
-                    wave.moveTo(x, y);
-                else
-                    wave.lineTo(x, y);
+        painter.multiplyOpacity(m_morphProgress);
+        painter.fillRect(m_expandedTaskDivider, islandSurfaceInk(0.10));
+        for (size_t i = 0; i < m_expandedTaskItems.size() && i < m_expandedTaskRings.size(); ++i) {
+            const IslandBarItem &item = m_expandedTaskItems[i];
+            if (!item.activity)
+                continue;
+            const ui::RectF ringRect = m_expandedTaskRings[i];
+            paintProgressRing(painter, ringRect, item.activity->progress, theme, 1.0);
+            const ui::Color ink = theme.textPrimary;
+            if (item.role == IslandBarRole::Download)
+                paintDownloadIcon(painter, ringRect, ink);
+            else
+                paintCopyIcon(painter, ringRect, ink);
+            if (i < m_expandedTaskBars.size() && m_expandedTaskBars[i].width > 0) {
+                const ui::RectF bar = m_expandedTaskBars[i];
+                painter.fillRoundedRect(bar, bar.height / 2.0, islandSurfaceInk(0.16));
+                const double fill = std::clamp(item.activity->progress / 100.0, 0.0, 1.0);
+                if (fill > 0) {
+                    painter.fillRoundedRect({bar.x, bar.y, bar.width * fill, bar.height},
+                                             bar.height / 2.0, islandAccent());
+                }
             }
-            painter.strokePath(wave, accent.withAlpha(0.5 - i * 0.07), 1.6);
         }
         painter.restore();
-    }
-
-    // The collapsed pill's mini visualizer: a compact pair of sine ribbons
-    // beside a media pill's title, drifting while the track plays and damping
-    // to a still line when it does not. It fades out as the island expands
-    // into the card, where the full visualizer takes over.
-    if (m_miniVisRect.width > 0 && m_morphProgress < 0.9) {
-        constexpr double kPi = 3.14159265358979323846;
-        const ui::RectF zone = m_miniVisRect;
-        const double midY = zone.y + zone.height / 2.0;
-        const double amp = zone.height * 0.36 * (1.0 - m_morphProgress)
-            * (m_activity.wants_frame_callback() ? 1.0 : 0.35);
-        painter.save();
-        painter.clipRoundedRect(zone, 7);
-        for (int i = 0; i < 2; ++i) {
-            ui::Path wave;
-            const double freq = 1.8 + i * 0.7;
-            const double phase = m_visualizerPhase * (1.2 + i * 0.3) + i * 1.4;
-            constexpr int kSteps = 24;
-            for (int s = 0; s <= kSteps; ++s) {
-                const double t = double(s) / kSteps;
-                const double x = zone.x + t * zone.width;
-                const double y = midY + std::sin(t * freq * 2.0 * kPi + phase) * amp * std::sin(t * kPi);
-                if (s == 0)
-                    wave.moveTo(x, y);
-                else
-                    wave.lineTo(x, y);
-            }
-            painter.strokePath(wave, islandAccent().withAlpha(i == 0 ? 0.55 : 0.36), 1.4);
-        }
-        painter.restore();
-    }
-
-    // The utility audio-output icon: a small speaker tinted #A0A8BE below the
-    // media card's controls, marking the audio output they drive.
-    if (mediaCard && m_audioRect.width > 0) {
-        painter.drawSvg(audioIconFile(), m_audioRect, islandMutedText());
     }
 
     // The icon fallback: for media, a prominent cyan -> violet gradient
@@ -2211,7 +2679,7 @@ void IslandView::paint(ui::Painter &painter)
     // entirely — no stray disc on the pill or behind the hub.
     const bool idleClock = m_activity.id == "clock";
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
-    if (m_iconRect.width > 0 && !idleClock) {
+    if (m_iconRect.width > 0 && !idleClock && m_morphProgress > 0.05) {
         if (m_activity.levelHud) {
             // The level HUD's icon: the shell's own SVG, white over the dark
             // glass, centred in the icon box.
@@ -2235,8 +2703,9 @@ void IslandView::paint(ui::Painter &painter)
             // deliberately carries no play/pause glyph, since the card's
             // primary button already shows that state.
             const ui::RectF tile = m_iconRect;
-            const ui::Color tileFill = islandDark() ? ui::Color::rgb(0x161A28u).withAlpha(0.92)
-                                                     : ui::Color::rgb(0xE9ECF4u).withAlpha(0.95);
+            painter.save();
+            painter.multiplyOpacity(m_morphProgress);
+            const ui::Color tileFill = ui::Color::rgb(0x161A28u).withAlpha(0.92);
             painter.fillRoundedRect(tile, 10, tileFill);
             painter.strokeRoundedRect(tile, 10, islandSurfaceInk(0.10), 1);
             const std::string note = panel::artwork("media-cover", islandDark());
@@ -2246,6 +2715,7 @@ void IslandView::paint(ui::Painter &painter)
                                           tile.y + (tile.height - side) / 2.0, side, side};
                 painter.drawSvg(note, noteRect, islandAccent());
             }
+            painter.restore();
         } else if (m_art->source().empty()) {
             painter.fillEllipse(m_iconRect, icon);
         }
@@ -2293,22 +2763,11 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
         m_lastLevelFraction = -1;
         levelAt(event);
         return;
-    } else if (m_expanded && m_visualizerRect.width > 0 && inRect(m_visualizerRect, event.position)) {
-        // The waveform is a decorative visualizer, not a scrubber: dragging
-        // over it must neither seek nor collapse the card.
-        return;
-    } else if (m_morphProgress < 0.5 && m_slots.secondary && m_secondarySize.width > 0
-               && inRect(ui::RectF{m_secondary->geometry().x - 10, m_secondary->geometry().y - 5,
-                                   m_secondary->geometry().width + 20, m_secondary->geometry().height + 10},
-                         event.position)) {
-        // The secondary bubble's hit area is its bubble, a little past the label.
-        if (onSecondaryTaken)
-            onSecondaryTaken();
     } else if (m_morphProgress < 0.5 && m_slots.privacy && inRect(m_privacyRect, event.position)) {
         if (onPrivacyTaken)
             onPrivacyTaken();
-    } else if (m_morphProgress < 0.5 && !m_slots.overflow.empty()
-               && inRect(m_overflow->geometry(), event.position)) {
+    } else if (m_morphProgress < 0.5 && m_barOverflowRect.width > 0
+               && inRect(m_barOverflowRect, event.position)) {
         if (onOverflowTaken)
             onOverflowTaken();
     } else if (onPressed) {
@@ -2404,8 +2863,26 @@ void IslandView::levelAt(const ui::PointerEvent &event)
 
 void IslandView::hoverChanged()
 {
+    const bool hovered = isHovered();
+    if (window()) {
+        if (!m_breath) {
+            m_breath = std::make_unique<IslandBreath>(window());
+            m_breath->onBreath = [this] {
+                m_breathValue = m_breath ? m_breath->position() : 0.0;
+                computeGeometry();
+                m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
+                if (onGeometryChanged)
+                    onGeometryChanged(m_drawn);
+                requestLayout();
+                requestPaint();
+            };
+        }
+        // Hover only breathes the collapsed notch; an expanded island ignores
+        // pointer overshoot so it never twitches while the card is open.
+        m_breath->setHovered(!m_expanded && hovered);
+    }
     if (onHoverChanged)
-        onHoverChanged(isHovered());
+        onHoverChanged(hovered);
 }
 
 } // namespace bayu::shell
