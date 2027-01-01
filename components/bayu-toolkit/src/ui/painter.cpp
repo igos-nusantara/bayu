@@ -18,6 +18,7 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkRRect.h"
+#include "include/core/SkBlendMode.h"
 #include "include/effects/SkGradient.h"
 
 #include "ui/icon_loader.h"
@@ -256,6 +257,34 @@ void Painter::strokePath(const Path& path, Color color, double width, LineCap ca
         break;
     }
     m_canvas->drawPath(toSkPath(path), paint);
+}
+
+void Painter::beginLayer(const RectF& rect)
+{
+    m_lastLayerWidth = rect.width;
+    m_lastLayerHeight = rect.height;
+    const SkRect layerBounds = toSkRect(snappedRect(rect));
+    m_canvas->saveLayer(&layerBounds, nullptr);
+}
+
+void Painter::endHorizontalAlphaFade(double solidEnd)
+{
+    // The layer's device bounds, as beginLayer snapped them.
+    const SkRect bounds = SkRect::MakeXYWH(SkScalar(m_offset.x), SkScalar(m_offset.y),
+                                           SkScalar(m_lastLayerWidth * m_scale),
+                                           SkScalar(m_lastLayerHeight * m_scale));
+    const SkPoint points[2] = {{bounds.fLeft, 0}, {bounds.fRight, 0}};
+    SkColor4f colors[2] = {{0, 0, 0, 1}, {0, 0, 0, 1}};
+    SkScalar positions[2] = {SkScalar(solidEnd), 1.0f};
+    const SkGradient::Colors spec(SkSpan<const SkColor4f>(colors, 2),
+                                  SkSpan<const float>(positions, 2),
+                                  SkTileMode::kClamp);
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setBlendMode(SkBlendMode::kDstIn);
+    paint.setShader(SkShaders::LinearGradient(points, SkGradient(spec, SkGradient::Interpolation())));
+    m_canvas->drawRect(bounds, paint);
+    m_canvas->restore();
 }
 
 void Painter::drawSvg(const std::string& file, const RectF& rect, std::optional<Color> tint)
