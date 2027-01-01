@@ -62,6 +62,8 @@ public:
     bool maskArmed = false;
     ui::RectF maskRect;
     double maskScrollOffset = 0;
+    // Surface color of the pill/capsule for edge-fade overlay.
+    ui::Color fadeColor;
 
 protected:
     void paint(ui::Painter &painter) override
@@ -70,15 +72,35 @@ protected:
             Label::paint(painter);
             return;
         }
-        // The text first, into the layer.
-        painter.beginLayer(maskRect);
+        painter.save();
+        painter.clip(maskRect);
+        
+        // Draw the text first.
         Label::paint(painter);
-        // Then the layer comes back with a kDstIn alpha gradient: opaque from
-        // the leading fade's end on, fading to transparent at the leading
-        // edge when the text has scrolled past the slot's start.
+        
+        // Overlay horizontal edge-fade strips: surface color to transparent.
         const double fadeW = std::min(18.0, maskRect.width * 0.25);
         const bool fadeLeft = maskScrollOffset > 0.5;
-        painter.endHorizontalAlphaFade(fadeLeft ? fadeW / maskRect.width : 1.0);
+        
+        if (fadeLeft) {
+            // Left edge fade: surface color at left edge, transparent at fadeW.
+            ui::LinearGradient leftGradient{
+                {maskRect.x, maskRect.y},
+                {maskRect.x + fadeW, maskRect.y},
+                {{0.0, fadeColor}, {1.0, fadeColor.withAlpha(0)}}};
+            painter.fillRoundedRect(
+                {maskRect.x, maskRect.y, fadeW, maskRect.height}, 0, leftGradient);
+        } else {
+            // Right edge fade: surface color at right edge, transparent at width - fadeW.
+            ui::LinearGradient rightGradient{
+                {maskRect.x + maskRect.width - fadeW, maskRect.y},
+                {maskRect.x + maskRect.width, maskRect.y},
+                {{0.0, fadeColor}, {1.0, fadeColor.withAlpha(0)}}};
+            painter.fillRoundedRect(
+                {maskRect.x + maskRect.width - fadeW, maskRect.y, fadeW, maskRect.height}, 0, rightGradient);
+        }
+        
+        painter.restore();
     }
 };
 

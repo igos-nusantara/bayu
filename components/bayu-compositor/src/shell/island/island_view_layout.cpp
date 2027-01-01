@@ -645,12 +645,13 @@ void IslandView::layout()
     m_title->setGeometry({-m_marqueeOffset, 0, titleWidth, activeTitleHeight});
     // The edge fade lives inside the label now: armed only while the marquee
     // actually scrolls (a static title skips the layer entirely), over the
-    // clip slot's bounds.
+    // clip slot's bounds. Use pill surface color for the fade overlay.
     const bool fade = m_marqueeActive && showTitle && !drawer && !idleHub;
     m_title->maskArmed = fade && m_morphProgress < 0.5;
     m_title->maskRect = ui::RectF{m_marqueeOffset, 0,
                                   m_titleClip->geometry().width, activeTitleHeight};
     m_title->maskScrollOffset = m_marqueeOffset;
+    m_title->fadeColor = islandShellFill();
 
     // Bar labels (percent / +N) fade with the collapsed bar.
     for (ui::Label *label : m_barLabels) {

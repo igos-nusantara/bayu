@@ -22,6 +22,8 @@
 #include "shell/osd/osd.h"
 #include "shell/shell.h"
 
+#include <memory>
+
 namespace bayu::base::dbus {
 class Object;
 }
@@ -39,6 +41,13 @@ IslandActivity makeTimerActivity(int64_t remainingMs);
 
 class ShellWindow;
 class ControlCenterServices;
+class DownloadsMonitor;
+class FileOperationsMonitor;
+class NotificationUi;
+class Osd;
+class ScreenCapture;
+class UpdateMonitor;
+struct IslandMonitorHooks;
 
 // The island's state in the activity state machine. Every transition between
 // them is driven by island_spring.h and stays interruptible mid-flight.
@@ -135,6 +144,21 @@ public:
     // still emitted. A "close" action is reported after the activity has
     // been hidden.
     std::function<bool(const std::string &activityId, const std::string &actionId)> onActivityAction;
+
+    // The shell-side island wiring (island_services.cpp): builds and owns the
+    // file-operations, downloads and updates monitors, wires their activities
+    // and the recording/agent-control/privacy mirrors, and registers/starts
+    // them. Returns the monitors' bundle for the destructor's teardown order.
+    struct Monitors {
+        std::unique_ptr<FileOperationsMonitor> fileOperations;
+        std::unique_ptr<DownloadsMonitor> downloads;
+        std::unique_ptr<UpdateMonitor> updates;
+    };
+    static Monitors attachMonitors(Shell *shell, Island *island, NotificationUi *notifications,
+                                   ScreenCapture *screenshot, Osd *osd, UpdateMonitor *updates,
+                                   const std::string &settingsPath);
+    // Registers and starts the monitors (skipped for a development instance).
+    static void startMonitors(Monitors &monitors, Island *island);
 
     const IslandActivity &activity() const { return m_current; }
     bool hasActivity() const { return !m_activities.empty(); }

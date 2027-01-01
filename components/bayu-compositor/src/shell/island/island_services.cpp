@@ -12,15 +12,42 @@
 #include "base/locale.h"
 #include "shell/controlcenter/control_center_services.h"
 #include "base/dbus.h"
+#include "shell/downloads/downloads_monitor.h"
+#include "shell/fileops/file_operations_monitor.h"
 #include "shell/island/island_theme.h"
 #include "shell/island/island_view.h"
-#include "ui/animation.h"
+#include "shell/notification/notification_models.h"
+#include "shell/notification/notification_ui.h"
+#include "shell/notification/notifications.h"
+#include "shell/osd/osd.h"
+#include "shell/screenshot/screen_capture.h"
 #include "shell/shell_window.h"
+#include "shell/updates/update_monitor.h"
+#include "ui/animation.h"
 #include "ui/theme.h"
 
 namespace bayu::shell {
 
 using bayu::i18n::tr;
+
+// The bell-badge subscriptions (rowsInserted/rowsRemoved/modelReset), held by
+// the Shell as a component so they die with the island's dependencies.
+class IslandMonitorSubscriptions : public Component
+{
+public:
+    IslandMonitorSubscriptions(Island *island, NotificationHistory &history)
+    {
+        m_subscriptions.push_back(history.rowsInserted.connect(
+            [island](int, int) { island->refreshIdleBadge(); }));
+        m_subscriptions.push_back(history.rowsRemoved.connect(
+            [island](int, int) { island->refreshIdleBadge(); }));
+        m_subscriptions.push_back(history.modelReset.connect(
+            [island] { island->refreshIdleBadge(); }));
+    }
+
+private:
+    std::vector<base::Subscription> m_subscriptions;
+};
 
 // --- Island: external services, data wiring & actions ---
 
@@ -596,6 +623,86 @@ void Island::applyOptimisticPlayback(bool playing)
     // Rebuild the card from the mutated activity so the toggle's bound
     // callback carries the new command id for the very next click.
     refreshSlots();
+}
+
+// --- Island: shell-side monitor wiring (moved out of compositor_shell.cpp) ---
+
+Island::Monitors Island::attachMonitors(Shell *shell, Island *island, NotificationUi *notifications,
+                                        ScreenCapture *screenshot, Osd *osd, UpdateMonitor *updates,
+                                        const std::string &settingsPath)
+{
+    Monitors monitors;
+    base::dbus::Connection *bus = shell->bus();
+
+    // The file manager's operations (copy/move/delete/archive) as island live
+    // activities, with a Cancel action wired back to the task.
+    monitors.fileOperations = std::make_unique<FileOperationsMonitor>(bus);
+    monitors.fileOperations->showActivity = [island](const IslandActivity &activity) {
+        island->showActivity(activity);
+    };
+    monitors.fileOperations->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
+    // Downloads registered over org.bayu.Downloads (and the system update
+    // download) as island live activities, with a Cancel action wired back.
+    monitors.downloads = std::make_unique<DownloadsMonitor>(bus);
+    monitors.downloads->showActivity = [island](const IslandActivity &activity) {
+        island->showActivity(activity);
+    };
+    monitors.downloads->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
+    island->onActivityAction = [fileOperations = monitors.fileOperations.get(),
+                                downloads = monitors.downloads.get()](const std::string &activityId,
+                                                                      const std::string &actionId) {
+        if (downloads->handleAction(activityId, actionId))
+            return true;
+        return fileOperations->handleAction(activityId, actionId);
+    };
+
+    // The collapsed pill's bell badge follows the notification history.
+    auto &history = notifications->notifications().history();
+    shell->addComponent(std::make_unique<IslandMonitorSubscriptions>(island, history));
+
+    // The internal triggers, as the status bar's stop buttons.
+    island->setRecording(screenshot->isRecording());
+    screenshot->recordingChanged.connect(
+            [island, screenshot] { island->setRecording(screenshot->isRecording()); });
+    island->setLevelSource(osd);
+
+    // The system update download shows on the island's download card.
+    monitors.updates.reset(updates);
+    auto updateDownloadId = std::make_shared<std::string>();
+    monitors.updates->downloadProgress = [downloads = monitors.downloads.get(),
+                                          updateDownloadId](const std::string &package, int percentage) {
+        base::dbus::VariantMap properties;
+        properties["name"] = package;
+        properties["progress"] = double(std::clamp(percentage, 0, 100));
+        if (updateDownloadId->empty())
+            *updateDownloadId = downloads->create(properties);
+        else
+            downloads->update(*updateDownloadId, properties);
+    };
+    monitors.updates->downloadFinished = [downloads = monitors.downloads.get(), updateDownloadId](
+                                                 bool success, bool canceled, const std::string &error) {
+        if (updateDownloadId->empty())
+            return;
+        downloads->finish(*updateDownloadId, canceled, canceled || success ? std::string() : error);
+        updateDownloadId->clear();
+    };
+    monitors.downloads->onCancelRequested = [updates = monitors.updates.get(),
+                                             updateDownloadId](const std::string &id) {
+        if (!updateDownloadId->empty() && *updateDownloadId == id)
+            updates->cancelDownload();
+    };
+    return monitors;
+}
+
+void Island::startMonitors(Monitors &monitors, Island *island)
+{
+    // A development instance must not take the session's services over.
+    if (!island->m_shell->compositor())
+        return;
+    monitors.updates->registerService();
+    monitors.updates->start();
+    monitors.fileOperations->start();
+    monitors.downloads->registerService();
 }
 
 } // namespace bayu::shell

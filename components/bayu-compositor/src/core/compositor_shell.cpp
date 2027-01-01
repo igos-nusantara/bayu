@@ -66,6 +66,7 @@
 #include "shell/launcher/launcher_window.h"
 #include "shell/menubar/menu_bar_view.h"
 #include "shell/osd/osd.h"
+#include "shell/downloads/downloads_monitor.h"
 #include "shell/fileops/file_operations_monitor.h"
 #include "shell/island/island.h"
 #include "shell/screenshot/screen_capture.h"
@@ -684,7 +685,6 @@ void CompositorShell::initShell()
     // presentation to the island while the matching control is turned on.
     // When the island cannot show a level, the OSD shows its own window.
     osd->presenter = [island](shell::Osd::Kind kind) { return island->showLevelHud(kind); };
-    island->setLevelSource(osd);
     auto dock = std::make_unique<shell::Dock>(environment.bus, m_shell->tasks(), m_shell->launcher(),
                                               preferencesFile("shell"));
     shell::Dock *dockService = dock.get();
@@ -724,8 +724,7 @@ void CompositorShell::initShell()
         island->setAgentControl(m_computerControl->isActive());
         m_shellSubscriptions.push_back(m_computerControl->activeChanged.connect(
                 [island](bool active) { island->setAgentControl(active); }));
-    }
-    bar->setMenuBar(std::make_unique<shell::MenuBarView>(m_shell.get(), bar->menuBarHost()));
+    }    bar->setMenuBar(std::make_unique<shell::MenuBarView>(m_shell.get(), bar->menuBarHost()));
     bar->setTiling(m_windowManager.tiling()->isActiveDeskTiled());
     bar->onToggleTiling = [this] { m_windowManager.tiling()->toggleActiveDesk(); };
     m_shellSubscriptions.push_back(m_windowManager.tiling()->changed.connect(
@@ -734,9 +733,6 @@ void CompositorShell::initShell()
     bar->onStopRecording = [screenshot] { screenshot->stopRecording(); };
     m_shellSubscriptions.push_back(screenshot->recordingChanged.connect(
             [bar, screenshot] { bar->setRecording(screenshot->isRecording()); }));
-    island->setRecording(screenshot->isRecording());
-    m_shellSubscriptions.push_back(screenshot->recordingChanged.connect(
-            [island, screenshot] { island->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
             shell::ControlCenter::create(m_shell.get(), bar->statusBar(), &notifications->notifications().settings()));
     // The island mirrors the session's media (Now Playing), privacy and power
@@ -779,35 +775,6 @@ void CompositorShell::initShell()
         if (m_nightLight)
             m_nightLight->animateTo(on ? 1.0 : 0.0, std::chrono::milliseconds(600));
     };
-    // The file manager's operations (copy/move/delete/archive) as island live
-    // activities, with a Cancel action wired back to the task.
-    m_fileOperations = std::make_unique<shell::FileOperationsMonitor>(environment.bus);
-    shell::FileOperationsMonitor *fileOperations = m_fileOperations.get();
-    m_fileOperations->showActivity = [island](const shell::IslandActivity &activity) {
-        island->showActivity(activity);
-    };
-    m_fileOperations->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
-    // Downloads registered over org.bayu.Downloads (and the system update
-    // download) as island live activities, with a Cancel action wired back.
-    m_downloads = std::make_unique<shell::DownloadsMonitor>(environment.bus);
-    shell::DownloadsMonitor *downloads = m_downloads.get();
-    m_downloads->showActivity = [island](const shell::IslandActivity &activity) {
-        island->showActivity(activity);
-    };
-    m_downloads->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
-    island->onActivityAction = [fileOperations, downloads](const std::string &activityId,
-                                                            const std::string &actionId) {
-        if (downloads->handleAction(activityId, actionId))
-            return true;
-        return fileOperations->handleAction(activityId, actionId);
-    };
-    // The collapsed pill's bell badge follows the notification history.
-    m_shellSubscriptions.push_back(notifications->notifications().history().rowsInserted.connect(
-        [island](int, int) { island->refreshIdleBadge(); }));
-    m_shellSubscriptions.push_back(notifications->notifications().history().rowsRemoved.connect(
-        [island](int, int) { island->refreshIdleBadge(); }));
-    m_shellSubscriptions.push_back(notifications->notifications().history().modelReset.connect(
-        [island] { island->refreshIdleBadge(); }));
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(
@@ -845,30 +812,12 @@ void CompositorShell::initShell()
     m_updates->openSystemUpdates = [shellPointer] { shellPointer->openSettings({"-m", "updates"}); };
     m_updates->openAppUpdates = [] { shell::ApplicationLauncher::startDetached("bayu-store", {"--updates"}); };
     m_updates->restart = [statusBarService] { statusBarService->powerActions().reboot(); };
-    // The system update download shows on the island's download card.
-    auto updateDownloadId = std::make_shared<std::string>();
-    shell::UpdateMonitor *updates = m_updates.get();
-    m_updates->downloadProgress = [downloads, updateDownloadId](const std::string &package, int percentage) {
-        base::dbus::VariantMap properties;
-        properties["name"] = package;
-        properties["progress"] = double(std::clamp(percentage, 0, 100));
-        if (updateDownloadId->empty())
-            *updateDownloadId = downloads->create(properties);
-        else
-            downloads->update(*updateDownloadId, properties);
-    };
-    m_updates->downloadFinished = [downloads, updateDownloadId](bool success, bool canceled,
-                                                                 const std::string &error) {
-        if (updateDownloadId->empty())
-            return;
-        downloads->finish(*updateDownloadId, canceled, canceled || success ? std::string() : error);
-        updateDownloadId->clear();
-    };
-    m_downloads->onCancelRequested = [updates, updateDownloadId](const std::string &id) {
-        if (!updateDownloadId->empty() && *updateDownloadId == id)
-            updates->cancelDownload();
-    };
     bar->setUpdates(m_updates.get());
+    // The island's monitor wiring, after the update monitor exists: the
+    // system update download shows on the island's download card.
+    m_islandMonitors = shell::Island::attachMonitors(m_shell.get(), island, notifications,
+                                                     screenshot, osd, m_updates.get(),
+                                                     preferencesFile("shell"));
     // A development instance must not take the session's services over.
     if (!m_options.noDrm) {
         osd->registerService();
@@ -880,10 +829,7 @@ void CompositorShell::initShell()
         notifications->registerServices();
         launcherService->registerService();
         statusBarService->registerServices();
-        m_updates->registerService();
-        m_updates->start();
-        m_fileOperations->start();
-        m_downloads->registerService();
+        shell::Island::startMonitors(m_islandMonitors, island);
     }
 }
 
@@ -1476,8 +1422,7 @@ CompositorShell::~CompositorShell()
     m_wallpaper = nullptr;
     // The file-operations and downloads monitors feed the island; they go
     // before the shell that owns it.
-    m_downloads.reset();
-    m_fileOperations.reset();
+    m_islandMonitors = {};
     m_shell.reset();
     m_windowCycle.reset();
     m_inputManager.setGestureFilter(nullptr);

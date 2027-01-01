@@ -44,6 +44,7 @@
 #include "wm/shadow_controller.h"
 #include "wm/window_manager.h"
 #include "wm/wm_shadow_controller_delegate.h"
+#include "shell/island/island.h"
 
 struct wl_global;
 
@@ -100,9 +101,9 @@ class FileOperationsMonitor;
 class Wallpaper;
 class Shell;
 class UpdateMonitor;
+class Island;
 struct ScreenCaptureServices;
 }
-
 namespace switcher {
 class SwitcherView;
 }
@@ -302,12 +303,9 @@ private:
     // Outlives the shell, whose bar shows it.
     std::unique_ptr<shell::UpdateMonitor> m_updates;
     std::unique_ptr<shell::Shell> m_shell;
-    // Mirrors file operations into the island; dies before the shell whose
-    // island it feeds.
-    std::unique_ptr<shell::FileOperationsMonitor> m_fileOperations;
-    // Mirrors downloads into the island; dies before the shell whose island
-    // it feeds.
-    std::unique_ptr<shell::DownloadsMonitor> m_downloads;
+    // The island's monitors (file operations, downloads): owned as one bundle
+    // by the island wiring helper; they die before the shell they feed.
+    shell::Island::Monitors m_islandMonitors;
     // The shell's desktop background; the startup cover waits for it.
     shell::Wallpaper *m_wallpaper = nullptr;
     std::unique_ptr<accelerators::AcceleratorConfiguration> m_acceleratorConfiguration;

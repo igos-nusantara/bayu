@@ -51,7 +51,9 @@ add_library(bayu-shell-island STATIC
     src/shell/island/island_painters.h
     src/shell/island/island_view.h
 )
-target_link_libraries(bayu-shell-island PUBLIC bayu-shell bayu-shell-osd)
+target_link_libraries(bayu-shell-island PUBLIC bayu-shell bayu-shell-osd
+    bayu-shell-fileops bayu-shell-downloads bayu-shell-statusbar-view
+    bayu-shell-notification-view bayu-shell-screenshot)
 target_link_libraries(bayu-compositor PRIVATE bayu-shell-island)
 
 # The file manager's operations (copy/move/delete/archive) mirrored into the

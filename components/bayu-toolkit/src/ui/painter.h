@@ -121,16 +121,6 @@ public:
     void strokePath(const Path& path, Color color, double width, LineCap cap = LineCap::Round,
                     LineJoin join = LineJoin::Round);
 
-    // Starts drawing into an offscreen layer covering `rect` (logical, in the
-    // painter's current coordinates) instead of the canvas; the layer replaces
-    // the canvas content when restore() closes it.
-    void beginLayer(const RectF& rect);
-    // Ends a layer begun with beginLayer(), drawing it back with the alpha of
-    // a horizontal gradient over the layer's bounds: fully opaque from the
-    // fraction `solidEnd` of the width on (1 = no leading fade), fading to
-    // transparent at the leading edge.
-    void endHorizontalAlphaFade(double solidEnd);
-
     // An SVG file rasterised at the device size of the rect, which it fills;
     // a single-colour drawing takes the tint where it has coverage.
     void drawSvg(const std::string& file, const RectF& rect, std::optional<Color> tint = std::nullopt);
@@ -149,8 +139,6 @@ private:
     PointF m_offset;
     double m_opacity = 1;
     std::vector<State> m_saved;
-    double m_lastLayerWidth = 0;
-    double m_lastLayerHeight = 0;
 };
 
 } // namespace bayu::ui
