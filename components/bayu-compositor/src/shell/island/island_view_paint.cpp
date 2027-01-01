@@ -119,77 +119,51 @@ void IslandView::paint(ui::Painter &painter)
             paintProgressRing(painter, ringRect, m_barPlan.overflowProgress, theme, barFade * 0.9);        }
     }
 
-    // The idle hub's furniture: a hairline down each column seam, the today
-    // cell's 26 px gradient disc, a vector-bell fallback for notification cards
-    // without an icon, and the battery glyph beside the status row. All fade in
-    // with the morph, so none sits on the collapsed bar.
+    // The idle hub's furniture (State 02 v3): top-bar hairline, segmented-tab
+    // capsule, battery pill, bento card surfaces, scrubbed media track, live
+    // task progress, calendar cards, dynamic today disc and the notification
+    // bell fallback. All fade in with the morph.
     if (m_expansion == IslandExpansion::IdleHub && m_morphProgress > 0.5) {
         const double hubFade = (m_morphProgress - 0.5) * 2.0;
-        // The same content-driven column widths the layout uses, so the seams
-        // fall exactly between the columns.
-        double col1W, col2W, col3W;
-        m_idleHub.columnWidths(col1W, col2W, col3W);
-        const double seamY = IslandMetrics::kContentPaddingV;
-        const double seamH = bounds.height - 2 * IslandMetrics::kContentPaddingV;
-        const double seam1 = IslandMetrics::kContentPaddingH + col1W + IslandMetrics::kIdleHubColGap / 2.0;
-        const double seam2 = seam1 + IslandMetrics::kIdleHubColGap + col2W;
-        for (double seamX : {seam1, seam2}) {
-            painter.fillRoundedRect(ui::RectF{seamX - 0.5, seamY, 1, seamH}, 0.5,
-                                    islandSurfaceInk(0.08 * hubFade));
+        const double pad = 16;
+        const double topH = m_idleHub.topBarHeight();
+
+        // Top-bar bottom hairline.
+        painter.fillRect(ui::RectF{pad, topH - 1, std::max(0.0, bounds.width - 2 * pad), 1},
+                         islandSurfaceInk(0.08 * hubFade));
+
+        // Segmented-tab capsule behind the three tab pills.
+        if (!m_idleHub.tabRects().empty()) {
+            double x0 = m_idleHub.tabRects().front().x;
+            double y0 = m_idleHub.tabRects().front().y;
+            double x1 = x0 + m_idleHub.tabRects().front().width;
+            double y1 = y0 + m_idleHub.tabRects().front().height;
+            for (const ui::RectF &r : m_idleHub.tabRects()) {
+                x0 = std::min(x0, r.x);
+                y0 = std::min(y0, r.y);
+                x1 = std::max(x1, r.x + r.width);
+                y1 = std::max(y1, r.y + r.height);
+            }
+            const ui::RectF capsule{x0 - 3, y0 - 2, x1 - x0 + 6, y1 - y0 + 4};
+            painter.drawRoundedRect(capsule, ui::RoundedShape{capsule.height / 2.0, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.05 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
         }
 
-        // Today: a 26 px accent disc behind the bold date.
-        if (m_idleHub.todayCell() >= 0 && m_idleHub.todayCell() < 42) {
-            const ui::RectF cell = m_idleHub.dateCell(m_idleHub.todayCell())->geometry();
-            const double d = 26;
-            const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
-            painter.fillRoundedRect(disc, d / 2.0, islandAccent().withAlpha(hubFade));
-        }
-
-        // The notification fallback: where a card's app icon did not resolve, a
-        // 28 px rounded square with a crisp vector bell stands in, so the left
-        // edge is never a blank gap.
-        for (size_t i = 0; i < m_idleHub.notifRowCount(); ++i) {
-            if (!m_idleHub.notifRow(i)->isVisible() || !m_idleHub.notifIcon(i)->source().empty())
-                continue;
-            const ui::RectF r = m_idleHub.notifRow(i)->geometry();
-            const double side = 28;
-            const ui::RectF box{r.x + 10, r.y + (r.height - side) / 2.0, side, side};
-            painter.drawRoundedRect(box, ui::RoundedShape{8, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.08 * hubFade), 1,
-                                    islandSurfaceInk(0.10 * hubFade));
-            // A small bell centred in the box.
-            const double bcx = box.x + side / 2.0;
-            const double bcy = box.y + side / 2.0;
-            ui::Path bell;
-            bell.moveTo(bcx - 5, bcy + 3);
-            bell.cubicTo(bcx - 5, bcy - 1, bcx - 5, bcy - 6, bcx, bcy - 6);
-            bell.cubicTo(bcx + 5, bcy - 6, bcx + 5, bcy - 1, bcx + 5, bcy + 3);
-            bell.lineTo(bcx - 5, bcy + 3);
-            bell.close();
-            painter.fillPath(bell, islandMutedText().withAlpha(hubFade));
-            painter.fillEllipse(ui::RectF{bcx - 1.5, bcy + 3.5, 3, 3},
-                                islandMutedText().withAlpha(hubFade));
-        }
-
-        // The battery: an 18x10 rounded outline with a terminal nub, a dynamic
-        // fill bar and a tiny lightning bolt while charging — 8 px left of the
-        // status label.
-        if (m_idleHub.batteryLabel()->isVisible()) {
-            const ui::RectF label = m_idleHub.batteryLabel()->geometry();
-            const ui::RectF bat{label.x - 8 - 18, label.y + (label.height - 10) / 2.0, 18, 10};
+        // Battery pill: rounded container + 16x9 glyph with nub and fill.
+        if (m_idleHub.quickRects().size() >= 5) {
+            const ui::RectF pill = m_idleHub.quickRects()[4];
+            painter.drawRoundedRect(pill, ui::RoundedShape{pill.height / 2.0, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.05 * hubFade), 1, islandSurfaceInk(0.08 * hubFade));
+            const ui::RectF bat{pill.x + 8, pill.y + (pill.height - 10) / 2.0, 16, 10};
             const ui::Color batInk = islandMutedText().withAlpha(hubFade);
             ui::Path outline;
             outline.addRoundedRect(bat, 2.5, 2.5);
             painter.fillPath(outline.stroked(1.2, ui::LineCap::Round, ui::LineJoin::Round), batInk);
-            // The terminal nub.
-            painter.fillRect(ui::RectF{bat.x + bat.width, bat.y + 3, 1.5, 4}, batInk);
-            // The dynamic fill bar: green when healthy, amber when low.
+            painter.fillRect(ui::RectF{bat.x + bat.width + 0.5, bat.y + 3, 1.5, 4}, batInk);
             const double fillW = (bat.width - 3) * std::clamp(m_idleHub.data().batteryPercent / 100.0, 0.0, 1.0);
             const ui::Color fillInk = ui::Color::rgb(m_idleHub.data().batteryPercent <= 20 ? 0xF59E0Bu : 0x4ADE80u)
                                           .withAlpha(hubFade);
             painter.fillRoundedRect(ui::RectF{bat.x + 1.5, bat.y + 1.5, fillW, bat.height - 3}, 1, fillInk);
-            // A tiny lightning bolt while charging.
             if (m_idleHub.data().charging) {
                 const double cx = bat.x + bat.width / 2.0;
                 const double cy = bat.y + bat.height / 2.0;
@@ -203,6 +177,116 @@ void IslandView::paint(ui::Painter &painter)
                 bolt.close();
                 painter.fillPath(bolt, islandShellFill().withAlpha(hubFade));
             }
+        }
+
+        // Now Playing bento card.
+        const ui::RectF np = m_idleHub.nowPlayingRect();
+        if (np.width > 0) {
+            painter.drawRoundedRect(np, ui::RoundedShape{14, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.045 * hubFade), 1, islandSurfaceInk(0.075 * hubFade));
+            const ui::RectF art = m_idleHub.mediaArtRect();
+            if (art.width > 0 && m_idleHub.mediaArt() && !m_idleHub.mediaArt()->source().empty()) {
+                painter.drawRoundedRect(art, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                        islandSurfaceInk(0.08 * hubFade), 1, islandSurfaceInk(0.12 * hubFade));
+            } else if (art.width > 0) {
+                // Fallback cover: tuned gradient tile with a music-note glyph.
+                painter.drawRoundedRect(art, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                        islandSurfaceInk(0.10 * hubFade), 1, islandSurfaceInk(0.12 * hubFade));
+                const double cx = art.x + art.width / 2.0;
+                const double cy = art.y + art.height / 2.0;
+                const ui::Color ink = islandText().withAlpha(0.75 * hubFade);
+                painter.fillEllipse(ui::RectF{cx - 9, cy + 3, 6, 4.5}, ink);
+                painter.fillEllipse(ui::RectF{cx + 2, cy, 6, 4.5}, ink);
+                painter.fillRect(ui::RectF{cx - 4, cy - 9, 1.8, 13}, ink);
+                painter.fillRect(ui::RectF{cx + 7, cy - 12, 1.8, 13}, ink);
+                painter.fillRect(ui::RectF{cx - 4, cy - 9, 12.8, 2.4}, ink);
+            }
+            // The scrubber rail and its accent fill.
+            const ui::RectF track = m_idleHub.scrubberRect();
+            if (track.width > 0) {
+                const double frac = m_idleHub.data().mediaLength > 0
+                        ? std::clamp(m_idleHub.data().mediaPosition / m_idleHub.data().mediaLength, 0.0, 1.0)
+                        : 0.0;
+                painter.fillRoundedRect(track, track.height / 2.0, islandSurfaceInk(0.15 * hubFade));
+                painter.fillRoundedRect(ui::RectF{track.x, track.y, track.width * frac, track.height},
+                                        track.height / 2.0, islandAccent().withAlpha(hubFade));
+                painter.fillEllipse(ui::RectF{track.x + track.width * frac - 3.5,
+                                              track.y + track.height / 2.0 - 3.5, 7, 7},
+                                    islandText().withAlpha(0.95 * hubFade));
+            }
+            // Empty-state glyph: a muted rounded square with a music note.
+            const ui::RectF emptyIcon = m_idleHub.mediaEmptyIconRect();
+            if (emptyIcon.width > 0) {
+                painter.drawRoundedRect(emptyIcon, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                        islandSurfaceInk(0.08 * hubFade), 1, islandSurfaceInk(0.10 * hubFade));
+                const double cx = emptyIcon.x + emptyIcon.width / 2.0;
+                const double cy = emptyIcon.y + emptyIcon.height / 2.0;
+                const ui::Color ink = islandMutedText().withAlpha(hubFade);
+                painter.fillEllipse(ui::RectF{cx - 7, cy + 3, 5, 3.8}, ink);
+                painter.fillEllipse(ui::RectF{cx + 2, cy + 0.5, 5, 3.8}, ink);
+                painter.fillRect(ui::RectF{cx - 3, cy - 7, 1.5, 11}, ink);
+                painter.fillRect(ui::RectF{cx + 6, cy - 9.5, 1.5, 11}, ink);
+                painter.fillRect(ui::RectF{cx - 3, cy - 7, 10.5, 2}, ink);
+            }
+        }
+
+        // Live-task rows with a thin progress bar underneath.
+        const auto &taskRects = m_idleHub.liveTaskRects();
+        for (size_t i = 0; i < taskRects.size() && i < m_idleHub.data().liveTasks.size(); ++i) {
+            const ui::RectF r = taskRects[i];
+            const IslandHubLiveTask &task = m_idleHub.data().liveTasks[i];
+            painter.drawRoundedRect(r, ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.05 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+            const ui::RectF bar{r.x + 10, r.y + r.height - 8, std::max(0.0, r.width - 20), 3};
+            painter.fillRoundedRect(bar, 1.5, islandSurfaceInk(0.14 * hubFade));
+            const double frac = task.recording ? 1.0 : std::clamp(task.progress / 100.0, 0.0, 1.0);
+            const ui::Color fill = task.recording ? ui::Color::rgb(0xFF5C6Du) : islandAccent();
+            painter.fillRoundedRect(ui::RectF{bar.x, bar.y, bar.width * frac, bar.height},
+                                    1.5, fill.withAlpha(hubFade));
+        }
+
+        // Calendar bento card (mini or roomy) and the Kalender summary card.
+        const ui::RectF cal = m_idleHub.calendarCardRect();
+        if (cal.width > 0) {
+            painter.drawRoundedRect(cal, ui::RoundedShape{16, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.035 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+        }
+        const ui::RectF summary = m_idleHub.summaryCardRect();
+        if (summary.width > 0) {
+            painter.drawRoundedRect(summary, ui::RoundedShape{16, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.035 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+        }
+
+        // Today: accent disc sized to the calendar cell.
+        if (m_idleHub.todayCell() >= 0 && m_idleHub.todayCell() < 42) {
+            const ui::RectF cell = m_idleHub.dateCell(m_idleHub.todayCell())->geometry();
+            const double d = std::clamp(std::min(cell.width - 2, cell.height - 2), 16.0, 22.0);
+            const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
+            painter.fillRoundedRect(disc, d / 2.0, islandAccent().withAlpha(hubFade));
+        }
+
+        // Notification bell fallback for head rows whose icon did not resolve.
+        for (size_t i = 0; i < m_idleHub.notifRowCount(); ++i) {
+            if (!m_idleHub.notifRow(i)->isVisible() || !m_idleHub.notifRowShowsIcon(i)
+                || !m_idleHub.notifIcon(i)->source().empty())
+                continue;
+            const ui::RectF r = m_idleHub.notifRow(i)->geometry();
+            const double side = 24;
+            const ui::RectF box{r.x + 8, r.y + (r.height - side) / 2.0, side, side};
+            painter.drawRoundedRect(box, ui::RoundedShape{7, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.08 * hubFade), 1,
+                                    islandSurfaceInk(0.10 * hubFade));
+            const double bcx = box.x + side / 2.0;
+            const double bcy = box.y + side / 2.0;
+            ui::Path bell;
+            bell.moveTo(bcx - 4.5, bcy + 2.5);
+            bell.cubicTo(bcx - 4.5, bcy - 1, bcx - 4.5, bcy - 5, bcx, bcy - 5);
+            bell.cubicTo(bcx + 4.5, bcy - 5, bcx + 4.5, bcy - 1, bcx + 4.5, bcy + 2.5);
+            bell.lineTo(bcx - 4.5, bcy + 2.5);
+            bell.close();
+            painter.fillPath(bell, islandMutedText().withAlpha(hubFade));
+            painter.fillEllipse(ui::RectF{bcx - 1.5, bcy + 3, 3, 3},
+                                islandMutedText().withAlpha(hubFade));
         }
     }
 

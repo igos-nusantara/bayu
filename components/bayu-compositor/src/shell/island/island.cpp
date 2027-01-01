@@ -173,6 +173,18 @@ Island::Island(Shell *shell, std::string settingsPath)
         m_lastPolledPosition = position;
         m_view->updateScrubber(position, m_current.length);
     };
+    // The idle hub's media scrubber.
+    m_view->onHubSeek = [this](double fraction) {
+        const double length = m_view->idleHubData().mediaLength;
+        if (!m_services || length <= 0)
+            return;
+        const double position = std::clamp(fraction, 0.0, 1.0) * length;
+        m_services->mediaSeek(position);
+        m_lastRealPosition = position;
+        m_positionAnchor = std::chrono::steady_clock::now();
+        m_lastPolledPosition = position;
+        refreshHubData();
+    };
     // The collapsed bar's secondary bubble focuses its compact card; the
     // overflow cluster opens the Quick Status Drawer.
     m_view->onSecondaryTaken = [this] {
@@ -286,11 +298,34 @@ Island::Island(Shell *shell, std::string settingsPath)
     };
     m_view->onHubToggle = [this](const std::string &id) { onHubToggle(id); };
     m_view->onNotificationTaken = [this](const std::string &action) {
+        auto rowOf = [](const std::string &value) { return std::atoi(value.c_str()); };
+        const auto rows = hubNotifications ? hubNotifications() : std::vector<IslandHubNotification>{};
         if (action == "clear") {
             if (hubClearNotifications)
                 hubClearNotifications();
+        } else if (action.rfind("cleargroup:", 0) == 0) {
+            const int row = rowOf(action.substr(11));
+            if (row >= 0 && size_t(row) < rows.size() && hubDismissNotification) {
+                const std::string key = islandHubNotificationKey(rows[size_t(row)]);
+                for (int i = int(rows.size()) - 1; i >= 0; --i) {
+                    if (islandHubNotificationKey(rows[size_t(i)]) == key)
+                        hubDismissNotification(i);
+                }
+            }
+        } else if (action.rfind("clear:", 0) == 0) {
+            const int row = rowOf(action.substr(6));
+            if (row >= 0 && hubDismissNotification)
+                hubDismissNotification(row);
+        } else if (action.rfind("open:", 0) == 0) {
+            const int row = rowOf(action.substr(5));
+            if (row >= 0) {
+                if (hubActivateNotification)
+                    hubActivateNotification(row);
+                else if (hubDismissNotification)
+                    hubDismissNotification(row);
+            }
         } else {
-            const int row = std::atoi(action.c_str());
+            const int row = rowOf(action);
             if (row >= 0) {
                 if (hubActivateNotification)
                     hubActivateNotification(row);
@@ -652,6 +687,7 @@ void Island::place()
         return;
     const base::Rect screen = output->bounds;
     m_view->setAvailableWidth(screen.width());
+    m_view->setMaxExpandedHeight(screen.height());
     const int width = int(std::lround(m_geometry.width));
     const int height = int(std::lround(m_geometry.height));
     const double top = screen.y();

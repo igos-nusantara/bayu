@@ -605,6 +605,43 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
                && inRect(m_barOverflowRect, event.position)) {
         if (onOverflowTaken)
             onOverflowTaken();
+    } else if (m_expansion == IslandExpansion::IdleHub && m_morphProgress >= 0.5) {
+        // The idle hub's top utility bar: the segmented tabs and the quick
+        // strip take their presses; the battery pill cycles nothing (its
+        // click falls through to the collapse path).
+        const auto inRect = [](const ui::RectF &r, const ui::PointF &pt) {
+            return pt.x >= r.x && pt.x < r.x + r.width && pt.y >= r.y && pt.y < r.y + r.height;
+        };
+        const ui::RectF track = m_idleHub.scrubberRect();
+        if (track.width > 0 && m_idleHub.hasMedia() && m_idleHub.data().mediaLength > 0
+            && event.position.x >= track.x && event.position.x <= track.x + track.width
+            && event.position.y >= track.y - 10 && event.position.y <= track.y + track.height + 10) {
+            m_seekingHub = true;
+            m_lastHubSeekFraction = -1;
+            hubSeekAt(event);
+            return;
+        }
+        for (size_t i = 0; i < m_idleHub.quickRects().size(); ++i) {
+            if (inRect(m_idleHub.quickRects()[i], event.position)) {
+                static const char *const kQuickIds[] = {"dnd", "nightlight", "timer", "audio"};
+                if (i < 4 && onHubToggle)
+                    onHubToggle(kQuickIds[i]);
+                return;
+            }
+        }
+        for (size_t i = 0; i < m_idleHub.tabRects().size(); ++i) {
+            if (inRect(m_idleHub.tabRects()[i], event.position)) {
+                static const char *const kTabIds[] = {"ringkasan", "notifikasi", "kalender"};
+                if (onHubToggle)
+                    onHubToggle(std::string("tab:") + kTabIds[i]);
+                return;
+            }
+        }
+        if (onPressed) {
+            const bool stillOpening = m_expanded && m_morphProgress < 0.5;
+            if (!stillOpening)
+                onPressed();
+        }
     } else if (onPressed) {
         // While the expanded card is still morphing open, its controls are
         // faded out and disabled; a press that lands between them must not
@@ -626,6 +663,10 @@ void IslandView::pointerRelease(const ui::PointerEvent &event)
         levelAt(event);
         m_adjustingLevel = false;
     }
+    if (m_seekingHub) {
+        hubSeekAt(event);
+        m_seekingHub = false;
+    }
 }
 
 void IslandView::pointerMove(const ui::PointerEvent &event)
@@ -633,6 +674,8 @@ void IslandView::pointerMove(const ui::PointerEvent &event)
     // Scrubbing: the seek follows the pointer while the press is down.
     if (m_seeking)
         seekAt(event);
+    if (m_seekingHub)
+        hubSeekAt(event);
     // The level HUD follows the drag too.
     if (m_adjustingLevel)
         levelAt(event);
@@ -675,6 +718,19 @@ bool IslandView::onLevelHud(const ui::PointerEvent &event) const
     return event.position.x >= left && event.position.x <= right
            && event.position.y >= m_progressRect.y - 12
            && event.position.y <= m_progressRect.y + m_progressRect.height + 12;
+}
+
+void IslandView::hubSeekAt(const ui::PointerEvent &event)
+{
+    const ui::RectF track = m_idleHub.scrubberRect();
+    if (track.width <= 0)
+        return;
+    const double fraction = std::clamp((event.position.x - track.x) / track.width, 0.0, 1.0);
+    if (std::abs(fraction - m_lastHubSeekFraction) < 0.001)
+        return;
+    m_lastHubSeekFraction = fraction;
+    if (onHubSeek)
+        onHubSeek(fraction);
 }
 
 void IslandView::levelAt(const ui::PointerEvent &event)

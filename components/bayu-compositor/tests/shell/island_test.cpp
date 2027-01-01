@@ -689,20 +689,19 @@ TEST(IslandCalendarTest, monthNavigationRollsOverYears)
 
 TEST(IslandHubTest, fitsTheSpecBand)
 {
-    // State 02's band: 660–680 wide, 230–250 tall.
-    EXPECT_GE(IslandMetrics::kIdleHubWidth, 660.0);
-    EXPECT_LE(IslandMetrics::kIdleHubWidth, 680.0);
-    EXPECT_GE(IslandMetrics::kIdleHubHeight, 230.0);
-    EXPECT_LE(IslandMetrics::kIdleHubHeight, 250.0);
+    // Spec v3: the 740 × 310 base with the integrated top utility bar.
+    EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubWidth, 740.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubHeight, 310.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubTopBarHeight, 44.0);
     // The three columns take the full content width: their fractions sum to
     // one, with a 14 px gap between them.
     EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubCol1 + IslandMetrics::kIdleHubCol2
                          + (1.0 - IslandMetrics::kIdleHubCol1 - IslandMetrics::kIdleHubCol2),
                      1.0);
     EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubColGap, 14.0);
-    // The hub keeps the card's content padding: 20 px horizontal, 16 px
+    // The hub keeps the card's content padding: 24 px horizontal, 16 px
     // vertical.
-    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingH, 20.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingH, 24.0);
     EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingV, 16.0);
 }
 
@@ -1496,6 +1495,156 @@ TEST(IslandPointerTest, CollapsedMediaShrinksToPlayRingWhenDense)
     view.layoutNow();
     EXPECT_FALSE(view.barPlan().compactMedia);
     EXPECT_GT(view.barWaveRect().width, 0.0);
+}
+
+// --- IdleHubTab & notification grouping (Plan 2D) ---
+
+TEST(IslandHubTabTest, tabIdsRoundTrip)
+{
+    EXPECT_STREQ(idleHubTabId(IdleHubTab::Ringkasan), "ringkasan");
+    EXPECT_STREQ(idleHubTabId(IdleHubTab::Notifikasi), "notifikasi");
+    EXPECT_STREQ(idleHubTabId(IdleHubTab::Kalender), "kalender");
+    // The hub's "tab:<id>" callback payload selects the matching enum value.
+    EXPECT_EQ(idleHubTabFromId(idleHubTabId(IdleHubTab::Ringkasan)), IdleHubTab::Ringkasan);
+    EXPECT_EQ(idleHubTabFromId(idleHubTabId(IdleHubTab::Notifikasi)), IdleHubTab::Notifikasi);
+    EXPECT_EQ(idleHubTabFromId(idleHubTabId(IdleHubTab::Kalender)), IdleHubTab::Kalender);
+    // An unknown id falls back to the summary tab, never a crash.
+    EXPECT_EQ(idleHubTabFromId("salah"), IdleHubTab::Ringkasan);
+}
+
+TEST(IslandHubTabTest, groupsNotificationsByAppPreservingOrder)
+{
+    std::vector<IslandHubNotification> notifications = {
+        {"icon-a", "Pesan baru", "Halo", "12:01"},
+        {"icon-b", "Update siap", "1 paket", "12:02"},
+        {"icon-a", "Pesan lagi", "Lagi", "12:03"},
+        {"icon-c", "Catatan", "", "12:04"},
+        {"icon-a", "Pesan ketiga", "Ok", "12:05"},
+    };
+    const auto groups = islandGroupHubNotifications(notifications);
+    ASSERT_EQ(groups.size(), 3u);
+    // First-seen order: a, b, c.
+    EXPECT_EQ(groups[0].appIcon, "icon-a");
+    EXPECT_EQ(groups[1].appIcon, "icon-b");
+    EXPECT_EQ(groups[2].appIcon, "icon-c");
+    // Counts per app: 3, 1, 1.
+    EXPECT_EQ(groups[0].items.size(), 3u);
+    EXPECT_EQ(groups[1].items.size(), 1u);
+    EXPECT_EQ(groups[2].items.size(), 1u);
+    // The pointers point at the flat stack's real rows, in order.
+    EXPECT_EQ(groups[0].items[0]->body, "Halo");
+    EXPECT_EQ(groups[0].items[2]->body, "Ok");
+    EXPECT_EQ(groups[2].items[0]->title, "Catatan");
+}
+
+TEST(IslandHubTabTest, emptyStackHasNoGroups)
+{
+    EXPECT_TRUE(islandGroupHubNotifications({}).empty());
+}
+
+TEST(IslandHubTabTest, groupsByAppNameAndSupportsExpandCollapseClear)
+{
+    std::vector<IslandHubNotification> notifications = {
+        {"slack-icon", "Chat", "Pesan a", "12:01", "Slack"},
+        {"slack-icon", "Chat", "Pesan b", "12:02", "Slack"},
+        {"mail-icon", "Surel", "Tagihan", "12:03", "Email"},
+        {"slack-icon", "Chat", "Pesan c", "12:04", "Slack"},
+    };
+    const auto groups = islandGroupHubNotifications(notifications);
+    ASSERT_EQ(groups.size(), 2u);
+    EXPECT_EQ(groups[0].appName, "Slack");
+    EXPECT_EQ(groups[0].items.size(), 3u);
+    EXPECT_EQ(groups[1].appName, "Email");
+    EXPECT_EQ(groups[1].items.size(), 1u);
+
+    // Expand/collapse: click an open multi-item group toggles it; a single
+    // item group never expands; clicking another group opens only that one.
+    EXPECT_EQ(islandToggleHubGroup(-1, 0, 3), 0);
+    EXPECT_EQ(islandToggleHubGroup(0, 0, 3), -1);
+    EXPECT_EQ(islandToggleHubGroup(-1, 1, 1), -1);
+    EXPECT_EQ(islandToggleHubGroup(0, 1, 2), 1);
+
+    // Clear per-group leaves the other apps' rows intact; clear all empties.
+    const auto afterClearSlack = islandRemoveHubGroup(notifications, "Slack");
+    ASSERT_EQ(afterClearSlack.size(), 1u);
+    EXPECT_EQ(afterClearSlack[0].appName, "Email");
+    const auto afterClearAll = islandRemoveHubGroup(afterClearSlack, "Email");
+    EXPECT_TRUE(afterClearAll.empty());
+}
+
+TEST(IslandHubTabTest, selectingSegmentTabsThroughViewUpdatesActiveState)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity clock;
+    clock.id = "clock";
+    clock.title = "12:34";
+    clock.priority = 5;
+    view.setActivity(clock, false);
+    view.setAvailableWidth(1440);
+    view.setExpansion(IslandExpansion::IdleHub);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 740, 310});
+
+    IslandIdleHubData data;
+    data.clockTime = "12:34";
+    data.clockDate = "Jum 1 Jan";
+    data.batteryPercent = 80;
+    data.tab = IdleHubTab::Ringkasan;
+    view.setIdleHubData(data);
+    view.layoutNow();
+    ASSERT_EQ(view.idleHub().tabRects().size(), 3u);
+
+    std::vector<std::string> toggles;
+    view.onHubToggle = [&](const std::string &id) { toggles.push_back(id); };
+
+    const auto pressTab = [&](size_t index) {
+        const ui::RectF &r = view.idleHub().tabRects()[index];
+        view.pressAt({r.x + r.width / 2.0, r.y + r.height / 2.0});
+    };
+    pressTab(1);
+    ASSERT_EQ(toggles.size(), 1u);
+    EXPECT_EQ(toggles.back(), "tab:notifikasi");
+    data.tab = idleHubTabFromId(toggles.back().substr(4));
+    view.setIdleHubData(data);
+    view.layoutNow();
+    EXPECT_EQ(view.idleHubData().tab, IdleHubTab::Notifikasi);
+
+    pressTab(2);
+    ASSERT_EQ(toggles.size(), 2u);
+    EXPECT_EQ(toggles.back(), "tab:kalender");
+    data.tab = idleHubTabFromId(toggles.back().substr(4));
+    view.setIdleHubData(data);
+    view.layoutNow();
+    EXPECT_EQ(view.idleHubData().tab, IdleHubTab::Kalender);
+
+    pressTab(0);
+    ASSERT_EQ(toggles.size(), 3u);
+    EXPECT_EQ(toggles.back(), "tab:ringkasan");
+    data.tab = idleHubTabFromId(toggles.back().substr(4));
+    view.setIdleHubData(data);
+    view.layoutNow();
+    EXPECT_EQ(view.idleHubData().tab, IdleHubTab::Ringkasan);
+}
+
+TEST(IslandHubTest, idleHubGeometryMatchesSpecV3)
+{
+    // The spec's 740 × 310 base, fully preserved on a large display.
+    const IslandGeometry wide = islandIdleHubGeometry(1920, 1080);
+    EXPECT_DOUBLE_EQ(wide.width, 740.0);
+    EXPECT_DOUBLE_EQ(wide.height, 310.0);
+    // A narrow display shrinks both dimensions instead of overflowing.
+    const IslandGeometry narrow = islandIdleHubGeometry(600, 900);
+    EXPECT_LE(narrow.width, 600.0 - 24.0);
+    EXPECT_LT(narrow.height, 310.0);
+    // A short display shrinks the height (and the width with it).
+    const IslandGeometry shortDisplay = islandIdleHubGeometry(1920, 300);
+    EXPECT_LE(shortDisplay.height, 300.0 - 24.0);
+    EXPECT_LT(shortDisplay.width, 740.0);
+    // Unknown dimensions keep the spec base.
+    const IslandGeometry unknown = islandIdleHubGeometry(0, 0);
+    EXPECT_DOUBLE_EQ(unknown.width, 740.0);
+    EXPECT_DOUBLE_EQ(unknown.height, 310.0);
 }
 
 } // namespace

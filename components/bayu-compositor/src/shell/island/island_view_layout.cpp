@@ -272,13 +272,14 @@ void IslandView::computeGeometry()
     if (m_expansion == IslandExpansion::Drawer) {
         m_expandedGeometry = islandDrawerGeometry(m_slots);
     } else if (m_expansion == IslandExpansion::IdleHub) {
-        // The idle hub: a dynamically-wide calendar / notifications /
-        // quick-controls card. Its columns shrink to fit the output on narrow
-        // displays rather than overflowing the screen.
-        const double maxHubW = m_availableWidth > 0 ? std::max(360.0, m_availableWidth - 24.0) : 940.0;
-        const double hubW = std::clamp(m_idleHub.width(), std::min(640.0, maxHubW), maxHubW);
-        m_expandedGeometry = IslandGeometry{hubW, IslandMetrics::kIdleHubHeight,
-                                            IslandMetrics::kExpandedBottomRadius};
+        // The idle hub: the spec's 740 × 310 card with its top utility bar,
+        // clamped to the output so a narrow or short display never overflows.
+        m_expandedGeometry = islandIdleHubGeometry(m_availableWidth, 0);
+        if (m_maxExpandedHeight > 0) {
+            const double scaleH = std::min(1.0, m_maxExpandedHeight / m_expandedGeometry.height);
+            m_expandedGeometry.height *= scaleH;
+            m_expandedGeometry.width *= scaleH;
+        }
     } else if (m_expansion == IslandExpansion::Compact) {
         // The compact card: the narrow, stacked layout. The stacked height
         // formula applies even to media activities.

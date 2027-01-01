@@ -55,7 +55,19 @@ public:
     void setActive(bool active);
     // The crisp 16 px vector icon a Toggle-style button draws at its left, so
     // no tile is text-only.
-    enum class ToggleIcon { None, Moon, Sun, Stopwatch, Speaker };
+    enum class ToggleIcon {
+        None,
+        Moon,
+        Sun,
+        Stopwatch,
+        Speaker,
+        Play,
+        Pause,
+        Prev,
+        Next,
+        Open,
+        Clear,
+    };
     void setToggleIcon(ToggleIcon icon);
     // The label's natural (single-line) size, so the island can size a tile to
     // its text instead of breaking words mid-string.

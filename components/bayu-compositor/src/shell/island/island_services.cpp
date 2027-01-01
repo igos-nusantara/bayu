@@ -422,7 +422,11 @@ void Island::refreshSlots()
     // While expanded, the expansion mode follows the registry: the idle hub
     // while only the clock runs, the primary's card once a task takes over.
     if (m_expanded) {
-        if (m_focusedId.empty() && m_slots.primary && m_slots.primary->id == "clock") {
+        const bool hubPrimary = m_slots.primary
+                && (m_slots.primary->id == "clock"
+                    || (m_slots.primary->id == "timer"
+                        && m_view->expansion() == IslandExpansion::IdleHub));
+        if (m_focusedId.empty() && hubPrimary) {
             if (m_view->expansion() != IslandExpansion::IdleHub)
                 m_view->setExpansion(IslandExpansion::IdleHub);
             refreshHubData();
@@ -484,6 +488,41 @@ void Island::refreshHubData()
         data.notifications = hubNotifications();
     data.unreadCount = int(data.notifications.size());
     data.timerActive = m_timerTick.isActive();
+    if (data.timerActive) {
+        const double remaining = std::max(0.0, (m_timerEndMs - nowEpochMs()) / 1000.0);
+        data.timerText = islandFormatTime(remaining);
+    }
+    // The top utility bar's clock group, in the session's locale.
+    data.clockTime = base::Locale::system().toString(now, "HH:mm");
+    data.clockDate = base::Locale::system().toString(now, "EEE d MMM");
+    // The active tab; the Island owns it (the hub's tab clicks land here).
+    data.tab = m_hubTab;
+    // The Ringkasan tab's Now Playing module, from the mirrored MPRIS media.
+    const MediaState media = m_services ? m_services->media() : MediaState{};
+    if (media.hasPlayer) {
+        data.mediaTitle = media.title.empty() ? std::string(tr("Now playing")) : media.title;
+        data.mediaArtist = media.artist.empty() ? media.identity : media.artist;
+        data.mediaArtUrl = media.artUrl;
+        data.mediaPlaying = media.playing;
+        data.mediaLength = std::max(0.0, media.length);
+        data.mediaPosition = media.length > 0
+                ? std::clamp(m_lastPolledPosition >= 0 ? m_lastPolledPosition : media.position, 0.0,
+                             media.length)
+                : std::max(0.0, media.position);
+    }
+    // The live-task strip: downloads, file copies and recording (the focus
+    // timer lives in the top bar's countdown pill, not the strip).
+    for (const IslandActivity &activity : m_activities) {
+        if (activity.id == "clock" || activity.id == "timer"
+            || activity.id.rfind("privacy", 0) == 0)
+            continue;
+        IslandHubLiveTask task;
+        task.id = activity.id;
+        task.title = activity.title.empty() ? activity.id : activity.title;
+        task.progress = std::clamp(activity.progress, 0.0, 100.0);
+        task.recording = activity.id == "recording";
+        data.liveTasks.push_back(std::move(task));
+    }
     if (m_services) {
         data.doNotDisturb = m_services->doNotDisturb();
         for (const AudioOutput &output : m_services->outputs())
@@ -501,6 +540,31 @@ void Island::refreshHubData()
 
 void Island::onHubToggle(const std::string &id)
 {
+    if (id.rfind("tab:", 0) == 0) {
+        m_hubTab = idleHubTabFromId(id.substr(4));
+        refreshHubData();
+        return;
+    }
+    if (id.rfind("media-", 0) == 0 && m_services) {
+        if (id == "media-prev") {
+            m_services->mediaPrevious();
+        } else if (id == "media-next") {
+            m_services->mediaNext();
+        } else if (id == "media-play") {
+            const bool playing = m_services->media().playing;
+            if (playing) {
+                m_services->mediaPause();
+                m_playbackOptimisticValue = false;
+            } else {
+                m_services->mediaPlay();
+                m_playbackOptimisticValue = true;
+            }
+            m_playbackOptimisticTimer.start();
+            applyOptimisticPlayback(m_playbackOptimisticValue);
+        }
+        refreshHubData();
+        return;
+    }
     if (id == "dnd") {
         if (m_services)
             m_services->setDoNotDisturb(!m_services->doNotDisturb());

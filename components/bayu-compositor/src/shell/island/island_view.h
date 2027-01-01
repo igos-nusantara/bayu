@@ -69,6 +69,9 @@ public:
 
     // The output width the idle hub must fit inside (0 = unknown/wide).
     void setAvailableWidth(double width);
+    // The output height the expanded hub may occupy (0 = unbounded), so the
+    // 740 × 310 hub shrinks on short displays instead of overflowing.
+    void setMaxExpandedHeight(double height) { m_maxExpandedHeight = height; }
     // The collapsed bar's arbitrated slots (Rule of 2 + Overflow): the primary
     // pill, the secondary bubble, the privacy dot and the overflow cluster.
     void setSlots(const IslandSlots &slots);
@@ -129,6 +132,7 @@ public:
     // states); the Island fills it from the session's services.
     void setIdleHubData(const IslandIdleHubData &data);
     const IslandIdleHubData &idleHubData() const { return m_idleHub.data(); }
+    const IslandIdleHub &idleHub() const { return m_idleHub; }
     // The collapsed idle pill's badge state (State 01): the unread count and
     // the Do Not Disturb flag, rendered in paint() over the amber badge disc.
     int m_unreadCount = 0;
@@ -140,8 +144,10 @@ public:
     // The idle hub's interactions, out of the view:
     std::function<void()> onCalendarPrev;   // "<" — the previous month
     std::function<void()> onCalendarNext;   // ">" — the next month
-    std::function<void(const std::string &)> onHubToggle; // "dnd", "nightlight", "timer" or an audio id
-    std::function<void(const std::string &)> onNotificationTaken; // a row index, or "clear"
+    std::function<void(const std::string &)> onHubToggle; // dnd/nightlight/timer/audio/tab:*/media-*
+    std::function<void(const std::string &)> onNotificationTaken; // "open:N", "clear:N", "cleargroup:N" or "clear"
+    // The hub's media scrubber: fraction (0..1) of the track.
+    std::function<void(double)> onHubSeek;
 
 protected:
     void paint(ui::Painter &painter) override;
@@ -167,6 +173,7 @@ private:
     bool onScrubber(const ui::PointerEvent &event) const;
     // Writes the level on a press or drag over the level HUD's track.
     void levelAt(const ui::PointerEvent &event);
+    void hubSeekAt(const ui::PointerEvent &event);
     bool onLevelHud(const ui::PointerEvent &event) const;
     // The collapsed bar's layout: the primary pill, secondary bubble, privacy
     // dot and overflow cluster, with spring elastic gaps.
@@ -178,6 +185,7 @@ private:
     // longest label so each tile's text fits on one line. Shared by the
     // geometry, the layout and the painted column seams so they agree.
     double m_availableWidth = 0;
+    double m_maxExpandedHeight = 0;
 
     IslandActivity m_activity;
     IslandSlots m_slots;
@@ -309,6 +317,9 @@ private:
     // The same for a level HUD drag: pressed, and the last fraction sent.
     bool m_adjustingLevel = false;
     double m_lastLevelFraction = -1;
+    // The idle hub's media scrubber drag.
+    bool m_seekingHub = false;
+    double m_lastHubSeekFraction = -1;
 };
 
 } // namespace bayu::shell

@@ -267,6 +267,8 @@ private:
     // The idle hub's mini calendar's displayed month; 0 means "this month".
     int m_hubCalYear = 0;
     int m_hubCalMonth = 0;
+    // The idle hub's active tab (Ringkasan / Notifikasi / Kalender).
+    IdleHubTab m_hubTab = IdleHubTab::Ringkasan;
     // The local timer activity: its end, in epoch milliseconds, and the tick
     // that keeps its countdown current.
     int64_t m_timerEndMs = 0;

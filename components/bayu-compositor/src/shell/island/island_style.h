@@ -77,10 +77,12 @@ struct IslandMetrics
     // The Quick Status Drawer's width, a narrow stacked list.
     static constexpr double kDrawerWidth = 360;
     // The idle hub: the expanded calendar / notifications / quick-controls
-    // card shown when no live task is running. Within the spec's 660–680 ×
-    // 230–250 band; three explicit columns (32% / 38% / 30%) of the content.
-    static constexpr double kIdleHubWidth = 670;
-    static constexpr double kIdleHubHeight = 240;
+    // card shown when no live task is running. Spec v3 (740 × 310) with the
+    // integrated 44 px top utility bar; three explicit columns (32% / 38% /
+    // 30%) of the content below the bar.
+    static constexpr double kIdleHubWidth = 740;
+    static constexpr double kIdleHubHeight = 310;
+    static constexpr double kIdleHubTopBarHeight = 44;
     // The idle hub's column split (fractions of the content width) and the
     // gap between columns, with a 1 px hairline down each.
     static constexpr double kIdleHubCol1 = 0.32;
@@ -354,6 +356,35 @@ inline std::string islandFormatTime(double seconds)
     return buffer;
 }
 
+// The idle hub's three tabs, shown in the top utility bar's segmented tabs.
+enum class IdleHubTab {
+    Ringkasan,   // Now Playing + live tasks, grouped notifications, mini calendar
+    Notifikasi,  // the full grouped-notification list
+    Kalender,    // the roomy month calendar
+};
+
+inline const char *idleHubTabId(IdleHubTab tab)
+{
+    switch (tab) {
+    case IdleHubTab::Notifikasi:
+        return "notifikasi";
+    case IdleHubTab::Kalender:
+        return "kalender";
+    case IdleHubTab::Ringkasan:
+        break;
+    }
+    return "ringkasan";
+}
+
+inline IdleHubTab idleHubTabFromId(const std::string &id)
+{
+    if (id == "notifikasi")
+        return IdleHubTab::Notifikasi;
+    if (id == "kalender")
+        return IdleHubTab::Kalender;
+    return IdleHubTab::Ringkasan;
+}
+
 // The clock activity's title as the island's clock chip: "Rab 30 Des  12:41"
 // becomes "Rab 30 Des · 12:41". Pure, so a test can check it without a view.
 inline std::string islandClockChipText(const std::string &clockTitle)
@@ -453,6 +484,19 @@ inline void islandFitIdleHubColumns(double availableWidth, double &col1W, double
     col1W *= ratio;
     col2W *= ratio;
     col3W *= ratio;
+}
+
+// The idle hub's expanded geometry: the spec's 740 × 310 base, clamped to the
+// output so a narrow or short screen never overflows. Pure.
+inline IslandGeometry islandIdleHubGeometry(double availableWidth, double availableHeight)
+{
+    const double maxW = availableWidth > 0 ? std::max(360.0, availableWidth - 24.0) : IslandMetrics::kIdleHubWidth;
+    const double maxH = availableHeight > 0 ? std::max(200.0, availableHeight - 24.0) : IslandMetrics::kIdleHubHeight;
+    const double scale = std::min(1.0, std::min(maxW / IslandMetrics::kIdleHubWidth,
+                                                maxH / IslandMetrics::kIdleHubHeight));
+    return IslandGeometry{IslandMetrics::kIdleHubWidth * scale,
+                          IslandMetrics::kIdleHubHeight * scale,
+                          IslandMetrics::kExpandedBottomRadius};
 }
 
 // The island's docked notch silhouette as one continuous outline anchored at

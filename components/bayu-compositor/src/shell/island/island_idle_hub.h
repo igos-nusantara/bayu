@@ -5,11 +5,13 @@
 #ifndef BAYU_SHELL_ISLAND_ISLAND_IDLE_HUB_H_
 #define BAYU_SHELL_ISLAND_ISLAND_IDLE_HUB_H_
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
 
 #include "shell/island/island_action_view.h"
+#include "shell/island/island_style.h"
 #include "ui/image_view.h"
 #include "ui/label.h"
 #include "ui/view.h"
@@ -29,7 +31,79 @@ struct IslandHubNotification
     std::string title;
     std::string body;
     std::string timeText;
+    std::string appName; // the grouping key when present (else the icon)
 };
+
+// One live task (download / file-copy / recording) of the Ringkasan tab's
+// live-task strip; filled from the island's activity registry.
+struct IslandHubLiveTask
+{
+    std::string id;
+    std::string title;
+    double progress = 0; // 0..100
+    bool recording = false;
+};
+
+// One notification group: the flat stack folded by app, preserving first-seen
+// order. Pure data for tests and the grouped layout.
+struct IslandHubNotifGroup
+{
+    std::string appIcon;
+    std::string appName;
+    std::vector<const IslandHubNotification *> items;
+};
+
+// The grouping key of one notification: the app name when the sender provides
+// one, else the app icon (legacy callers only fill the icon).
+inline std::string islandHubNotificationKey(const IslandHubNotification &notification)
+{
+    return notification.appName.empty() ? notification.appIcon : notification.appName;
+}
+
+inline std::vector<IslandHubNotifGroup> islandGroupHubNotifications(
+        const std::vector<IslandHubNotification> &notifications)
+{
+    std::vector<IslandHubNotifGroup> groups;
+    for (const IslandHubNotification &notification : notifications) {
+        const std::string key = islandHubNotificationKey(notification);
+        IslandHubNotifGroup *group = nullptr;
+        for (IslandHubNotifGroup &candidate : groups) {
+            if (islandHubNotificationKey(*candidate.items.front()) == key) {
+                group = &candidate;
+                break;
+            }
+        }
+        if (!group) {
+            groups.push_back(IslandHubNotifGroup{notification.appIcon, {}, {}});
+            group = &groups.back();
+        }
+        if (group->appName.empty())
+            group->appName = notification.appName.empty() ? notification.title : notification.appName;
+        group->items.push_back(&notification);
+    }
+    return groups;
+}
+
+// The next expanded group after clicking `groupIndex`: a single-item group
+// never expands; clicking the open group collapses it; another expands it.
+inline int islandToggleHubGroup(int expandedGroup, int groupIndex, size_t itemCount)
+{
+    if (groupIndex < 0 || itemCount <= 1)
+        return expandedGroup;
+    return expandedGroup == groupIndex ? -1 : groupIndex;
+}
+
+// The stack after clearing every notification in `groupKey`.
+inline std::vector<IslandHubNotification> islandRemoveHubGroup(
+        const std::vector<IslandHubNotification> &notifications, const std::string &groupKey)
+{
+    std::vector<IslandHubNotification> remaining;
+    for (const IslandHubNotification &notification : notifications) {
+        if (islandHubNotificationKey(notification) != groupKey)
+            remaining.push_back(notification);
+    }
+    return remaining;
+}
 
 // A PipeWire audio output of the idle hub's quick controls.
 struct IslandHubAudioOutput
@@ -59,21 +133,40 @@ struct IslandIdleHubData
     bool doNotDisturb = false;
     bool nightLight = false;
     bool timerActive = false;
+    std::string timerText; // "MM:SS" while the focus timer runs
     std::vector<IslandHubAudioOutput> audioOutputs;
 
-    // The bottom status row (UPower).
+    // The topbar's battery pill (UPower).
     int batteryPercent = 0;
     std::string batteryStatus; // e.g. "Mengisi" (charging)
     bool onBattery = false;
     bool charging = false; // drives the battery glyph's fill and lightning bolt
+
+    // The top utility bar's clock: time and the short date.
+    std::string clockTime;
+    std::string clockDate;
+
+    // The active media player (MPRIS); empty title = no player, the tab
+    // shows the clean idle placeholder.
+    std::string mediaTitle;
+    std::string mediaArtist;
+    std::string mediaArtUrl;
+    bool mediaPlaying = false;
+    double mediaPosition = 0;
+    double mediaLength = 0;
+
+    // The live-task strip (downloads / file copies / recording), max 2 rows.
+    std::vector<IslandHubLiveTask> liveTasks;
+
+    // The active tab; the Island owns it, the hub only renders it.
+    IdleHubTab tab = IdleHubTab::Ringkasan;
 };
 
-// The idle hub sub-component (State 02): a mini calendar, a notification
-// stack, the quick toggles and the battery row. It owns the hub's child
-// views (attached to the IslandView parent), fills them from
-// IslandIdleHubData, and lays them out in three columns. The island's
-// furniture around the hub (seams, the today disc, the bell fallback, the
-// battery glyph) stays in IslandView::paint.
+// The idle hub sub-component (State 02): a 44 px top utility bar (clock,
+// segmented tabs, quick-icon strip) over three tab bodies: Ringkasan (Now
+// Playing + live tasks, grouped notifications, mini calendar), Notifikasi
+// (full grouped list) and Kalender (roomy month calendar + today summary).
+// The island's furniture around the hub stays in IslandView::paint.
 class IslandIdleHub
 {
 public:
@@ -94,7 +187,7 @@ public:
 
     const IslandIdleHubData &data() const { return m_hubData; }
 
-    // The three columns' content-driven widths, fitted to the available width.
+    // The three columns' content-driven widths (Ringkasan's 39/36/25 split).
     void columnWidths(double &col1W, double &col2W, double &col3W) const;
     // The hub's dynamic width: the columns plus the gaps and padding.
     double width() const;
@@ -109,37 +202,112 @@ public:
     size_t notifRowCount() const { return m_hubNotifRows.size(); }
     IslandActionView *notifRow(size_t i) const { return m_hubNotifRows[i]; }
     ui::ImageView *notifIcon(size_t i) const { return m_hubNotifIcons[i]; }
-    ui::Label *batteryLabel() const { return m_hubBattery; }
+    bool notifRowShowsIcon(size_t i) const { return i < m_notifRowIconSlot.size() && m_notifRowIconSlot[i]; }
     ui::Label *badgeLabel() const { return m_hubBadgeLabel; }
+    IdleHubTab tab() const { return m_hubData.tab; }
+    double topBarHeight() const { return m_topBarHeight; }
+    bool hasMedia() const { return !m_hubData.mediaTitle.empty(); }
+    ui::ImageView *mediaArt() const { return m_mediaArt; }
+
+    // Geometry of the painted hub panels and interactive tracks.
+    ui::RectF nowPlayingRect() const { return m_nowPlayingRect; }
+    ui::RectF mediaArtRect() const { return m_mediaArtRect; }
+    ui::RectF mediaEmptyIconRect() const { return m_mediaEmptyIconRect; }
+    ui::RectF scrubberRect() const { return m_scrubberRect; }
+    ui::RectF calendarCardRect() const { return m_calendarCardRect; }
+    ui::RectF summaryCardRect() const { return m_summaryCardRect; }
+    const std::vector<ui::RectF> &liveTaskRects() const { return m_liveTaskRects; }
+
+    // The top utility bar's segmented-tab hit rects (view coordinates), so
+    // pointer routing can target them without exposing the views.
+    const std::vector<ui::RectF> &tabRects() const { return m_tabRects; }
+    // The quick-icon strip's hit rects, in the tabs' fixed order:
+    // dnd, nightlight, timer, audio, battery.
+    const std::vector<ui::RectF> &quickRects() const { return m_quickRects; }
+    // The notification groups' hit rects (head + item rows) in the same
+    // order as islandGroupHubNotifications(data().notifications).
+    const std::vector<ui::RectF> &groupHeadRects() const { return m_groupHeadRects; }
+    const std::vector<ui::RectF> &groupItemRects() const { return m_groupItemRects; }
+    // The expanded group index; -1 = all collapsed.
+    int expandedGroup() const { return m_expandedGroup; }
+    void setExpandedGroup(int group) { m_expandedGroup = group; }
+    void toggleGroup(int group);
 
 private:
+    void ensureRowButtons(size_t row);
+    void layoutNotificationRows(double x, double y, double width, double availableHeight,
+                                double rowH, double rowGap);
+
     IslandIdleHubData m_hubData;
+    ui::View *m_parent = nullptr;
     ui::Label *m_hubBadgeLabel = nullptr;
     ui::Label *m_hubMonth = nullptr;             // "DESEMBER 2026"
     IslandActionView *m_hubCalPrev = nullptr;    // "<"
     IslandActionView *m_hubCalNext = nullptr;    // ">"
+    IslandActionView *m_hubFocusBtn = nullptr;   // "Fokus →" -> Kalender tab
+    ui::Label *m_hubCalTitle = nullptr;          // "Hari ini" on the Kalender tab
     std::vector<ui::Label *> m_hubWeekdays;      // 7 single-letter headers
     std::vector<ui::Label *> m_hubDates;         // 42 date cells
-    ui::Label *m_hubFooter = nullptr;            // "Hari ini: ..."
+    ui::Label *m_hubFooter = nullptr;            // short/full date label
     ui::Label *m_hubNotifHeader = nullptr;       // "PEMBERITAHUAN (N)"
-    ui::Label *m_hubQuickHeader = nullptr;       // "KONTROL CEPAT"
-    IslandActionView *m_hubClearAll = nullptr;   // "Hapus Semua"
+    IslandActionView *m_hubClearAll = nullptr;   // "Clear all"
     std::vector<ui::Label *> m_hubNotifTitles;   // row titles
     std::vector<ui::Label *> m_hubNotifTimes;    // row times
     ui::Label *m_hubNotifEmpty = nullptr;        // empty-state label
-    std::vector<IslandActionView *> m_hubToggles; // 4 quick toggles
-    ui::Label *m_hubBattery = nullptr;           // battery status row
-    // The notification rows: a clickable pill behind each row's icon, title,
-    // time and body preview; and the mini calendar's today cell's index.
+    // The notification rows: grouped heads + expanded item rows.
     std::vector<IslandActionView *> m_hubNotifRows;
     std::vector<ui::Label *> m_hubNotifBodies;
     std::vector<ui::ImageView *> m_hubNotifIcons;
+    std::vector<IslandActionView *> m_rowOpenBtns;
+    std::vector<IslandActionView *> m_rowClearBtns;
+    std::vector<bool> m_notifRowIconSlot;
+    std::vector<std::string> m_rowClickActions;
+    std::vector<std::string> m_rowOpenActions;
+    std::vector<std::string> m_rowClearActions;
+    std::vector<int> m_rowToggleGroup;
     int m_hubTodayCell = -1;
     double m_availableWidth = 0;
     std::function<void()> &m_onCalendarPrev;
     std::function<void()> &m_onCalendarNext;
     std::function<void(const std::string &)> &m_onHubToggle;
     std::function<void(const std::string &)> &m_onNotificationTaken;
+    // The top utility bar's views: the clock group, the three segmented tabs
+    // and the quick-icon strip (DND / night / timer / audio / battery).
+    ui::Label *m_topTime = nullptr;
+    ui::Label *m_topDate = nullptr;
+    std::vector<IslandActionView *> m_tabButtons; // Ringkasan/Notifikasi/Kalender
+    std::vector<std::string> m_tabButtonTexts;    // tr() titles
+    std::vector<IslandActionView *> m_quickButtons; // dnd,night,timer,audio
+    ui::Label *m_batteryText = nullptr;
+    // Now Playing (Ringkasan zone 1).
+    ui::ImageView *m_mediaArt = nullptr;
+    ui::Label *m_mediaTitle = nullptr;
+    ui::Label *m_mediaArtist = nullptr;
+    ui::Label *m_mediaCurTime = nullptr;
+    ui::Label *m_mediaDuration = nullptr;
+    ui::Label *m_mediaEmptyTitle = nullptr;
+    ui::Label *m_mediaEmptySubtitle = nullptr;
+    IslandActionView *m_mediaPrev = nullptr;
+    IslandActionView *m_mediaPlay = nullptr;
+    IslandActionView *m_mediaNext = nullptr;
+    // The live-task strip (max 2 rows).
+    std::vector<ui::Label *> m_liveTaskLabels;
+    // Hit rects (view coordinates) laid out each frame for pointer routing
+    // and tests.
+    std::vector<ui::RectF> m_tabRects;
+    std::vector<ui::RectF> m_quickRects;
+    std::vector<ui::RectF> m_groupHeadRects;
+    std::vector<ui::RectF> m_groupItemRects;
+    std::vector<ui::RectF> m_liveTaskRects;
+    ui::RectF m_nowPlayingRect;
+    ui::RectF m_mediaArtRect;
+    ui::RectF m_mediaEmptyIconRect;
+    ui::RectF m_scrubberRect;
+    ui::RectF m_calendarCardRect;
+    ui::RectF m_summaryCardRect;
+    double m_topBarHeight = 0;
+    // The expanded notification group; -1 = all collapsed.
+    int m_expandedGroup = -1;
 };
 
 } // namespace bayu::shell

@@ -746,6 +746,7 @@ void CompositorShell::initShell()
         for (const shell::Notification &notification : notifications->notifications().history().notifications()) {
             shell::IslandHubNotification row;
             row.appIcon = notification.appIcon;
+            row.appName = notification.appName;
             row.title = notification.summary.empty() ? notification.appName : notification.summary;
             row.body = notification.body;
             if (notification.created)

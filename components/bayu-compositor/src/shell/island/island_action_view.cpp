@@ -185,6 +185,61 @@ void IslandActionView::paintToggleIcon(ui::Painter &painter, double cx, double c
         painter.fillPath(w2.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
         break;
     }
+    case ToggleIcon::Play: {
+        ui::Path tri;
+        tri.moveTo(cx - 3, cy - 5);
+        tri.lineTo(cx + 4.5, cy);
+        tri.lineTo(cx - 3, cy + 5);
+        tri.close();
+        painter.fillPath(tri, ink);
+        break;
+    }
+    case ToggleIcon::Pause: {
+        painter.fillRoundedRect(ui::RectF{cx - 4.5, cy - 4.5, 3, 9}, 1, ink);
+        painter.fillRoundedRect(ui::RectF{cx + 1.5, cy - 4.5, 3, 9}, 1, ink);
+        break;
+    }
+    case ToggleIcon::Prev: {
+        painter.fillRoundedRect(ui::RectF{cx - 5, cy - 4.5, 1.6, 9}, 0.8, ink);
+        ui::Path tri;
+        tri.moveTo(cx + 4.5, cy - 5);
+        tri.lineTo(cx - 2, cy);
+        tri.lineTo(cx + 4.5, cy + 5);
+        tri.close();
+        painter.fillPath(tri, ink);
+        break;
+    }
+    case ToggleIcon::Next: {
+        painter.fillRoundedRect(ui::RectF{cx + 3.4, cy - 4.5, 1.6, 9}, 0.8, ink);
+        ui::Path tri;
+        tri.moveTo(cx - 4.5, cy - 5);
+        tri.lineTo(cx + 2, cy);
+        tri.lineTo(cx - 4.5, cy + 5);
+        tri.close();
+        painter.fillPath(tri, ink);
+        break;
+    }
+    case ToggleIcon::Open: {
+        ui::Path arrow;
+        arrow.moveTo(cx - 1, cy - 4.5);
+        arrow.lineTo(cx + 4.5, cy - 4.5);
+        arrow.lineTo(cx + 4.5, cy + 1);
+        painter.fillPath(arrow.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        ui::Path diag;
+        diag.moveTo(cx + 4, cy - 4);
+        diag.lineTo(cx - 4, cy + 4);
+        painter.fillPath(diag.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
+    case ToggleIcon::Clear: {
+        ui::Path cross;
+        cross.moveTo(cx - 3.5, cy - 3.5);
+        cross.lineTo(cx + 3.5, cy + 3.5);
+        cross.moveTo(cx + 3.5, cy - 3.5);
+        cross.lineTo(cx - 3.5, cy + 3.5);
+        painter.fillPath(cross.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
+        break;
+    }
     case ToggleIcon::None:
     default:
         break;
@@ -219,8 +274,8 @@ void IslandActionView::layout()
         left = right = 10;
         top = bottom = 8;
     } else if (m_style == Style::Toggle) {
-        left = 36;
-        right = 10;
+        left = m_label->text().empty() ? 0 : (m_toggleIcon != ToggleIcon::None ? 36 : 12);
+        right = m_label->text().empty() ? 0 : 10;
         top = bottom = 6;
     }
     m_label->setGeometry(ui::RectF{rect.x + left, rect.y + top, rect.width - left - right,
@@ -255,9 +310,12 @@ void IslandActionView::paint(ui::Painter &painter)
                 ? accent.withAlpha(0.65)
                 : islandSurfaceInk(0.12);
             painter.drawRoundedRect(rect, ui::RoundedShape{12, 0, ui::Corners::Circular}, fill, 1, border);
-            if (m_toggleIcon != ToggleIcon::None)
-                paintToggleIcon(painter, rect.x + 12 + 8, rect.y + rect.height / 2.0,
+            if (m_toggleIcon != ToggleIcon::None) {
+                const double cx = m_label->text().empty() ? rect.x + rect.width / 2.0
+                                                          : rect.x + 12 + 8;
+                paintToggleIcon(painter, cx, rect.y + rect.height / 2.0,
                                 m_active ? islandText() : islandMutedText());
+            }
             break;
         }
         case Style::Ghost: {
@@ -294,7 +352,20 @@ void IslandActionView::paint(ui::Painter &painter)
     }
 
     // The round media control, theme glass.
-    if (m_primary) {
+    if (m_style == Style::Toggle && m_toggleIcon != ToggleIcon::None) {
+        // Circular quick-strip and inline action buttons: a compact disc that
+        // lights with the accent when active, centred vector glyph.
+        const bool lit = isHovered() || m_pressed;
+        const ui::Color accent = islandAccent();
+        const ui::Color fill = m_active
+            ? accent.withAlpha(lit ? 0.28 : 0.20)
+            : islandSurfaceInk(m_pressed ? 0.16 : (lit ? 0.12 : 0.05));
+        const ui::Color border = m_active ? accent.withAlpha(0.65) : islandSurfaceInk(0.12);
+        painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2.0, 0, ui::Corners::Circular},
+                                fill, 1, border);
+        paintToggleIcon(painter, rect.x + rect.width / 2.0, rect.y + rect.height / 2.0,
+                        m_active || lit ? islandText() : islandMutedText());
+    } else if (m_primary) {
         // Play/pause: a translucent disc with a 2 px accent ring, the card's
         // centrepiece.
         painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.7 : 0.85));
