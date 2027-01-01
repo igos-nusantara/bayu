@@ -58,6 +58,7 @@
 #include "shell/controlcenter/control_center.h"
 #include "shell/dock/dock.h"
 #include "shell/dock/dock_window.h"
+#include "shell/downloads/downloads_monitor.h"
 #include "shell/notresponding/not_responding_sheets.h"
 #include "shell/notification/notification_ui.h"
 #include "shell/notification/notifications.h"
@@ -786,7 +787,18 @@ void CompositorShell::initShell()
         island->showActivity(activity);
     };
     m_fileOperations->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
-    island->onActivityAction = [fileOperations](const std::string &activityId, const std::string &actionId) {
+    // Downloads registered over org.bayu.Downloads (and the system update
+    // download) as island live activities, with a Cancel action wired back.
+    m_downloads = std::make_unique<shell::DownloadsMonitor>(environment.bus);
+    shell::DownloadsMonitor *downloads = m_downloads.get();
+    m_downloads->showActivity = [island](const shell::IslandActivity &activity) {
+        island->showActivity(activity);
+    };
+    m_downloads->hideActivity = [island](const std::string &id) { island->hideActivity(id); };
+    island->onActivityAction = [fileOperations, downloads](const std::string &activityId,
+                                                            const std::string &actionId) {
+        if (downloads->handleAction(activityId, actionId))
+            return true;
         return fileOperations->handleAction(activityId, actionId);
     };
     // The collapsed pill's bell badge follows the notification history.
@@ -833,6 +845,29 @@ void CompositorShell::initShell()
     m_updates->openSystemUpdates = [shellPointer] { shellPointer->openSettings({"-m", "updates"}); };
     m_updates->openAppUpdates = [] { shell::ApplicationLauncher::startDetached("bayu-store", {"--updates"}); };
     m_updates->restart = [statusBarService] { statusBarService->powerActions().reboot(); };
+    // The system update download shows on the island's download card.
+    auto updateDownloadId = std::make_shared<std::string>();
+    shell::UpdateMonitor *updates = m_updates.get();
+    m_updates->downloadProgress = [downloads, updateDownloadId](const std::string &package, int percentage) {
+        base::dbus::VariantMap properties;
+        properties["name"] = package;
+        properties["progress"] = double(std::clamp(percentage, 0, 100));
+        if (updateDownloadId->empty())
+            *updateDownloadId = downloads->create(properties);
+        else
+            downloads->update(*updateDownloadId, properties);
+    };
+    m_updates->downloadFinished = [downloads, updateDownloadId](bool success, bool canceled,
+                                                                 const std::string &error) {
+        if (updateDownloadId->empty())
+            return;
+        downloads->finish(*updateDownloadId, canceled, canceled || success ? std::string() : error);
+        updateDownloadId->clear();
+    };
+    m_downloads->onCancelRequested = [updates, updateDownloadId](const std::string &id) {
+        if (!updateDownloadId->empty() && *updateDownloadId == id)
+            updates->cancelDownload();
+    };
     bar->setUpdates(m_updates.get());
     // A development instance must not take the session's services over.
     if (!m_options.noDrm) {
@@ -848,6 +883,7 @@ void CompositorShell::initShell()
         m_updates->registerService();
         m_updates->start();
         m_fileOperations->start();
+        m_downloads->registerService();
     }
 }
 
@@ -1438,8 +1474,9 @@ CompositorShell::~CompositorShell()
     // textures before the renderer.
     m_secureScene.setPictureLoader({});
     m_wallpaper = nullptr;
-    // The file-operations monitor feeds the island; it goes before the shell
-    // that owns it.
+    // The file-operations and downloads monitors feed the island; they go
+    // before the shell that owns it.
+    m_downloads.reset();
     m_fileOperations.reset();
     m_shell.reset();
     m_windowCycle.reset();

@@ -35,6 +35,7 @@ add_library(bayu-shell-island STATIC
     src/shell/island/island_activity.h
     src/shell/island/island_spring.h
     src/shell/island/island_style.h
+    src/shell/island/island_theme.h
     src/shell/island/island_view.cpp
     src/shell/island/island_view.h
 )
@@ -51,6 +52,17 @@ add_library(bayu-shell-fileops STATIC
 )
 target_link_libraries(bayu-shell-fileops PUBLIC bayu-shell-island)
 target_link_libraries(bayu-compositor PRIVATE bayu-shell-fileops)
+
+# Downloads registered over org.bayu.Downloads mirrored into the island as
+# live progress activities with Cancel.
+add_library(bayu-shell-downloads STATIC
+    src/shell/downloads/download_activity.cpp
+    src/shell/downloads/download_activity.h
+    src/shell/downloads/downloads_monitor.cpp
+    src/shell/downloads/downloads_monitor.h
+)
+target_link_libraries(bayu-shell-downloads PUBLIC bayu-shell-island)
+target_link_libraries(bayu-compositor PRIVATE bayu-shell-downloads)
 
 # The dock: its view, window and input on the dock's backend.
 add_library(bayu-shell-dock-view STATIC

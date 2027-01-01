@@ -45,6 +45,11 @@ dbus::Proxy updatesService()
     return dbus::Proxy(dbus::Connection::session(), "org.bayu.Updates", "/Updates", "org.bayu.Updates");
 }
 
+dbus::Proxy downloadsService()
+{
+    return dbus::Proxy(dbus::Connection::session(), "org.bayu.Downloads", "/org/bayu/Downloads", "org.bayu.Downloads");
+}
+
 // At most this many packages are listed; the rest are counted.
 constexpr size_t kListed = 60;
 
@@ -54,6 +59,7 @@ public:
     explicit UpdatesPage(SettingsWindow& window)
         : Page(window, tr("System Update"))
         , m_service(updatesService())
+        , m_downloads(downloadsService())
     {
         // The status: an icon, what is going on, and what can be done.
         Card* status = content()->addChild<Card>();
@@ -109,6 +115,14 @@ public:
                    "before they are installed."));
 
         m_changed = m_service.onSignal("Changed", [this](const dbus::Message&) { readService(); });
+        m_downloadCancel = m_downloads.onSignal("CancelRequested", [this](const dbus::Message& message) {
+            std::string id;
+            if (!message.read(id) || id != m_downloadId)
+                return;
+            m_downloadCanceled = true;
+            if (m_transaction)
+                m_transaction->cancel();
+        });
         readService();
         list(false);
     }
@@ -116,6 +130,11 @@ public:
     ~UpdatesPage() override
     {
         *m_alive = false;
+        if (!m_downloadId.empty()) {
+            m_downloadCanceled = true;
+            finishDownload(false, std::string());
+        }
+        m_downloadCancel.reset();
         m_done.reset();
         m_progressChanged.reset();
     }
@@ -176,10 +195,11 @@ private:
         std::vector<std::string> ids;
         for (const packagekit::Package& package : m_packages)
             ids.push_back(package.id);
-        setState(State::Downloading);
+        m_downloadCanceled = false;
         m_transaction = std::make_unique<packagekit::Transaction>();
         m_progressChanged = m_transaction->progressChanged.connect([this] { showProgress(); });
         m_done = m_transaction->finished.connect([this](bool success, const std::string& error) {
+            finishDownload(success, error);
             if (!success) {
                 // Cancelled: back to what is waiting.
                 m_error = error;
@@ -189,7 +209,35 @@ private:
             setState(State::Ready);
             m_service.send("ReadPrepared");
         });
+        setState(State::Downloading);
+        reportDownload(0);
         m_transaction->downloadUpdates(ids, false);
+    }
+
+    // Mirrors the download on the Dynamic Island's download card.
+    void reportDownload(int percentage)
+    {
+        dbus::VariantMap properties;
+        properties["name"] = tr("System Update");
+        properties["progress"] = double(std::clamp(percentage, 0, 100));
+        if (m_downloadId.empty()) {
+            const dbus::Reply reply = m_downloads.call("Create", properties);
+            const auto id = reply.value<std::string>();
+            if (id && !id->empty())
+                m_downloadId = *id;
+        } else {
+            m_downloads.send("Update", m_downloadId, properties);
+        }
+    }
+
+    void finishDownload(bool success, const std::string& error)
+    {
+        if (m_downloadId.empty())
+            return;
+        const bool canceled = m_downloadCanceled;
+        m_downloads.send("Finish", m_downloadId, canceled, canceled || success ? std::string() : error);
+        m_downloadId.clear();
+        m_downloadCanceled = false;
     }
 
     void install()
@@ -220,6 +268,7 @@ private:
             download();
             break;
         case State::Downloading:
+            m_downloadCanceled = true;
             if (m_transaction)
                 m_transaction->cancel();
             break;
@@ -255,6 +304,7 @@ private:
         if (!m_transaction)
             return;
         const int percentage = m_transaction->percentage();
+        reportDownload(percentage);
         m_progress->setIndeterminate(percentage < 0);
         if (percentage >= 0)
             m_progress->setValue(percentage / 100.0);
@@ -325,7 +375,11 @@ private:
     }
 
     dbus::Proxy m_service;
+    dbus::Proxy m_downloads;
     dbus::Match m_changed;
+    dbus::Match m_downloadCancel;
+    std::string m_downloadId;
+    bool m_downloadCanceled = false;
     dbus::PendingCall m_read;
     std::unique_ptr<packagekit::Transaction> m_transaction;
     bayu::base::Subscription m_done;

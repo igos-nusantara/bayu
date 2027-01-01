@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-store\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-11-02 06:37+0000\n"
+"POT-Creation-Date: 2027-01-01 08:13+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0800\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -68,6 +68,14 @@ msgstr "未设置 Android：未输入密码。"
 #: src/android_setup.cpp
 msgid "Android could not be set up (lapis init failed)."
 msgstr "无法设置 Android（lapis init 失败）。"
+
+#: src/android_setup.cpp
+msgid "Android's vendor image"
+msgstr "Android 的 vendor 镜像"
+
+#: src/android_setup.cpp
+msgid "Android"
+msgstr "Android"
 
 #: src/fdroid.cpp src/flathub.cpp src/mock_backend.cpp
 msgid "Network access"

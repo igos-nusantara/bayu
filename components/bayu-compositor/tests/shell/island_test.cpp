@@ -307,7 +307,9 @@ TEST(IslandStyleTest, geometryForTheTwoStates)
     activity.title = "Hello";
     const IslandGeometry pill = islandGeometryFor(activity, false, 80.0);
     EXPECT_DOUBLE_EQ(pill.height, IslandMetrics::kCollapsedHeight);
-    EXPECT_DOUBLE_EQ(pill.radius, IslandMetrics::kCollapsedHeight / 2);
+    EXPECT_GT(pill.height, IslandMetrics::kDockPanelHeight);
+    EXPECT_LE(pill.height, IslandMetrics::kDockPanelHeight + 6.0);
+    EXPECT_DOUBLE_EQ(pill.radius, IslandMetrics::kCollapsedBottomRadius);
 
     const IslandGeometry card = islandGeometryFor(activity, true, 80.0);
     EXPECT_DOUBLE_EQ(card.width, IslandMetrics::kExpandedWidth);
@@ -339,11 +341,32 @@ TEST(IslandStyleTest, mediaCardIsTheFixedThreeColumnHeight)
     media.actions.push_back({"▶", "", "media-play"});
     media.actions.push_back({"⏭", "", "media-next"});
 
-    // The media card is the fixed wide, short 3-column layout, whatever its
-    // actions; the other activities stack their rows instead.
+    // The media card is the sleek horizontal editorial layout: 380–440 px
+    // inner content, 136–168 px tall, at least 2.2x as wide as it is tall.
     EXPECT_DOUBLE_EQ(islandExpandedHeight(media), IslandMetrics::kExpandedHeight);
-    EXPECT_EQ(IslandMetrics::kExpandedHeight, 136.0);
-    EXPECT_EQ(IslandMetrics::kExpandedWidth, 640.0);
+    EXPECT_EQ(IslandMetrics::kExpandedHeight, 144.0);
+    EXPECT_EQ(IslandMetrics::kExpandedWidth, 440.0);
+    EXPECT_GE(IslandMetrics::kExpandedWidth, 380.0);
+    EXPECT_LE(IslandMetrics::kExpandedWidth, 440.0);
+    EXPECT_GE(IslandMetrics::kExpandedHeight, 136.0);
+    EXPECT_LE(IslandMetrics::kExpandedHeight, 168.0);
+    EXPECT_GE(IslandMetrics::kExpandedWidth / IslandMetrics::kExpandedHeight, 2.2);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaActionHeight, 32.0);
+    EXPECT_GE(IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kContentPaddingH, 380.0);
+    EXPECT_LE(IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kContentPaddingH, 440.0);
+    // A 2-task expanded state stays comfortably horizontal (>= 2.2x).
+    const double twoTasks = islandExpandedMediaHeight(2);
+    EXPECT_GE(IslandMetrics::kExpandedWidth / twoTasks, 2.2);
+}
+
+TEST(IslandStyleTest, expandedMediaStacksCompactTaskRowsWithinCap)
+{
+    // Media + active tasks grows by one compact row per task, capped cleanly.
+    const double one = islandExpandedMediaHeight(1);
+    const double two = islandExpandedMediaHeight(2);
+    EXPECT_GT(one, IslandMetrics::kExpandedHeight);
+    EXPECT_GT(two, one);
+    EXPECT_LE(two, IslandMetrics::kExpandedMaxHeight);
 }
 
 TEST(IslandStyleTest, formatTime)
@@ -525,12 +548,26 @@ TEST(IslandDockedPathTest, boundsMatchTheContainer)
 
 TEST(IslandDockedPathTest, flushPillIsFullyRound)
 {
-    // Collapsed (height within the panel): a fully round pill, no notch.
-    const auto path = buildDockedIslandPath(200.0, 26.0, IslandMetrics::kDockPanelHeight, 24.0, 14.0);
+    // Collapsed (height just past the panel): concave shoulders curving in
+    // from y = 0 and round bottom corners, a single continuous silhouette.
+    const auto path = buildDockedIslandPath(200.0, 37.0, IslandMetrics::kDockPanelHeight,
+                                             IslandMetrics::kCollapsedBottomRadius,
+                                             IslandMetrics::kExpandedShoulderRadius);
     // The centre is inside the pill.
-    EXPECT_TRUE(path.contains({100.0, 13.0}));
-    // A corner is outside (rounded).
+    EXPECT_TRUE(path.contains({100.0, 18.0}));
+    // The top-centre is flush at y = 0 and inside.
+    EXPECT_TRUE(path.contains({100.0, 1.0}));
+    // The concave shoulder cuts the top corners in, while the flat top
+    // centre stays part of the silhouette.
     EXPECT_FALSE(path.contains({1.0, 1.0}));
+    EXPECT_FALSE(path.contains({1.0, 12.0}));
+    EXPECT_TRUE(path.contains({20.0, 12.0}));
+    // The vertical side sits at the shoulder inset below the fillet.
+    EXPECT_FALSE(path.contains({2.0, 24.0}));
+    EXPECT_TRUE(path.contains({16.0, 24.0}));
+    // The bottom corners are convexly rounded, the bottom centre is inside.
+    EXPECT_FALSE(path.contains({2.0, 35.0}));
+    EXPECT_TRUE(path.contains({100.0, 35.0}));
 }
 
 TEST(IslandDockedPathTest, expandedCardHasFlatTopNoHole)
@@ -546,18 +583,22 @@ TEST(IslandDockedPathTest, expandedCardHasFlatTopNoHole)
     EXPECT_FALSE(path.contains({2.0, 134.0}));
 }
 
-TEST(IslandDockedPathTest, expandedCardHasNoWaistAtThePanelLine)
+TEST(IslandDockedPathTest, expandedCardHasConcaveShouldersAndFullWidthBody)
 {
-    // The expanded silhouette stays at full width all the way from the flush
-    // top past the panel line — no inward shoulder bow that would read as a
-    // waist — and only the bottom corners are rounded.
-    const auto path = buildDockedIslandPath(640.0, 136.0, IslandMetrics::kDockPanelHeight, 24.0, 14.0);
+    // The expanded silhouette is a docked notch: flush at y = 0, concave
+    // shoulder fillets curving in to the vertical sides (inset by the
+    // shoulder radius), and large convex bottom corners.
+    const double shoulder = 14.0;
+    const auto path = buildDockedIslandPath(640.0, 136.0, IslandMetrics::kDockPanelHeight, 24.0, shoulder);
     EXPECT_TRUE(path.contains({320.0, 2.0}));
     EXPECT_TRUE(path.contains({320.0, 100.0}));
-    // Right at the panel line the side is still out at the full width.
-    EXPECT_TRUE(path.contains({638.0, 8.0}));
-    EXPECT_TRUE(path.contains({638.0, IslandMetrics::kDockPanelHeight}));
-    EXPECT_TRUE(path.contains({638.0, 100.0}));
+    // Within the shoulder fillet the top corners are excluded.
+    EXPECT_FALSE(path.contains({638.0, 8.0}));
+    EXPECT_FALSE(path.contains({1.0, 8.0}));
+    // Below the fillet the body spans the inset vertical sides.
+    EXPECT_TRUE(path.contains({640.0 - shoulder - 2.0, 32.0}));
+    EXPECT_TRUE(path.contains({640.0 - shoulder - 2.0, 100.0}));
+    EXPECT_FALSE(path.contains({640.0 - shoulder + 2.0, 100.0}));
     // Outside the silhouette is still outside.
     EXPECT_FALSE(path.contains({641.0, IslandMetrics::kDockPanelHeight}));
 }
@@ -659,9 +700,10 @@ TEST(IslandHubTest, fitsTheSpecBand)
                          + (1.0 - IslandMetrics::kIdleHubCol1 - IslandMetrics::kIdleHubCol2),
                      1.0);
     EXPECT_DOUBLE_EQ(IslandMetrics::kIdleHubColGap, 14.0);
-    // The hub keeps the card's content padding: 16 px horizontal, 14 vertical.
-    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingH, 16.0);
-    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingV, 14.0);
+    // The hub keeps the card's content padding: 20 px horizontal, 16 px
+    // vertical.
+    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingH, 20.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kContentPaddingV, 16.0);
 }
 
 TEST(IslandHubTest, fitsNarrowDisplays)
@@ -685,26 +727,31 @@ TEST(IslandHubTest, fitsNarrowDisplays)
 
 TEST(IslandStyleTest, inputRegionFollowsDockedSilhouette)
 {
-    // Expanded card: flat top at full width, rounded bottom corners.
+    // Expanded card: docked notch with concave shoulders at y = 0 and rounded
+    // bottom corners; the input region matches the drawn silhouette.
     using bayu::base::Point;
     using bayu::base::Rect;
     using bayu::base::Region;
-    const Rect card(0, 0, 640, 136);
-    const Region docked = islandInputRegion(card, 24, true);
-    EXPECT_TRUE(docked.contains(Point(0, 0)));
-    EXPECT_TRUE(docked.contains(Point(639, 0)));
-    EXPECT_TRUE(docked.contains(Point(0, 100)));
-    EXPECT_TRUE(docked.contains(Point(639, 100)));
-    EXPECT_FALSE(docked.contains(Point(0, 135)));
-    EXPECT_FALSE(docked.contains(Point(639, 135)));
-    EXPECT_TRUE(docked.contains(Point(320, 135)));
+    const Rect card(0, 0, 440, 144);
+    const Region docked = islandInputRegion(card, 16, true);
+    EXPECT_FALSE(docked.contains(Point(0, 0)));
+    EXPECT_FALSE(docked.contains(Point(439, 0)));
+    EXPECT_FALSE(docked.contains(Point(0, 100)));
+    EXPECT_FALSE(docked.contains(Point(439, 100)));
+    EXPECT_TRUE(docked.contains(Point(210, 2)));
+    EXPECT_TRUE(docked.contains(Point(210, 100)));
+    EXPECT_TRUE(docked.contains(Point(16, 100)));
+    EXPECT_TRUE(docked.contains(Point(403, 100)));
+    EXPECT_FALSE(docked.contains(Point(0, 143)));
+    EXPECT_FALSE(docked.contains(Point(439, 143)));
+    EXPECT_TRUE(docked.contains(Point(210, 143)));
 
     // Collapsed pill: both top and bottom corners stay rounded.
-    const Rect pill(0, 0, 200, 26);
-    const Region rounded = islandInputRegion(pill, 13, false);
+    const Rect pill(0, 0, 200, 37);
+    const Region rounded = islandInputRegion(pill, IslandMetrics::kCollapsedBottomRadius, false);
     EXPECT_FALSE(rounded.contains(Point(0, 0)));
-    EXPECT_FALSE(rounded.contains(Point(0, 25)));
-    EXPECT_TRUE(rounded.contains(Point(100, 13)));
+    EXPECT_FALSE(rounded.contains(Point(0, 36)));
+    EXPECT_TRUE(rounded.contains(Point(100, 18)));
 }
 
 TEST(IslandHubTest, clockIsTheIdlePrimaryAndYieldsToTasks)
@@ -1035,7 +1082,7 @@ TEST(IslandPointerTest, LevelHudPressDragsWithoutCollapsingTheCard)
     EXPECT_FALSE(view.isAdjustingLevel());
 }
 
-TEST(IslandPointerTest, VisualizerIsInertAndCardBackgroundCollapses)
+TEST(IslandPointerTest, ExpandedMediaOmitsVisualizerAndBackgroundCollapses)
 {
     testApplication();
     PointerIslandView view;
@@ -1046,16 +1093,58 @@ TEST(IslandPointerTest, VisualizerIsInertAndCardBackgroundCollapses)
     view.onPressed = [&] { collapsed = true; };
     view.onSeek = [&](double fraction) { seekFraction = fraction; };
 
-    // The waveform zone (column 2) neither seeks nor collapses.
-    const ui::RectF visualizer = view.visualizerRect();
-    ASSERT_GT(visualizer.width, 50.0);
-    view.pressAt({visualizer.x + visualizer.width / 2.0, visualizer.y + visualizer.height / 2.0});
-    EXPECT_EQ(seekFraction, -1.0);
-    EXPECT_FALSE(collapsed);
+    // The old sine-wave visualizer is gone from the editorial media card.
+    EXPECT_DOUBLE_EQ(view.visualizerRect().width, 0.0);
 
-    // Empty card background (column 3, below the controls) toggles collapse.
-    view.pressAt({450.0, 126.0});
+    // Empty card background below the controls still toggles collapse.
+    view.pressAt({210.0, 142.0});
+    EXPECT_EQ(seekFraction, -1.0);
     EXPECT_TRUE(collapsed);
+}
+
+TEST(IslandPointerTest, ExpandedMediaStacksTaskRowsBelowControls)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "iPhone 75 JUTA!!! Unboxing";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+    slots.overflow = {&copy};
+
+    const double height = islandExpandedHeight(media, 2);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, IslandMetrics::kExpandedWidth, height});
+    view.layoutNow();
+
+    const auto &rings = view.expandedTaskRings();
+    ASSERT_EQ(rings.size(), 2u);
+    const ui::RectF scrubber = view.scrubberRect();
+    for (size_t i = 0; i < rings.size(); ++i) {
+        const ui::RectF &ring = rings[i];
+        EXPECT_DOUBLE_EQ(ring.width, 18.0);
+        EXPECT_DOUBLE_EQ(ring.height, 18.0);
+        EXPECT_GE(ring.x, IslandMetrics::kContentPaddingH);
+        EXPECT_LE(ring.right(), IslandMetrics::kExpandedWidth - IslandMetrics::kContentPaddingH);
+        EXPECT_GT(ring.y, scrubber.bottom());
+        EXPECT_LE(ring.bottom(), height - IslandMetrics::kContentPaddingV);
+        if (i > 0)
+            EXPECT_GE(ring.y, rings[i - 1].bottom());
+    }
 }
 
 TEST(IslandPointerTest, ActionControlsAreFocusableAndActivateFromKeyboard)
@@ -1176,6 +1265,144 @@ TEST(IslandPointerTest, ClockChipStaysWithRunningTask)
     view.setExpansion(IslandExpansion::Drawer);
     view.layoutNow();
     EXPECT_DOUBLE_EQ(view.clockRect().width, 0.0);
+}
+
+TEST(IslandBarPlanTest, ordersMediaDownloadAndCopyAndAggregatesOverflow)
+{
+    IslandActivity media;
+    media.id = "media";
+    media.category = IslandActivity::Category::Media;
+    media.title = "iPhone 75 JUTA!!! Unboxing";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandActivity task;
+    task.id = "task-other";
+    task.kind = IslandActivity::Kind::Progress;
+    task.title = "Tugas lain";
+    task.progress = 10.0;
+
+    IslandSlots slots;
+    slots.primary = &task;
+    slots.secondary = &download;
+    slots.overflow = {&copy, &media};
+    const IslandBarPlan plan = islandPlanBar(slots);
+    ASSERT_EQ(plan.items.size(), 3u);
+    EXPECT_EQ(plan.items[0].role, IslandBarRole::Media);
+    EXPECT_EQ(plan.items[1].role, IslandBarRole::Download);
+    EXPECT_EQ(plan.items[2].role, IslandBarRole::FileTransfer);
+    EXPECT_EQ(plan.overflowCount, 1);
+    EXPECT_NEAR(plan.overflowProgress, 10.0, 0.001);
+
+    slots.overflow = {&copy};
+    const IslandBarPlan three = islandPlanBar(slots);
+    EXPECT_EQ(three.items.size(), 3u);
+    EXPECT_EQ(three.overflowCount, 0);
+    EXPECT_DOUBLE_EQ(three.overflowProgress, 0.0);
+}
+
+TEST(IslandPointerTest, CollapsedMultiTaskRendersSimultaneouslyWithoutOverlap)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "iPhone 75 JUTA!!! Unboxing";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+    slots.overflow = {&copy};
+
+    view.setClockText(islandClockChipText("Jum 1 Jan  07:30"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    const double width = view.drawnGeometry().width;
+    EXPECT_GT(width, 0.0);
+    EXPECT_LE(width, IslandMetrics::kMaxCollapsedWidth);
+    view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    ASSERT_EQ(view.barPlan().items.size(), 3u);
+    ASSERT_EQ(view.barChips().size(), 3u);
+    EXPECT_GT(view.barWaveRect().width, 0.0);
+    EXPECT_GT(view.clockRect().width, 0.0);
+    for (const ui::RectF &chip : view.barChips()) {
+        EXPECT_GE(chip.x, 0.0);
+        EXPECT_GE(chip.y, 0.0);
+        EXPECT_LE(chip.right(), width);
+        EXPECT_LE(chip.bottom(), IslandMetrics::kCollapsedHeight);
+    }
+    // Modules are ordered left to right with no overlap between chips or the
+    // trailing clock chip.
+    EXPECT_LE(view.barChips()[0].right(), view.barChips()[1].x);
+    EXPECT_LE(view.barChips()[1].right(), view.barChips()[2].x);
+    EXPECT_LE(view.barChips()[2].right(), view.clockRect().x);
+    // The media waveform sits inside the media chip.
+    EXPECT_GE(view.barWaveRect().x, view.barChips()[0].x);
+    EXPECT_LE(view.barWaveRect().right(), view.barChips()[0].right());
+}
+
+TEST(IslandPointerTest, CollapsedOverflowPillOpensTheDrawer)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandActivity extra;
+    extra.id = "task-other";
+    extra.kind = IslandActivity::Kind::Progress;
+    extra.title = "Tugas lain";
+    extra.progress = 10.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+    slots.overflow = {&copy, &extra};
+
+    view.setClockText(islandClockChipText("Jum 1 Jan  07:30"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    view.setGeometry(ui::RectF{0, 0, view.drawnGeometry().width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    ASSERT_EQ(view.barPlan().items.size(), 3u);
+    EXPECT_EQ(view.barPlan().overflowCount, 1);
+    EXPECT_GT(view.barOverflowRect().width, 0.0);
+    bool overflowTaken = false;
+    view.onOverflowTaken = [&] { overflowTaken = true; };
+    const ui::RectF r = view.barOverflowRect();
+    view.pressAt({r.x + r.width / 2.0, r.y + r.height / 2.0});
+    EXPECT_TRUE(overflowTaken);
 }
 
 } // namespace

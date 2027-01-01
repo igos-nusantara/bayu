@@ -42,3 +42,4 @@ target_compile_definitions(statusbar_view_test PRIVATE BAYU_SOURCE_DIR="${PROJEC
 bayu_add_shell_test(menubar_test DBUS bayu-shell-menubar)
 bayu_add_shell_test(island_test bayu-shell-island)
 bayu_add_shell_test(fileops_test DBUS bayu-shell-fileops)
+bayu_add_shell_test(downloads_test DBUS bayu-shell-downloads)

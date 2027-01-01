@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-settings\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 07:05+0700\n"
+"POT-Creation-Date: 2027-01-01 08:14+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -849,13 +849,19 @@ msgstr "Panneau"
 msgid "Takes effect right away."
 msgstr "S’applique immédiatement."
 
-#: src/pages/dock/dockpage.cpp
+#: src/pages/dock/dockpage.cpp src/pages/island/islandpage.cpp
+#: src/window/pagelist.cpp
 msgid "Dynamic Island"
 msgstr "Île dynamique"
 
 #: src/pages/dock/dockpage.cpp
 msgid "Show the Dynamic Island"
 msgstr "Afficher l'île dynamique"
+
+#: src/pages/dock/dockpage.cpp
+#, fuzzy
+msgid "Dynamic Island controls"
+msgstr "Île dynamique"
 
 #: src/pages/dock/dockpage.cpp
 msgid "A pill at the top of the screen shows what the computer is doing — a recording, an agent's control — and expands when you hover over it."
@@ -1156,6 +1162,34 @@ msgstr "{keys} – {action}"
 #: src/pages/icontheme/iconthemepage.cpp
 msgid "Icon theme"
 msgstr "Thème d’icônes"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Show in the Dynamic Island"
+msgstr "Afficher l'île dynamique"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Volume"
+msgstr "Volume +"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "Luminosité"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Keyboard backlight"
+msgstr "Disposition du clavier"
+
+#: src/pages/island/islandpage.cpp
+msgid "Microphone"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Each control you turn on appears in the Dynamic Island when its key is pressed, instead of the built-in on-screen display. While the Dynamic Island is turned off, the on-screen display is used."
+msgstr ""
 
 #: src/pages/keyboard/keyboardpage.cpp
 msgid "Input method"
@@ -2947,6 +2981,10 @@ msgid "tile, tiling, split, windows, gaps, float"
 msgstr "mosaïque, tuile, diviser, fenêtres, espace, flottante"
 
 #: src/window/pagelist.cpp
+msgid "dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, on-screen display"
+msgstr ""
+
+#: src/window/pagelist.cpp
 msgid "hotkeys, key bindings"
 msgstr "raccourcis, associations de touches"
 
@@ -2957,6 +2995,10 @@ msgstr "Paramètres"
 #: src/window/sidebar.cpp
 msgid "No results"
 msgstr "Aucun résultat"
+
+#, fuzzy
+#~ msgid "System updates"
+#~ msgstr "Mise à jour du système"
 
 #~ msgid "Intel Wi-Fi"
 #~ msgstr "Wi-Fi Intel"

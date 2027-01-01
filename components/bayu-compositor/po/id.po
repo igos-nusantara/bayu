@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-31 10:49+0700\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -14,6 +14,7 @@ msgstr ""
 
 #: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
 #: src/shell/fileops/file_operation_activity.cpp
 #: src/shell/secrets/bluetooth_pairing_dialog.cpp
 #: src/shell/secrets/secret_dialog.cpp
@@ -125,7 +126,7 @@ msgstr "Jangan Ganggu"
 msgid "Camera"
 msgstr "Kamera"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "Mikrofon"
@@ -144,7 +145,7 @@ msgstr "Suara"
 msgid "Off"
 msgstr "Mati"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "Hidup"
 
@@ -324,6 +325,37 @@ msgstr "Tutup"
 msgid "Empty Trash"
 msgstr "Kosongkan Tempat Sampah"
 
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr "unduhan"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr "Unduhan gagal"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr "Unduhan dibatalkan"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr "Unduhan selesai"
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr "Mengunduh {name}"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Canceling..."
+msgstr "Membatalkan..."
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr "{processed} dari {total}"
+
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
 msgid "Copying “{name}” to “{destination}”"
@@ -456,11 +488,6 @@ msgstr "Memproses “{name}”…"
 
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
-msgid "{processed} of {total}"
-msgstr "{processed} dari {total}"
-
-#: src/shell/fileops/file_operation_activity.cpp
-#, python-brace-format
 msgid "{processed} of {n} item"
 msgid_plural "{processed} of {n} items"
 msgstr[0] "{processed} dari {n} item"
@@ -484,6 +511,22 @@ msgstr "Memakai baterai"
 #: src/shell/island/island.cpp
 msgid "Fully charged"
 msgstr "Terisi penuh"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr "Volume"
+
+#: src/shell/island/island.cpp
+msgid "Screen brightness"
+msgstr "Kecerahan layar"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr "Cahaya keyboard"
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr "Dibisukan"
 
 #: src/shell/island/island.cpp
 msgid "Recording screen"
@@ -544,6 +587,10 @@ msgstr "Kontrol Cepat"
 #: src/shell/island/island_view.cpp
 msgid "Night Light"
 msgstr "Lampu Malam"
+
+#: src/shell/island/island_view.cpp
+msgid "Stop timer"
+msgstr "Hentikan Timer"
 
 #: src/shell/island/island_view.cpp
 msgid "Start timer"
@@ -1018,6 +1065,10 @@ msgid "View"
 msgstr "Lihat"
 
 #: src/shell/updates/update_monitor.cpp
+msgid "System updates"
+msgstr "Pembaruan sistem"
+
+#: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"
 msgstr "Pembaruan siap dipasang"
 
@@ -1046,22 +1097,6 @@ msgstr "Tangkap atau rekam layar, jendela, atau bagian terpilih"
 #: data/bayu-screenshot.desktop
 msgid "screenshot;screen recording;capture;record;"
 msgstr "tangkapan layar;perekaman layar;tangkap;rekam;screenshot;screen recording;capture;record;"
-
-#: src/shell/island/island.cpp
-msgid "Volume"
-msgstr "Volume"
-
-#: src/shell/island/island.cpp
-msgid "Screen brightness"
-msgstr "Kecerahan layar"
-
-#: src/shell/island/island.cpp
-msgid "Keyboard backlight"
-msgstr "Cahaya keyboard"
-
-#: src/shell/island/island.cpp
-msgid "Muted"
-msgstr "Dibisukan"
 
 #~ msgid "Previous"
 #~ msgstr "Sebelumnya"

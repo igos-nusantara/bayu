@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-31 10:49+0700\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -14,6 +14,7 @@ msgstr ""
 
 #: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
 #: src/shell/fileops/file_operation_activity.cpp
 #: src/shell/secrets/bluetooth_pairing_dialog.cpp
 #: src/shell/secrets/secret_dialog.cpp
@@ -126,7 +127,7 @@ msgstr "No molestar"
 msgid "Camera"
 msgstr "Cámara"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "Micrófono"
@@ -145,7 +146,7 @@ msgstr "Sonido"
 msgid "Off"
 msgstr "Desactivado"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "Activado"
 
@@ -325,6 +326,38 @@ msgstr "Cerrar"
 msgid "Empty Trash"
 msgstr "Vaciar la papelera"
 
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, fuzzy
+msgid "Canceling..."
+msgstr "Cancelar"
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
 msgid "Copying “{name}” to “{destination}”"
@@ -465,11 +498,6 @@ msgstr ""
 
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
-msgid "{processed} of {total}"
-msgstr ""
-
-#: src/shell/fileops/file_operation_activity.cpp
-#, python-brace-format
 msgid "{processed} of {n} item"
 msgid_plural "{processed} of {n} items"
 msgstr[0] ""
@@ -494,6 +522,23 @@ msgstr "Descargando"
 #: src/shell/island/island.cpp
 msgid "Fully charged"
 msgstr "Completamente cargada"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "Capturas de pantalla"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr ""
 
 #: src/shell/island/island.cpp
 msgid "Recording screen"
@@ -555,6 +600,11 @@ msgstr "Controles rápidos"
 #: src/shell/island/island_view.cpp
 msgid "Night Light"
 msgstr "Luz nocturna"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Stop timer"
+msgstr "Iniciar temporizador"
 
 #: src/shell/island/island_view.cpp
 msgid "Start timer"
@@ -1037,6 +1087,11 @@ msgstr "Actualizaciones disponibles"
 #: src/shell/updates/update_monitor.cpp
 msgid "View"
 msgstr "Ver"
+
+#: src/shell/updates/update_monitor.cpp
+#, fuzzy
+msgid "System updates"
+msgstr "{n} actualización del sistema"
 
 #: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"

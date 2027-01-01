@@ -94,7 +94,9 @@ ui::Color islandAccent()
 
 ui::Color withAlpha(const ui::Color &color, double alpha)
 {
-    return color.withAlpha(std::clamp(color.a * alpha, 0.0, 1.0));
+    // `alpha` scales the colour's own alpha (0–255) as a fraction; clamping
+    // the raw byte product to [0, 1] snapped every translucent fill opaque.
+    return color.withAlpha(std::clamp(color.a / 255.0 * alpha, 0.0, 1.0));
 }
 
 std::string percentText(double progress)
@@ -2251,8 +2253,8 @@ void IslandView::layout()
         }
         if (!m_expandedTaskItems.empty()) {
             const double controlsBottom = controlsY + IslandMetrics::kMediaActionHeight;
-            m_expandedTaskDivider = {padH, controlsBottom + 8, contentW, 1};
-            double rowY = controlsBottom + 8 + 1 + 7;
+            m_expandedTaskDivider = {padH, controlsBottom + 6, contentW, 1};
+            double rowY = controlsBottom + 6 + 1 + 6;
             constexpr double kTaskRing = 18;
             constexpr double kTaskPercentW = 40;
             constexpr double kTaskIconGap = 10;

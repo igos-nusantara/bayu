@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-31 10:49+0700\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: 2026-10-25 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -14,6 +14,7 @@ msgstr ""
 
 #: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
 #: src/shell/fileops/file_operation_activity.cpp
 #: src/shell/secrets/bluetooth_pairing_dialog.cpp
 #: src/shell/secrets/secret_dialog.cpp
@@ -127,7 +128,7 @@ msgstr "Не беспокоить"
 msgid "Camera"
 msgstr "Камера"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "Микрофон"
@@ -146,7 +147,7 @@ msgstr "Звук"
 msgid "Off"
 msgstr "Выкл."
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "Вкл."
 
@@ -326,6 +327,38 @@ msgstr "Закрыть"
 msgid "Empty Trash"
 msgstr "Очистить корзину"
 
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, fuzzy
+msgid "Canceling..."
+msgstr "Отмена"
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
 msgid "Copying “{name}” to “{destination}”"
@@ -471,11 +504,6 @@ msgstr ""
 
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
-msgid "{processed} of {total}"
-msgstr ""
-
-#: src/shell/fileops/file_operation_activity.cpp
-#, python-brace-format
 msgid "{processed} of {n} item"
 msgid_plural "{processed} of {n} items"
 msgstr[0] ""
@@ -501,6 +529,23 @@ msgstr "Разрядка"
 #: src/shell/island/island.cpp
 msgid "Fully charged"
 msgstr "Полностью заряжено"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "Снимки экрана"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr ""
 
 #: src/shell/island/island.cpp
 msgid "Recording screen"
@@ -562,6 +607,11 @@ msgstr "Быстрые настройки"
 #: src/shell/island/island_view.cpp
 msgid "Night Light"
 msgstr "Ночной свет"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Stop timer"
+msgstr "Запустить таймер"
 
 #: src/shell/island/island_view.cpp
 msgid "Start timer"
@@ -1054,6 +1104,11 @@ msgstr "Доступны обновления"
 #: src/shell/updates/update_monitor.cpp
 msgid "View"
 msgstr "Показать"
+
+#: src/shell/updates/update_monitor.cpp
+#, fuzzy
+msgid "System updates"
+msgstr "{n} обновление системы"
 
 #: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-settings\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-30 07:05+0700\n"
+"POT-Creation-Date: 2027-01-01 08:14+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -844,13 +844,18 @@ msgstr "Panel"
 msgid "Takes effect right away."
 msgstr "Berlaku langsung, tanpa keluar sesi."
 
-#: src/pages/dock/dockpage.cpp
+#: src/pages/dock/dockpage.cpp src/pages/island/islandpage.cpp
+#: src/window/pagelist.cpp
 msgid "Dynamic Island"
 msgstr "Pulau Dinamis"
 
 #: src/pages/dock/dockpage.cpp
 msgid "Show the Dynamic Island"
 msgstr "Tampilkan Pulau Dinamis"
+
+#: src/pages/dock/dockpage.cpp
+msgid "Dynamic Island controls"
+msgstr "Kontrol Pulau Dinamis"
 
 #: src/pages/dock/dockpage.cpp
 msgid "A pill at the top of the screen shows what the computer is doing — a recording, an agent's control — and expands when you hover over it."
@@ -1151,6 +1156,30 @@ msgstr "{keys} – {action}"
 #: src/pages/icontheme/iconthemepage.cpp
 msgid "Icon theme"
 msgstr "Tema ikon"
+
+#: src/pages/island/islandpage.cpp
+msgid "Show in the Dynamic Island"
+msgstr "Tampilkan di Pulau Dinamis"
+
+#: src/pages/island/islandpage.cpp
+msgid "Volume"
+msgstr "Volume"
+
+#: src/pages/island/islandpage.cpp
+msgid "Screen brightness"
+msgstr "Kecerahan layar"
+
+#: src/pages/island/islandpage.cpp
+msgid "Keyboard backlight"
+msgstr "Cahaya keyboard"
+
+#: src/pages/island/islandpage.cpp
+msgid "Microphone"
+msgstr "Mikrofon"
+
+#: src/pages/island/islandpage.cpp
+msgid "Each control you turn on appears in the Dynamic Island when its key is pressed, instead of the built-in on-screen display. While the Dynamic Island is turned off, the on-screen display is used."
+msgstr "Setiap kontrol yang Anda nyalakan muncul di Pulau Dinamis saat tombolnya ditekan, menggantikan tampilan OSD bawaan. Saat Pulau Dinamis dimatikan, tampilan OSD tetap digunakan."
 
 #: src/pages/keyboard/keyboardpage.cpp
 msgid "Input method"
@@ -2936,6 +2965,10 @@ msgid "tile, tiling, split, windows, gaps, float"
 msgstr "tile, tiling, petak, bagi, jendela, jarak, mengambang"
 
 #: src/window/pagelist.cpp
+msgid "dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, on-screen display"
+msgstr "pulau dinamis, pil, volume, kecerahan, lampu latar keyboard, mikrofon, OSD, tampilan di layar"
+
+#: src/window/pagelist.cpp
 msgid "hotkeys, key bindings"
 msgstr "pintasan, tombol pintas, hotkeys, key bindings"
 
@@ -2946,6 +2979,10 @@ msgstr "Pengaturan"
 #: src/window/sidebar.cpp
 msgid "No results"
 msgstr "Tidak ada hasil"
+
+#, fuzzy
+#~ msgid "System updates"
+#~ msgstr "Pembaruan Sistem"
 
 #~ msgid "Intel Wi-Fi"
 #~ msgstr "Wi-Fi Intel"
@@ -2961,38 +2998,6 @@ msgstr "Tidak ada hasil"
 
 #~ msgid "Broadcom Wi-Fi"
 #~ msgstr "Wi-Fi Broadcom"
-
-#: src/pages/dock/dockpage.cpp
-msgid "Dynamic Island controls"
-msgstr "Kontrol Pulau Dinamis"
-
-#: src/pages/island/islandpage.cpp
-msgid "Show in the Dynamic Island"
-msgstr "Tampilkan di Pulau Dinamis"
-
-#: src/pages/island/islandpage.cpp
-msgid "Volume"
-msgstr "Volume"
-
-#: src/pages/island/islandpage.cpp
-msgid "Screen brightness"
-msgstr "Kecerahan layar"
-
-#: src/pages/island/islandpage.cpp
-msgid "Keyboard backlight"
-msgstr "Cahaya keyboard"
-
-#: src/pages/island/islandpage.cpp
-msgid "Microphone"
-msgstr "Mikrofon"
-
-#: src/pages/island/islandpage.cpp
-msgid "Each control you turn on appears in the Dynamic Island when its key is pressed, instead of the built-in on-screen display. While the Dynamic Island is turned off, the on-screen display is used."
-msgstr "Setiap kontrol yang Anda nyalakan muncul di Pulau Dinamis saat tombolnya ditekan, menggantikan tampilan OSD bawaan. Saat Pulau Dinamis dimatikan, tampilan OSD tetap digunakan."
-
-#: src/window/pagelist.cpp
-msgid "dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, on-screen display"
-msgstr "pulau dinamis, pil, volume, kecerahan, lampu latar keyboard, mikrofon, OSD, tampilan di layar"
 
 #~ msgid "AMD graphics"
 #~ msgstr "Grafis AMD"

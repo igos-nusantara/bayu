@@ -59,8 +59,8 @@ inline IslandTheme islandTheme()
                                 : ui::Color::rgb(0x111319u).withAlpha(0.94);
     t.surfaceHover = theme.darkMode ? cardDark.darker(0.44).withAlpha(0.96)
                                      : ui::Color::rgb(0x1B1E27u).withAlpha(0.96);
-    t.chip = ui::Color::rgb(0xFFFFFFu).withAlpha(0.045);
-    t.chipHover = ui::Color::rgb(0xFFFFFFu).withAlpha(0.08);
+    t.chip = ui::Color::rgb(0xFFFFFFu).withAlpha(0.07);
+    t.chipHover = ui::Color::rgb(0xFFFFFFu).withAlpha(0.10);
     t.hairline = ui::Color::rgb(0xFFFFFFu).withAlpha(0.12);
     t.textPrimary = ui::Color::rgb(0xF2F2F5u);  // PITALOKA_TEXT_PRIMARY_DARK
     t.textSecondary = ui::Color::rgb(0xC2C7D0u);

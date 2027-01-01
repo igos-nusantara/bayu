@@ -20,6 +20,7 @@ add_library(store-ui OBJECT
     src/android_setup.cpp
     src/cache.cpp
     src/catalog.cpp
+    src/download_reporter.cpp
     src/fdroid.cpp
     src/flathub.cpp
     src/flatpak_client.cpp
@@ -72,6 +73,10 @@ add_test(NAME store-android-setup-test COMMAND store-android-setup-test)
 add_executable(store-android-install-test tests/android_install_test.cpp)
 target_link_libraries(store-android-install-test PRIVATE store-ui)
 add_test(NAME store-android-install-test COMMAND store-android-install-test)
+find_program(DBUS_RUN_SESSION dbus-run-session REQUIRED)
+add_executable(store-download-reporter-test tests/download_reporter_test.cpp)
+target_link_libraries(store-download-reporter-test PRIVATE store-ui)
+add_test(NAME store-download-reporter-test COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:store-download-reporter-test>)
 
 install(TARGETS ${PROJECT_NAME} bayu-welcome RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS data/android-setup DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/bayu-store)

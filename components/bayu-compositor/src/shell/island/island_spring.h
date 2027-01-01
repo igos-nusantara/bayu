@@ -33,15 +33,26 @@ public:
     // 144 Hz alike: at most a handful of extra additions per frame.
     static constexpr double kMaxSubstepSeconds = 1.0 / 120.0;
 
-    explicit IslandSpring(double target = 0.0)
+    explicit IslandSpring(double target = 0.0, double frequencyHz = kFrequencyHz, double damping = kDamping)
         : m_position(target)
         , m_velocity(0.0)
         , m_target(target)
+        , m_frequencyHz(frequencyHz)
+        , m_damping(damping)
     {
     }
 
     // Retargets mid-flight; the spring keeps its velocity and glides there.
     void setTarget(double target) { m_target = target; }
+    // Per-spring tuning (the island uses a calmer spring for hover breath and
+    // a tighter one for the play ring); defaults to the constants above.
+    void setTuning(double frequencyHz, double damping)
+    {
+        m_frequencyHz = frequencyHz;
+        m_damping = damping;
+    }
+    double frequencyHz() const { return m_frequencyHz; }
+    double damping() const { return m_damping; }
     // Jumps to a value at rest, with no animation.
     void snap(double value)
     {
@@ -60,12 +71,12 @@ public:
     void step(double dtSeconds)
     {
         double remaining = std::clamp(dtSeconds, 0.0, kMaxDeltaSeconds);
-        const double omega = 2.0 * M_PI * kFrequencyHz;
+        const double omega = 2.0 * M_PI * m_frequencyHz;
         while (remaining > 0) {
             const double dt = std::min(remaining, kMaxSubstepSeconds);
             remaining -= dt;
             const double acceleration =
-                    -omega * omega * (m_position - m_target) - 2.0 * kDamping * omega * m_velocity;
+                    -omega * omega * (m_position - m_target) - 2.0 * m_damping * omega * m_velocity;
             m_velocity += acceleration * dt; // semi-implicit Euler
             m_position += m_velocity * dt;
             if (std::abs(m_position - m_target) < kSettleDistance && std::abs(m_velocity) < kSettleVelocity) {
@@ -80,6 +91,8 @@ private:
     double m_position;
     double m_velocity;
     double m_target;
+    double m_frequencyHz = kFrequencyHz;
+    double m_damping = kDamping;
 };
 
 } // namespace bayu::shell

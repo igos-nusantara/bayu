@@ -41,8 +41,8 @@ struct IslandMetrics
     // ratio >= 2.2x, content width 380–440 px, height 136–168 px for media
     // only) that grows vertically for compact active-task rows, capped at
     // kExpandedMaxHeight.
-    static constexpr double kExpandedWidth = 420;
-    static constexpr double kExpandedHeight = 150;
+    static constexpr double kExpandedWidth = 440;
+    static constexpr double kExpandedHeight = 144;
     static constexpr double kExpandedMaxHeight = 260;
     // Concave shoulder fillets curving inward from y = 0 (10–12 px) and large
     // convex bottom corners (14–16 px, harmonized with Pitaloka's radius
@@ -52,7 +52,7 @@ struct IslandMetrics
     static constexpr double kCollapsedShoulderRadius = 12;
     static constexpr double kCollapsedBottomRadius = 16;
     // The expanded card's content padding: 20 px horizontal, 16 px vertical.
-    static constexpr double kContentPaddingH = 20;
+    static constexpr double kContentPaddingH = 24;
     static constexpr double kContentPaddingV = 16;
     // The compact density narrows the expanded card.
     static constexpr double kCompactWidth = 300;
@@ -103,7 +103,7 @@ struct IslandMetrics
     static constexpr int kMaxExpandedTaskRows = 2;
     // The scrubber track is a thin 4 px gradient bar.
     static constexpr double kProgressHeight = 4;
-    static constexpr double kRowSpacing = 10;
+    static constexpr double kRowSpacing = 12;
     // The gap below the status bar, as the OSD's kTopMargin.
     static constexpr double kTopMargin = 6;
     // The collapsed bar's width bounds, whatever the title measures.
@@ -260,15 +260,15 @@ inline IslandSlots islandArbitrate(const std::vector<IslandActivity> &activities
     return slots;
 }
 
-// The media card's height: the 150 px single-task layout plus one compact
-// 36 px task row per extra active task (with its divider), capped at
+// The media card's height: the 144 px single-task layout plus one compact
+// 36 px task row per extra active task (with its tighter divider), capped at
 // kExpandedMaxHeight. Pure, so a test can check it without a view.
 inline double islandExpandedMediaHeight(size_t taskRows)
 {
     const size_t rows = std::min(taskRows, size_t(IslandMetrics::kMaxExpandedTaskRows));
     if (rows == 0)
         return IslandMetrics::kExpandedHeight;
-    const double height = IslandMetrics::kExpandedHeight + 52.0
+    const double height = IslandMetrics::kExpandedHeight + 44.0
                          + double(rows - 1) * (IslandMetrics::kExpandedTaskRowHeight
                                                 + IslandMetrics::kExpandedTaskRowGap);
     return std::min(height, IslandMetrics::kExpandedMaxHeight);

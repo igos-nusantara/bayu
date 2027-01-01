@@ -17,6 +17,7 @@
 #include "core/main_loop.h"
 #include "shell/common/file_thread.h"
 #include "shell/controlcenter/control_center_services.h"
+#include "shell/island/island_theme.h"
 #include "shell/island/island_view.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
@@ -141,8 +142,9 @@ Island::Island(Shell *shell, std::string settingsPath)
     };
     m_view->onHoverChanged = [this](bool hovered) {
         if (!m_expanded) {
-            if (hovered)
-                setExpanded(true);
+            // Hovering the collapsed notch only gives the view's subtle
+            // micro-feedback; expansion is strictly click-to-expand so an
+            // overshoot toward browser tabs or titlebars never opens it.
             return;
         }
         if (m_levelHudKind) {
@@ -216,6 +218,12 @@ Island::Island(Shell *shell, std::string settingsPath)
 
     // Escape collapses the expanded island, as the shell's other overlays.
     m_window->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { setExpanded(false); });
+    // Clicking outside the island's input region (or anywhere outside the
+    // expanded card) moves focus away: retract back to the collapsed notch.
+    m_window->window()->onActiveChanged = [this] {
+        if (m_expanded && !m_levelHudKind && !m_window->window()->isActive())
+            setExpanded(false);
+    };
 
     m_collapseTimer.setSingleShot(true);
     m_collapseTimer.setInterval(kCollapseDelay);
@@ -1077,6 +1085,8 @@ void Island::setExpanded(bool expanded)
     }
     m_view->setExpanded(expanded, true);
     if (expanded) {
+        // Take focus so Escape and outside clicks retract the card.
+        m_window->window()->activate();
         if (m_levelHudKind) {
             // The level HUD's own 1.5 s timer owns its auto-hide.
             m_collapseTimer.stop();
@@ -1136,10 +1146,10 @@ IslandState Island::state() const
 
 void Island::place()
 {
-    // The island docks into the top-centre of the primary output's top panel:
-    // collapsed it sits flush inside the panel, expanded it springs down out
-    // of the panel's bottom edge. The panel's exclusive zone is untouched, so
-    // maximised windows below never resize or shift. output({}) is primary.
+    // The island is an independent overlay anchored flush to the top edge of
+    // the screen (y = 0), centred horizontally: zero top gap, zero notch hole.
+    // The transparent top panel's exclusive zone is constant, so maximised
+    // windows below never resize or shift. output({}) is primary.
     const Shell::Output *output = m_shell->output({});
     if (!output)
         return;
@@ -1147,9 +1157,7 @@ void Island::place()
     m_view->setAvailableWidth(screen.width());
     const int width = int(std::lround(m_geometry.width));
     const int height = int(std::lround(m_geometry.height));
-    // Centred horizontally; vertically, centred in the panel while it fits
-    // inside it, flush with the screen's top once it protrudes below.
-    const double top = screen.y() + std::max(0.0, (IslandMetrics::kDockPanelHeight - height) / 2.0);
+    const double top = screen.y();
     m_window->setGeometry(base::Rect(int(std::lround(screen.x() + (screen.width() - width) / 2.0)),
                                      int(std::lround(top)),
                                      width,
@@ -1169,16 +1177,19 @@ void Island::updateInputRegion()
         m_window->setInputRegion(std::nullopt);
         return;
     }
+    // Both states share the docked notch silhouette (flush top, concave
+    // shoulders, rounded bottom), so the input region is always built from it.
     m_window->setInputRegion(islandInputRegion(base::Rect(0, 0, width, height), m_geometry.radius,
-                                               m_geometry.height > IslandMetrics::kDockPanelHeight + 0.5));
+                                               true, IslandMetrics::kCollapsedShoulderRadius));
 }
 
 void Island::applyGlass()
 {
-    // The glassmorphism base: a dark, translucent backdrop blur. The view
-    // paints the notch-shaped dark tint and luminous border over it, so the
-    // blurred desktop shows through for the frosted-glass look.
-    render::GlassParams glass = popupGlass(0.07, 0.07, 0.08, 0.55);
+    // The glass tint is derived from the IslandTheme's obsidian surface (the
+    // module-local Pitaloka extension) so the blur matches the painted notch.
+    const IslandTheme theme = islandTheme();
+    render::GlassParams glass = popupGlass(theme.surface.r / 255.0, theme.surface.g / 255.0,
+                                            theme.surface.b / 255.0, 0.62);
     const int width = int(std::lround(m_geometry.width));
     const int height = int(std::lround(m_geometry.height));
     // Hand the compositor the island's actual docked silhouette (flush top,

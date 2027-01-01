@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-12-31 10:49+0700\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -14,6 +14,7 @@ msgstr ""
 
 #: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
 #: src/shell/fileops/file_operation_activity.cpp
 #: src/shell/secrets/bluetooth_pairing_dialog.cpp
 #: src/shell/secrets/secret_dialog.cpp
@@ -125,7 +126,7 @@ msgstr "방해 금지"
 msgid "Camera"
 msgstr "카메라"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "마이크"
@@ -144,7 +145,7 @@ msgstr "소리"
 msgid "Off"
 msgstr "끄기"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "켜짐"
 
@@ -324,6 +325,38 @@ msgstr "닫기"
 msgid "Empty Trash"
 msgstr "휴지통 비우기"
 
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, fuzzy
+msgid "Canceling..."
+msgstr "취소"
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
 msgid "Copying “{name}” to “{destination}”"
@@ -459,11 +492,6 @@ msgstr ""
 
 #: src/shell/fileops/file_operation_activity.cpp
 #, python-brace-format
-msgid "{processed} of {total}"
-msgstr ""
-
-#: src/shell/fileops/file_operation_activity.cpp
-#, python-brace-format
 msgid "{processed} of {n} item"
 msgid_plural "{processed} of {n} items"
 msgstr[0] ""
@@ -487,6 +515,23 @@ msgstr "방전 중"
 #: src/shell/island/island.cpp
 msgid "Fully charged"
 msgstr "완전 충전됨"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "스크린샷"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr ""
 
 #: src/shell/island/island.cpp
 msgid "Recording screen"
@@ -548,6 +593,11 @@ msgstr "빠른 제어"
 #: src/shell/island/island_view.cpp
 msgid "Night Light"
 msgstr "나이트 라이트"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Stop timer"
+msgstr "타이머 시작"
 
 #: src/shell/island/island_view.cpp
 msgid "Start timer"
@@ -1020,6 +1070,11 @@ msgstr "업데이트 있음"
 #: src/shell/updates/update_monitor.cpp
 msgid "View"
 msgstr "보기"
+
+#: src/shell/updates/update_monitor.cpp
+#, fuzzy
+msgid "System updates"
+msgstr "시스템 업데이트 {n}개"
 
 #: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"

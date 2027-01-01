@@ -95,6 +95,7 @@ class TilingSettings;
 
 namespace shell {
 class DockWindow;
+class DownloadsMonitor;
 class FileOperationsMonitor;
 class Wallpaper;
 class Shell;
@@ -304,6 +305,9 @@ private:
     // Mirrors file operations into the island; dies before the shell whose
     // island it feeds.
     std::unique_ptr<shell::FileOperationsMonitor> m_fileOperations;
+    // Mirrors downloads into the island; dies before the shell whose island
+    // it feeds.
+    std::unique_ptr<shell::DownloadsMonitor> m_downloads;
     // The shell's desktop background; the startup cover waits for it.
     shell::Wallpaper *m_wallpaper = nullptr;
     std::unique_ptr<accelerators::AcceleratorConfiguration> m_acceleratorConfiguration;

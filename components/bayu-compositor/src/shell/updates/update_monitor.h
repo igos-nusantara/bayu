@@ -64,6 +64,13 @@ public:
     // The user chose to restart and install.
     std::function<void()> restart;
 
+    // The system update download, for the island's download card: the
+    // current package's name and percentage while it runs, and how it ended.
+    std::function<void(const std::string &package, int percentage)> downloadProgress;
+    std::function<void(bool success, bool canceled, const std::string &error)> downloadFinished;
+    // Cancels the running update download (the island's Cancel action).
+    void cancelDownload();
+
     base::Signal<> changed;
 
 private:
@@ -88,6 +95,8 @@ private:
     std::vector<base::dbus::Match> m_matches;
     std::unique_ptr<packagekit::Transaction> m_transaction;
     base::Subscription m_transactionDone;
+    base::Subscription m_downloadProgress;
+    bool m_downloadCanceled = false;
     base::Job m_appsJob;
     base::Timer m_first;
     base::Timer m_periodic;

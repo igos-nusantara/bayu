@@ -32,6 +32,7 @@
 #include "base/timer.h"
 #include "cache.h"
 #include "catalog.h"
+#include "download_reporter.h"
 #include "fdroid.h"
 #include "flathub.h"
 #include "igos.h"
@@ -129,6 +130,14 @@ public:
             if (colon != std::string::npos)
                 m_androidPackages[entry.substr(0, colon)] = std::atoll(entry.c_str() + colon + 1);
         }
+        m_downloads.onCancelRequested = [this](const std::string& reported) {
+            for (const auto& work : m_queue) {
+                if (downloadKey(work->job.id, work->job.source) == reported) {
+                    cancel(work->job.id, work->job.source);
+                    return;
+                }
+            }
+        };
         m_poll.onTimeout = [this] { refreshLibrary(); };
         m_setup.onChanged = [this] { changed(); };
         m_setup.onFinished = [this](const std::string& error) {
@@ -621,6 +630,27 @@ private:
         return (source == Source::Flathub ? "flathub:" : "fdroid:") + id;
     }
 
+    static std::string downloadKey(const std::string& id, Source source)
+    {
+        return "job:" + key(id, source);
+    }
+
+    // Mirrors a running job on the island's download card.
+    void reportJob(const Work& work)
+    {
+        if (work.job.kind == Job::Kind::Remove)
+            return;
+        const App* app = m_catalog.find(work.job.id, work.job.source);
+        bayu::base::dbus::VariantMap properties;
+        properties["name"] = app && !app->name.empty() ? app->name : work.job.id;
+        if (work.job.source == Source::FDroid) {
+            properties["bytesDone"] = work.job.bytesDone;
+            properties["bytesTotal"] = work.job.bytesTotal;
+        }
+        properties["progress"] = std::clamp(work.job.progress, 0.0, 1.0) * 100.0;
+        m_downloads.update(downloadKey(work.job.id, work.job.source), properties);
+    }
+
     template<typename WorkFn, typename Done>
     void async(WorkFn work, Done done) const
     {
@@ -807,6 +837,7 @@ private:
             return;
         work->running = true;
         work->cancel = false;
+        reportJob(*work);
         const App* found = m_catalog.find(work->job.id, work->job.source);
         const App app = found ? *found : App{.id = work->job.id, .source = work->job.source};
         LoopHandle loop = m_loop;
@@ -825,7 +856,13 @@ private:
             loop.post([this, work, error] { finished(work, error); });
         });
         changed();
-        m_progressTimer.onTimeout = [this] { changed(); };
+        m_progressTimer.onTimeout = [this] {
+            for (const auto& each : m_queue) {
+                if (each->running)
+                    reportJob(*each);
+            }
+            changed();
+        };
         m_progressTimer.start(std::chrono::milliseconds(400));
     }
 
@@ -899,6 +936,10 @@ private:
         m_progressTimer.stop();
         work->running = false;
         const bool stopped = error == "stopped";
+        if (work->job.kind != Job::Kind::Remove) {
+            m_downloads.finish(downloadKey(work->job.id, work->job.source), stopped,
+                                stopped || error.empty() ? std::string() : error);
+        }
         if (!error.empty() && !stopped)
             m_error = error;
         if (error.empty() && work->job.kind != Job::Kind::Remove && work->job.source == Source::FDroid) {
@@ -950,6 +991,7 @@ private:
     uint64_t m_cacheSize = 0;
     int64_t m_lastChecked = 0;
 
+    DownloadReporter m_downloads;
     std::deque<std::unique_ptr<Work>> m_queue;
     std::thread m_worker;
     bayu::base::Timer m_progressTimer;

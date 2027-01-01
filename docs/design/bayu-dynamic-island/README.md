@@ -119,7 +119,7 @@ One cohesive shell for all activities:
 | Volume HUD | PipeWire | — | transient spring volume bar, gradient fill, mute icon, sink switcher |
 | Battery | UPower | — | transient: charging pulse (emerald), % + time-to-full/empty; low-battery amber/red |
 | Connectivity | NetworkManager / BlueZ | transient / compact | Wi-Fi / Bluetooth connected (device icon + battery %) |
-| Background progress | PackageKit | circular progress ring | linear bar + status label |
+| Background progress | PackageKit, `org.bayu.Downloads` | circular progress ring | linear bar + status label |
 | Live activities & privacy | `org.bayu.Island` | — | notifications / quick alerts (icon, title, body, actions), timers / stopwatch (live tabular countdown), privacy indicators (camera / mic / screen-share dot + quick-stop) |
 
 ### Interaction
@@ -185,7 +185,7 @@ like the panel's floating state (`kFloatingBottom = 16`).
 |---|---|---|
 | Now playing (media) | any MPRIS player | `ControlCenterServices::media()` |
 | Android app launch | lapis / `ApplicationLauncher` | task windows, `org.bayu.AppRuntime` |
-| Android image download | Lapis Manager / Bayu Store | D-Bus `org.bayu.Island` |
+| Android image download | Lapis Manager / Bayu Store | D-Bus `org.bayu.Downloads` |
 | Screen recording | `ScreenCapture` | `setRecording` |
 | Agent control | computer control | `setAgentControl` |
 | Any app's activity | any exporter | D-Bus `org.bayu.Island` |
@@ -220,6 +220,27 @@ Following the shell's conventions (`org.bayu.Osd` at `/Osd`,
 The tray summary card's `x-bayu-*` properties (accent, density, series) are
 a possible later bridge: tray items that carry summary data could appear in
 the island without a new exporter. v1 does not depend on it.
+
+### Downloads — `org.bayu.Downloads` at `/org/bayu/Downloads`
+
+Downloads from any app (the store, the installer, a browser) and the system
+update download are mirrored as `LiveProgress` activities by
+`shell/downloads/downloads_monitor.{h,cpp}`:
+
+- `Create(properties: a{sv}) -> id` — start a download. Properties: `name`,
+  `subtitle`, `icon`, `bytesDone`, `bytesTotal`, `progress` (0–100, used
+  when `bytesTotal` is 0).
+- `Update(id, properties)` — merge progress into the running download.
+- `Finish(id, canceled, error)` — end it: a completed card shows *Download
+  complete* for 3 s, a canceled one hides at once, and a failed one stays as
+  a red `CriticalAlert` until closed.
+- Signal `CancelRequested(id)` — the user pressed Cancel; the downloader
+  should stop its transfer and call `Finish` with `canceled = true`.
+
+While running, the card shows the amount ("48,2 MB dari 120 MB" through the
+system locale) when the total is known, or the reported percentage/subtitle
+otherwise. A download of at least 10 MB peeks the island open once after
+1,2 s; the Cancel action shows *Canceling...* until `Finish` arrives.
 
 ## Visual design
 
