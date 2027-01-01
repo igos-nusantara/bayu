@@ -33,6 +33,8 @@ add_library(bayu-shell-island STATIC
     src/shell/island/island.h
     src/shell/island/island_action_view.cpp
     src/shell/island/island_action_view.h
+    src/shell/island/island_anim.cpp
+    src/shell/island/island_anim.h
     src/shell/island/island_activity.cpp
     src/shell/island/island_activity.h
     src/shell/island/island_spring.h
