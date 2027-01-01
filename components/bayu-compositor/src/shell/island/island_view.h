@@ -13,6 +13,7 @@
 #include "base/timer.h"
 #include "shell/island/island_action_view.h"
 #include "shell/island/island_anim.h"
+#include "shell/island/island_idle_hub.h"
 #include "shell/island/island_activity.h"
 #include "shell/island/island_spring.h"
 #include "shell/island/island_style.h"
@@ -26,53 +27,6 @@ class ImageView;
 }
 
 namespace bayu::shell {
-
-// One notification row of the idle hub's stack: the sending app's icon, its
-// title and body preview, and a short time ("12:15").
-struct IslandHubNotification
-{
-    std::string appIcon; // an icon name or a local file
-    std::string title;
-    std::string body;
-    std::string timeText;
-};
-
-// A PipeWire audio output of the idle hub's quick controls.
-struct IslandHubAudioOutput
-{
-    uint32_t id = 0;
-    std::string name;
-    bool isDefault = false;
-};
-
-// The data the idle hub draws: the calendar's month and today, the
-// notification stack, and the quick-control states. The Island fills it from
-// the session's services; the view only renders it, so the hub stays pure
-// view data with no service dependency in the view.
-struct IslandIdleHubData
-{
-    // The calendar's displayed month (1-12) and today, for the highlight.
-    int calYear = 0;
-    int calMonth = 12;
-    int todayYear = 0;
-    int todayMonth = 0;
-    int todayDay = 0;
-
-    std::vector<IslandHubNotification> notifications;
-    int unreadCount = 0;
-
-    // The quick toggles' states.
-    bool doNotDisturb = false;
-    bool nightLight = false;
-    bool timerActive = false;
-    std::vector<IslandHubAudioOutput> audioOutputs;
-
-    // The bottom status row (UPower).
-    int batteryPercent = 0;
-    std::string batteryStatus; // e.g. "Mengisi" (charging)
-    bool onBattery = false;
-    bool charging = false; // drives the battery glyph's fill and lightning bolt
-};
 
 // What the expanded island shows: the focused activity's rich card, a
 // compact card for the secondary activity, the idle hub (calendar,
@@ -174,7 +128,11 @@ public:
     // The idle hub's data (calendar month, notification stack, quick-control
     // states); the Island fills it from the session's services.
     void setIdleHubData(const IslandIdleHubData &data);
-    const IslandIdleHubData &idleHubData() const { return m_hubData; }
+    const IslandIdleHubData &idleHubData() const { return m_idleHub.data(); }
+    // The collapsed idle pill's badge state (State 01): the unread count and
+    // the Do Not Disturb flag, rendered in paint() over the amber badge disc.
+    int m_unreadCount = 0;
+    bool m_dndActive = false;
     // The collapsed idle pill's notification furniture: the unread count (the
     // glowing badge on the bell) and whether Do Not Disturb is on (the bell
     // becomes a crescent moon).
@@ -215,16 +173,11 @@ private:
     void layoutBar(double p);
     // The Quick Status Drawer's layout: a stacked list of the overflow tasks.
     void layoutDrawer(double p);
-    // The idle hub's layout: the three columns (calendar, notifications,
-    // quick controls) within the expanded card.
-    void layoutIdleHub(double p);
     // The idle hub's dynamic width: the calendar and the notification stack
     // take comfortable fixed columns, while the quick controls size to their
     // longest label so each tile's text fits on one line. Shared by the
     // geometry, the layout and the painted column seams so they agree.
     double m_availableWidth = 0;
-    void idleHubColumnWidths(double &col1W, double &col2W, double &col3W) const;
-    double idleHubWidth() const;
 
     IslandActivity m_activity;
     IslandSlots m_slots;
@@ -314,36 +267,9 @@ private:
     ui::RectF m_privacyRect;
     // The Quick Status Drawer's stacked rows, one label per overflow task.
     std::vector<ui::Label *> m_drawerRows;
-    // The idle hub's data and views (State 02): a mini calendar, a
-    // notification stack and quick toggles + a battery row. Created once and
-    // re-laid-out per setIdleHubData / morph.
-    IslandIdleHubData m_hubData;
-    // The collapsed idle pill's badge state (State 01): the unread count and
-    // the Do Not Disturb flag. The count renders in a small label over the
-    // amber badge disc painted in paint().
-    int m_unreadCount = 0;
-    bool m_dndActive = false;
-    ui::Label *m_hubBadgeLabel = nullptr;
-    ui::Label *m_hubMonth = nullptr;             // "DESEMBER 2026"
-    IslandActionView *m_hubCalPrev = nullptr;    // "<"
-    IslandActionView *m_hubCalNext = nullptr;    // ">"
-    std::vector<ui::Label *> m_hubWeekdays;      // 7 single-letter headers
-    std::vector<ui::Label *> m_hubDates;         // 42 date cells
-    ui::Label *m_hubFooter = nullptr;            // "Hari ini: …"
-    ui::Label *m_hubNotifHeader = nullptr;       // "PEMBERITAHUAN (N)"
-    ui::Label *m_hubQuickHeader = nullptr;       // "KONTROL CEPAT"
-    IslandActionView *m_hubClearAll = nullptr;   // "Hapus Semua"
-    std::vector<ui::Label *> m_hubNotifTitles;   // row titles
-    std::vector<ui::Label *> m_hubNotifTimes;    // row times
-    ui::Label *m_hubNotifEmpty = nullptr;        // empty-state label
-    std::vector<IslandActionView *> m_hubToggles; // 4 quick toggles
-    ui::Label *m_hubBattery = nullptr;           // battery status row
-    // The notification rows: a clickable pill behind each row's icon, title,
-    // time and body preview; and the mini calendar's today cell's index.
-    std::vector<IslandActionView *> m_hubNotifRows;
-    std::vector<ui::Label *> m_hubNotifBodies;
-    std::vector<ui::ImageView *> m_hubNotifIcons;
-    int m_hubTodayCell = -1;
+    // The idle hub sub-component (State 02): owns the hub's child views,
+    // data and layout.
+    IslandIdleHub m_idleHub;
     // Measurements cached in rebuildContent, so layout() during a morph
     // costs no text measuring.
     ui::SizeF m_titleSize;
