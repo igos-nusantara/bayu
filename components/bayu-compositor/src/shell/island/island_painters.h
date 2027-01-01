@@ -7,6 +7,7 @@
 
 #include <string>
 
+#include "shell/island/island_activity.h"
 #include "shell/island/island_style.h"
 #include "shell/island/island_theme.h"
 #include "ui/label.h"
@@ -25,6 +26,11 @@ ui::Color islandMutedText();
 ui::Color islandSurfaceInk(double alpha);
 ui::Color islandAccent();
 ui::Color withAlpha(const ui::Color &color, double alpha);
+
+bool privacyHasSensor(const IslandActivity &activity, const char *sensor);
+double privacyWidth(const IslandActivity &activity);
+void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
+                       double side, double alpha);
 
 std::string percentText(double progress);
 

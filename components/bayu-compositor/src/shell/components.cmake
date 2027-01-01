@@ -43,6 +43,8 @@ add_library(bayu-shell-island STATIC
     src/shell/island/island_style.h
     src/shell/island/island_theme.h
     src/shell/island/island_view.cpp
+    src/shell/island/island_view_layout.cpp
+    src/shell/island/island_view_paint.cpp
     src/shell/island/island_painters.cpp
     src/shell/island/island_painters.h
     src/shell/island/island_view.h

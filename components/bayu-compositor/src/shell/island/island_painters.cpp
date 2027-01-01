@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "shell/controlcenter/panel_style.h"
 #include "ui/theme.h"
 
 namespace bayu::shell {
@@ -49,6 +50,50 @@ ui::Color withAlpha(const ui::Color &color, double alpha)
     // `alpha` scales the colour's own alpha (0–255) as a fraction; clamping
     // the raw byte product to [0, 1] snapped every translucent fill opaque.
     return color.withAlpha(std::clamp(color.a / 255.0 * alpha, 0.0, 1.0));
+}
+
+bool privacyHasSensor(const IslandActivity &activity, const char *sensor)
+{
+    return activity.icon.find(sensor) != std::string::npos;
+}
+
+double privacyWidth(const IslandActivity &activity)
+{
+    const int count = (privacyHasSensor(activity, "camera") ? 1 : 0)
+                     + (privacyHasSensor(activity, "microphone") ? 1 : 0);
+    if (count == 0)
+        return kPrivacyIconSize;
+    return count * kPrivacyIconSize + (count - 1) * kPrivacyIconGap;
+}
+
+// Draws the active capture sensors' icons centred in `area`; `side` is each
+// icon's side. Falls back to the old green dot if neither sensor is named.
+void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
+                        double side, double alpha)
+{
+    const bool camera = privacyHasSensor(activity, "camera");
+    const bool microphone = privacyHasSensor(activity, "microphone");
+    if (!camera && !microphone) {
+        const double d = std::min(6.0, area.width);
+        const ui::RectF dot{area.x + (area.width - d) / 2.0, area.y + (area.height - d) / 2.0, d, d};
+        painter.drawShadow(dot, d / 2.0, 4, ui::accent::green.withAlpha(0.45 * alpha));
+        painter.fillEllipse(dot, ui::accent::green.withAlpha(0.95 * alpha));
+        return;
+    }
+    const double gap = camera && microphone ? kPrivacyIconGap : 0;
+    const double total = (camera ? side : 0) + (microphone ? side : 0) + gap;
+    double x = area.x + (area.width - total) / 2.0;
+    const double y = area.y + (area.height - side) / 2.0;
+    auto draw = [&](const char *name, const ui::Color &color) {
+        const std::string file = panel::artwork(name, islandDark());
+        if (!file.empty())
+            painter.drawSvg(file, ui::RectF{x, y, side, side}, color.withAlpha(alpha));
+        x += side + gap;
+    };
+    if (camera)
+        draw("camera", ui::accent::green);
+    if (microphone)
+        draw("microphone", ui::accent::orange);
 }
 
 std::string percentText(double progress)

@@ -18,6 +18,24 @@
 
 namespace bayu::shell {
 
+// IslandView's layout/paint metrics shared by island_view.cpp,
+// island_view_layout.cpp and island_view_paint.cpp.
+inline constexpr double kIconGap = 10;
+inline constexpr double kClockChipGap = 10;
+inline constexpr double kCollapsedGap = 8;
+inline constexpr double kCloseSize = 26;
+inline constexpr double kTitleCloseGap = 8;
+inline constexpr double kSubtitleHeight = 16;
+inline constexpr double kPercentWidth = 44;
+inline constexpr double kPrivacyIconSize = 14;
+inline constexpr double kPrivacyIconGap = 2;
+inline constexpr double kPresenceScaleMin = 0.85;
+inline constexpr double kBarChipPadH = 8;
+inline constexpr double kBarIconGap = 6;
+inline constexpr double kBarTitleWaveGap = 6;
+inline constexpr double kBarPercentGap = 5;
+inline constexpr double kClockChipPadH = 10;
+
 // The pure styling and geometry of the island, kept out of the views so a
 // test can check it without a scene: the two states' metrics, the geometry
 // of each state, and the ink over a fill. The rules mirror the tray
