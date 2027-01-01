@@ -877,6 +877,14 @@ public:
         event.position = p;
         pointerMove(event);
     }
+    bool scrollBy(double deltaY, int value120Y = 0)
+    {
+        ui::ScrollEvent event;
+        event.deltaY = deltaY;
+        event.value120Y = value120Y;
+        return scroll(event);
+    }
+    bool pressKey(const ui::KeyEvent &event) { return keyPress(event); }
     // View::layoutTree() is private; the protected IslandView::layout() is
     // what positions the action and scrubber rects, so expose it directly.
     void layoutNow() { layout(); }
@@ -1081,6 +1089,157 @@ TEST(IslandPointerTest, LevelHudPressDragsWithoutCollapsingTheCard)
     view.releaseAt({bar.x + bar.width * 0.70, bar.y + bar.height / 2.0});
     EXPECT_FALSE(collapsed);
     EXPECT_FALSE(view.isAdjustingLevel());
+}
+
+TEST(IslandPointerTest, LevelHudScrollStepsClampsAndIgnoresMicrophone)
+{
+    testApplication();
+
+    IslandActivity hud;
+    hud.id = kLevelHudId;
+    hud.kind = IslandActivity::Kind::Progress;
+    hud.category = IslandActivity::Category::TransientHUD;
+    hud.compact = true;
+    hud.levelHud = true;
+    hud.title = "Volume";
+    hud.progress = 50.0;
+
+    PointerIslandView view;
+    view.setActivity(hud, false);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 300.0, 102.0});
+    view.layoutNow();
+
+    std::vector<double> levels;
+    view.onLevelChanged = [&](double fraction) { levels.push_back(fraction); };
+
+    // Wheel up steps +5 %, wheel down (value120 only) steps -5 %.
+    EXPECT_TRUE(view.scrollBy(-120.0));
+    ASSERT_EQ(levels.size(), 1u);
+    EXPECT_NEAR(levels.back(), 0.55, 1e-6);
+    EXPECT_NEAR(view.activity().progress, 55.0, 1e-6);
+    EXPECT_TRUE(view.scrollBy(0.0, 120));
+    ASSERT_EQ(levels.size(), 2u);
+    EXPECT_NEAR(levels.back(), 0.50, 1e-6);
+
+    // Clamped at both ends, never outside 0..1.
+    for (int i = 0; i < 50; ++i)
+        EXPECT_TRUE(view.scrollBy(-15.0));
+    EXPECT_NEAR(levels.back(), 1.0, 1e-6);
+    EXPECT_NEAR(view.activity().progress, 100.0, 1e-6);
+    for (int i = 0; i < 50; ++i)
+        EXPECT_TRUE(view.scrollBy(15.0));
+    EXPECT_NEAR(levels.back(), 0.0, 1e-6);
+    EXPECT_NEAR(view.activity().progress, 0.0, 1e-6);
+    for (double fraction : levels) {
+        EXPECT_GE(fraction, 0.0);
+        EXPECT_LE(fraction, 1.0);
+    }
+
+    // The microphone HUD only toggles mute: the wheel is ignored.
+    IslandActivity mic = hud;
+    mic.title = "Mikrofon";
+    mic.levelHudInteractive = false;
+    mic.progress = 50.0;
+    PointerIslandView micView;
+    micView.setActivity(mic, false);
+    micView.setExpanded(true, false);
+    micView.setGeometry(ui::RectF{0, 0, 300.0, 102.0});
+    micView.layoutNow();
+    int micChanges = 0;
+    micView.onLevelChanged = [&](double) { ++micChanges; };
+    EXPECT_FALSE(micView.scrollBy(-120.0));
+    EXPECT_FALSE(micView.scrollBy(120.0));
+    EXPECT_EQ(micChanges, 0);
+    EXPECT_NEAR(micView.activity().progress, 50.0, 1e-6);
+}
+
+TEST(IslandPointerTest, MediaScrollSeeksByFiveSeconds)
+{
+    testApplication();
+    PointerIslandView view;
+    settleExpandedMedia(view, true);
+
+    double seekFraction = -1.0;
+    view.onSeek = [&](double fraction) { seekFraction = fraction; };
+
+    EXPECT_TRUE(view.scrollBy(-120.0));
+    EXPECT_NEAR(seekFraction, (120.0 + 5.0) / 421.461, 1e-6);
+    EXPECT_TRUE(view.scrollBy(0.0, 120));
+    EXPECT_NEAR(seekFraction, (120.0 - 5.0) / 421.461, 1e-6);
+
+    // A collapsed media chip uses the same seek callback.
+    view.setExpanded(false, false);
+    EXPECT_TRUE(view.scrollBy(-120.0));
+    EXPECT_NEAR(seekFraction, (120.0 + 5.0) / 421.461, 1e-6);
+}
+
+TEST(IslandPointerTest, IdleHubNowPlayingScrollSeeks)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity clock;
+    clock.id = "clock";
+    clock.title = "12:00";
+    clock.category = IslandActivity::Category::Idle;
+    view.setActivity(clock, false);
+    view.setExpansion(IslandExpansion::IdleHub);
+    view.setExpanded(true, false);
+
+    IslandIdleHubData data;
+    data.mediaTitle = "Track";
+    data.mediaArtist = "Artist";
+    data.mediaLength = 200.0;
+    data.mediaPosition = 100.0;
+    view.setIdleHubData(data);
+
+    double hubSeek = -1.0;
+    view.onHubSeek = [&](double fraction) { hubSeek = fraction; };
+    EXPECT_TRUE(view.scrollBy(-120.0));
+    EXPECT_NEAR(hubSeek, (100.0 + 5.0) / 200.0, 1e-6);
+    EXPECT_TRUE(view.scrollBy(120.0));
+    EXPECT_NEAR(hubSeek, (100.0 - 5.0) / 200.0, 1e-6);
+}
+
+TEST(IslandPointerTest, EscapeCollapsesExpandedCardIdleHubAndDrawer)
+{
+    testApplication();
+    PointerIslandView view;
+    int dismissed = 0;
+    view.onDismiss = [&] { ++dismissed; };
+
+    ui::KeyEvent escape;
+    escape.key = ui::key::Escape;
+    ui::KeyEvent enter;
+    enter.key = ui::key::Return;
+
+    for (IslandExpansion expansion :
+         {IslandExpansion::Card, IslandExpansion::IdleHub, IslandExpansion::Drawer}) {
+        view.setExpanded(false, false);
+        view.setExpansion(expansion);
+        view.setExpanded(true, false);
+        const int before = dismissed;
+        EXPECT_TRUE(view.pressKey(escape));
+        EXPECT_EQ(dismissed, before + 1);
+        // Other keys are left for focus navigation / action activation.
+        EXPECT_FALSE(view.pressKey(enter));
+    }
+
+    // Collapsed: Escape is not consumed and does not dismiss.
+    view.setExpanded(false, false);
+    const int before = dismissed;
+    EXPECT_FALSE(view.pressKey(escape));
+    EXPECT_EQ(dismissed, before);
+}
+
+TEST(IslandPointerTest, OutsideFocusLossCollapsesOnlyNonLevelHudExpanded)
+{
+    // The island collapses when focus moves away (a click outside its input
+    // region) unless collapsed or showing the level HUD.
+    EXPECT_TRUE(islandDismissesOnFocusLoss(true, false, false));
+    EXPECT_FALSE(islandDismissesOnFocusLoss(false, false, false));
+    EXPECT_FALSE(islandDismissesOnFocusLoss(true, false, true));
+    EXPECT_FALSE(islandDismissesOnFocusLoss(true, true, false));
 }
 
 TEST(IslandPointerTest, ExpandedMediaOmitsVisualizerAndBackgroundCollapses)

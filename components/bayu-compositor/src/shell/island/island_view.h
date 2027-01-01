@@ -112,6 +112,8 @@ public:
     std::function<void(const IslandGeometry &)> onGeometryChanged;
     std::function<void(bool)> onHoverChanged;
     std::function<void()> onPressed;
+    // Escape collapses the expanded card/idle hub/drawer back to the bar.
+    std::function<void()> onDismiss;
     std::function<void(const std::string &)> onActionTaken;
     // The scrubber: taken with the fraction (0..1) of the track pressed.
     std::function<void(double)> onSeek;
@@ -170,6 +172,8 @@ protected:
     void pointerPress(const ui::PointerEvent &event) override;
     void pointerRelease(const ui::PointerEvent &event) override;
     void pointerMove(const ui::PointerEvent &event) override;
+    bool scroll(const ui::ScrollEvent &event) override;
+    bool keyPress(const ui::KeyEvent &event) override;
     void hoverChanged() override;
 
 private:
@@ -187,6 +191,8 @@ private:
     bool onScrubber(const ui::PointerEvent &event) const;
     // Writes the level on a press or drag over the level HUD's track.
     void levelAt(const ui::PointerEvent &event);
+    // Applies and reports a clamped level fraction (drag or wheel).
+    void setLevelFraction(double fraction);
     void hubSeekAt(const ui::PointerEvent &event);
     bool onLevelHud(const ui::PointerEvent &event) const;
     // The collapsed bar's layout: the primary pill, secondary bubble, privacy

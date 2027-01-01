@@ -18,6 +18,13 @@
 
 namespace bayu::shell {
 
+// A click outside the expanded island activates another window (or the
+// desktop) and drops the island's focus; the level HUD has its own timer.
+inline bool islandDismissesOnFocusLoss(bool expanded, bool levelHudActive, bool active)
+{
+    return expanded && !levelHudActive && !active;
+}
+
 // IslandView's layout/paint metrics shared by island_view.cpp,
 // island_view_layout.cpp and island_view_paint.cpp.
 inline constexpr double kIconGap = 10;

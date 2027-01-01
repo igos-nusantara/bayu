@@ -150,6 +150,7 @@ Island::Island(Shell *shell, std::string settingsPath)
             m_collapseTimer.start();
     };
     m_view->onPressed = [this] { setExpanded(!m_expanded); };
+    m_view->onDismiss = [this] { setExpanded(false); };
     m_view->onActionTaken = [this](const std::string &id) { actionTaken(id); };
     // The level HUD's slider: write through the same Osd the level keys use,
     // then refresh the HUD's icon and mute state.
@@ -234,7 +235,8 @@ Island::Island(Shell *shell, std::string settingsPath)
     // Clicking outside the island's input region (or anywhere outside the
     // expanded card) moves focus away: retract back to the collapsed notch.
     m_window->window()->onActiveChanged = [this] {
-        if (m_expanded && !m_levelHudKind && !m_window->window()->isActive())
+        if (islandDismissesOnFocusLoss(m_expanded, m_levelHudKind.has_value(),
+                                        m_window->window()->isActive()))
             setExpanded(false);
     };
 

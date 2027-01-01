@@ -785,6 +785,56 @@ void IslandView::pointerRelease(const ui::PointerEvent &event)
     }
 }
 
+bool IslandView::scroll(const ui::ScrollEvent &event)
+{
+    const double delta = event.deltaY != 0.0 ? event.deltaY : double(event.value120Y);
+    if (delta == 0.0)
+        return false;
+    // Wheel up (negative deltaY) raises the level and seeks forward.
+    const double direction = delta < 0.0 ? 1.0 : -1.0;
+
+    // shortcut: one wheel event is one ±5 % HUD step or ±5 s seek, without
+    // acceleration or high-resolution scaling; add proportional steps if a
+    // fine-grained wheel ever needs it.
+    if (m_activity.levelHud) {
+        if (!m_activity.levelHudInteractive)
+            return false;
+        const double current = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
+        const double next = std::clamp(current + direction * 0.05, 0.0, 1.0);
+        if (std::abs(next - current) < 1e-6)
+            return true;
+        setLevelFraction(next);
+        return true;
+    }
+
+    constexpr double kMediaSeekStep = 5.0;
+    if (m_expansion == IslandExpansion::IdleHub && m_idleHub.hasMedia() && onHubSeek) {
+        const double length = m_idleHub.data().mediaLength;
+        if (length > 0.0) {
+            const double position =
+                    std::clamp(m_idleHub.data().mediaPosition + direction * kMediaSeekStep, 0.0, length);
+            onHubSeek(position / length);
+            return true;
+        }
+    }
+    if (m_activity.category == IslandActivity::Category::Media && m_activity.length > 0.0 && onSeek) {
+        const double position =
+                std::clamp(m_activity.position + direction * kMediaSeekStep, 0.0, m_activity.length);
+        onSeek(position / m_activity.length);
+        return true;
+    }
+    return false;
+}
+
+bool IslandView::keyPress(const ui::KeyEvent &event)
+{
+    if (event.key != ui::key::Escape || !m_expanded)
+        return false;
+    if (onDismiss)
+        onDismiss();
+    return true;
+}
+
 void IslandView::pointerMove(const ui::PointerEvent &event)
 {
     // Scrubbing: the seek follows the pointer while the press is down.
@@ -851,13 +901,21 @@ void IslandView::hubSeekAt(const ui::PointerEvent &event)
 
 void IslandView::levelAt(const ui::PointerEvent &event)
 {
-    if (!m_activity.levelHud || m_progressRect.width <= 0)
+    if (!m_activity.levelHud || !m_activity.levelHudInteractive || m_progressRect.width <= 0)
         return;
     const double fraction = std::clamp((event.position.x - m_progressRect.x) / m_progressRect.width, 0.0, 1.0);
-    if (!m_activity.levelHudInteractive || std::abs(fraction - m_lastLevelFraction) < 0.001)
+    setLevelFraction(fraction);
+}
+
+void IslandView::setLevelFraction(double fraction)
+{
+    if (!m_activity.levelHud || !m_activity.levelHudInteractive)
+        return;
+    fraction = std::clamp(fraction, 0.0, 1.0);
+    if (std::abs(fraction - m_lastLevelFraction) < 0.001)
         return;
     m_lastLevelFraction = fraction;
-    // Follow the pointer right away; the Island writes the level and refreshes
+    // Follow the input right away; the Island writes the level and refreshes
     // the icon and text.
     m_activity.progress = IslandActivity::clampPercent(fraction * 100.0);
     char percent[8];
