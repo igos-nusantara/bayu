@@ -187,12 +187,14 @@ StatusBarWindow::StatusBarWindow(Shell *shell, std::unique_ptr<StatusBar> status
         const base::Point origin = m_window->geometry().topLeft();
         return ui::PointF {double(origin.x()), double(origin.y())};
     };
-    m_applets = m_root->addChild<AppletStrip>();
-    m_applets->setName("applets");
-    m_applets->setVisible(false);
+    // Keep tray left of applets. Applet values may change width every update;
+    // tray stays in stable row position and remains easy to click.
     m_tray = m_root->addChild<SystemTrayView>(this, &m_statusBar->systemTray(), std::move(trayHost));
     m_tray->setName("tray");
     m_tray->onCountChanged = [this] { layoutRow(); };
+    m_applets = m_root->addChild<AppletStrip>();
+    m_applets->setName("applets");
+    m_applets->setVisible(false);
 
     // Shown while updates wait (setUpdates).
     m_updates = m_root->addChild<StatusIcon>(this);
