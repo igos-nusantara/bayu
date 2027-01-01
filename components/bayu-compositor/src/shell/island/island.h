@@ -32,6 +32,11 @@ class Animation;
 
 namespace bayu::shell {
 
+// Shared island helpers (island.cpp), used by island_services.cpp too.
+int64_t nowEpochMs();
+IslandActivity makeTimerActivity(int64_t remainingMs);
+
+
 class ShellWindow;
 class ControlCenterServices;
 

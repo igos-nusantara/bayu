@@ -39,6 +39,8 @@ add_library(bayu-shell-island STATIC
     src/shell/island/island_idle_hub.h
     src/shell/island/island_activity.cpp
     src/shell/island/island_activity.h
+    src/shell/island/island_calendar.h
+    src/shell/island/island_services.cpp
     src/shell/island/island_spring.h
     src/shell/island/island_style.h
     src/shell/island/island_theme.h
