@@ -185,6 +185,8 @@ TEST(PlacesModelTest, EncryptedAndInternalDisks)
     PlacesModel places(true, config.filePath("filemanager.conf"), client);
     ASSERT_TRUE(fmtest::runUntil(loop, [&] { return rowOf(places, kStick) >= 0; }));
 
+    EXPECT_EQ(rowOf(places, kRoot + "/block_devices/Windows"), -1);
+    places.setExpanded(fm::kComputerUrl, true);
     const int stickRow = rowOf(places, kStick);
     const int windowsRow = rowOf(places, kRoot + "/block_devices/Windows");
     ASSERT_GE(windowsRow, 0);
