@@ -76,13 +76,15 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
 
     // --- The top utility bar: clock group, segmented tabs, quick strip.
     m_topTime = parent->addChild<ui::Label>();
-    m_topTime->setFontSize(hubFont(13));
-    m_topTime->setWeight(700);
+    m_topTime->setFontSize(hubFont(14));
+    m_topTime->setWeight(650);
+    m_topTime->setLetterSpacing(-0.2);
     m_topTime->setFontFeatures({{"tnum", 1}});
     m_topTime->setColor(ui::ColorRecipe(islandText()));
     m_topTime->setVisible(false);
     m_topDate = parent->addChild<ui::Label>();
-    m_topDate->setFontSize(hubFont(11));
+    m_topDate->setFontSize(hubFont(11.5));
+    m_topDate->setWeight(500);
     m_topDate->setFontFeatures({{"tnum", 1}});
     m_topDate->setColor(ui::ColorRecipe(islandMutedText()));
     m_topDate->setVisible(false);
@@ -95,7 +97,7 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
         m_tabButtonTexts.emplace_back(tr(title));
     for (size_t i = 0; i < m_tabButtonTexts.size(); ++i) {
         IslandActionView *tab = parent->addChild<IslandActionView>();
-        tab->setStyle(IslandActionView::Style::Toggle);
+        tab->setStyle(IslandActionView::Style::Segmented);
         tab->setToggleIcon(IslandActionView::ToggleIcon::None);
         tab->setLabel(m_tabButtonTexts[i]);
         tab->setVisible(false);
@@ -120,6 +122,8 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
         };
         m_quickButtons.push_back(btn);
     }
+    // The DND moon keeps the collapsed bar's indigo instead of the accent.
+    m_quickButtons[0]->setAccent(kDndColor);
     m_batteryText = parent->addChild<ui::Label>();
     m_batteryText->setFontSize(hubFont(11));
     m_batteryText->setWeight(600);
@@ -673,22 +677,30 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
     const double topBarH = std::min(IslandMetrics::kIdleHubTopBarHeight * s, rect.height * 0.4);
     m_topBarHeight = topBarH;
 
-    // --- Top utility bar.
-    const double barMidY = topBarH / 2.0;
+    // --- Top utility bar: 44 px tall, 16 px side padding, all blocks centred.
+    const double barMidY = rect.y + topBarH / 2.0;
+    // The shell's visual edge sits ~12 px inside the hub rect, so the clock
+    // group gets 4 px of optical clearance from the wall.
+    const double clockX = rect.x + padX + 4;
     m_topTime->setVisible(true);
-    m_topTime->setGeometry({rect.x + padX, barMidY - 11, 48, 20});
+    const double timeY = barMidY - 10;
+    m_topTime->setGeometry({clockX, timeY, 56, 20});
     const double timeW = m_topTime->preferredSize().width;
     if (timeW > 0)
-        m_topTime->setGeometry({rect.x + padX, barMidY - 11, timeW, 20});
-    const double dateX = rect.x + padX + std::max(40.0, timeW) + 7;
+        m_topTime->setGeometry({clockX, timeY, timeW, 20});
+    // Baseline-aligned with the clock: the smaller date sits 2 px lower.
+    const double dateX = clockX + std::max(40.0, timeW) + 7;
     m_topDate->setVisible(true);
-    m_topDate->setGeometry({dateX, barMidY - 8, 96, 16});
+    m_topDate->setGeometry({dateX, timeY + 2, 96, 18});
 
-    // Center segmented tabs.
+    // Center segmented tabs: a 30 px capsule (3 px padding, 24 px pills, 2 px
+    // gaps) centred on the bar.
+    const double segPad = 3;
+    const double segGap = 2;
     double tabWidths[3] = {0, 0, 0};
-    double tabsTotal = 2 * 3 + 2 * 2; // container padding + gaps
+    double tabsTotal = 2 * segPad + 2 * segGap; // container padding + gaps
     for (size_t i = 0; i < m_tabButtons.size() && i < 3; ++i) {
-        tabWidths[i] = std::max(56.0, m_tabButtons[i]->labelSize().width + 22);
+        tabWidths[i] = std::max(28.0, m_tabButtons[i]->labelSize().width + 22);
         tabsTotal += tabWidths[i];
     }
     // Right quick-icon strip.
@@ -701,16 +713,16 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
             + 4 * quickGap + batteryW;
     const double stripX = rect.x + rect.width - padX - stripW;
     const double clockRight = dateX + 70;
-    const double tabsX = std::clamp((rect.x + rect.width - tabsTotal) / 2.0,
-                                    clockRight + 8, std::max(clockRight + 8, stripX - tabsTotal - 8));
+    const double tabsX = std::clamp(rect.x + (rect.width - tabsTotal) / 2.0,
+                                    clockRight + 12, std::max(clockRight + 12, stripX - tabsTotal - 12));
     const double tabH = 24;
     m_tabRects.assign(m_tabButtons.size(), ui::RectF{});
-    double tx = rect.x + tabsX + 3;
+    double tx = tabsX + segPad;
     for (size_t i = 0; i < m_tabButtons.size(); ++i) {
         m_tabButtons[i]->setVisible(true);
         m_tabButtons[i]->setGeometry({tx, barMidY - tabH / 2.0, tabWidths[i], tabH});
         m_tabRects[i] = m_tabButtons[i]->geometry();
-        tx += tabWidths[i] + 2;
+        tx += tabWidths[i] + segGap;
     }
     const double quickH = 28;
     const double quickY = barMidY - quickH / 2.0;
@@ -724,6 +736,7 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
     }
     m_batteryText->setVisible(true);
     const ui::RectF batteryRect{qx, quickY, batteryW, quickH};
+    // The 16 px glyph at 8 px in, then 5 px to the percentage text.
     m_batteryText->setGeometry({qx + 8 + 16 + 5, barMidY - 9, batteryW - 29, 18});
     m_quickRects[m_quickButtons.size()] = batteryRect;
 

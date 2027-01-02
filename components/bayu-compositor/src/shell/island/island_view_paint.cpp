@@ -172,9 +172,9 @@ void IslandView::paint(ui::Painter &painter)
                 x1 = std::max(x1, r.x + r.width);
                 y1 = std::max(y1, r.y + r.height);
             }
-            const ui::RectF capsule{x0 - 3, y0 - 2, x1 - x0 + 6, y1 - y0 + 4};
+            const ui::RectF capsule{x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6};
             painter.drawRoundedRect(capsule, ui::RoundedShape{capsule.height / 2.0, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.05 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+                                    islandSurfaceInk(0.055 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
         }
 
         // Battery pill: rounded container + 16x9 glyph with nub and fill.

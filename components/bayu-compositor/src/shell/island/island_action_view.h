@@ -50,11 +50,16 @@ public:
     // media controls use; Card and Toggle are the idle hub's rounded-rectangle
     // surfaces (10 px / 12 px corners, translucent fill + hairline border);
     // Ghost is a borderless text button (a subtle pill only on hover).
-    enum class Style { Pill, Card, Toggle, Ghost };
+    // Segmented is the hub top bar's tab: transparent until active, then a
+    // white glass pill inside the capsule drawn by the island.
+    enum class Style { Pill, Card, Toggle, Ghost, Segmented };
     void setStyle(Style style);
     // Whether a Toggle-style button is on: lit with its cyan accent fill and a
     // glowing accent border instead of the resting translucent surface.
     void setActive(bool active);
+    // Overrides the active accent (fill, border and glyph ink) of a Toggle-style
+    // button, e.g. the DND indigo. Zero keeps the theme accent.
+    void setAccent(uint32_t rgb);
     // The crisp 16 px vector icon a Toggle-style button draws at its left, so
     // no tile is text-only.
     enum class ToggleIcon {
@@ -103,6 +108,7 @@ private:
 
     ui::Label *m_label = nullptr;
     uint32_t m_fill = 0x1A1A1A;
+    uint32_t m_accent = 0;
     bool m_circular = false;
     double m_diameter = 36;
     bool m_primary = false;

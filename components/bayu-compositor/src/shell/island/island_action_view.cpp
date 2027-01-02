@@ -99,6 +99,15 @@ void IslandActionView::setStyle(Style style)
         m_label->setFontSize(12);
         m_label->setColor(ui::ColorRecipe(islandMutedText()));
         break;
+    case Style::Segmented:
+        // The top bar's tab: a centred 11.5 px label, muted until active.
+        m_label->setTextAlignment(ui::Label::TextAlignment::Center);
+        m_label->setFontSize(11.5);
+        m_label->setWeight(m_active ? 650 : 500);
+        m_label->setWrap(false);
+        m_label->setVerticallyCentered(true);
+        m_label->setColor(ui::ColorRecipe(m_active ? islandText() : islandMutedText()));
+        break;
     case Style::Pill:
     default:
         break;
@@ -110,6 +119,17 @@ void IslandActionView::setStyle(Style style)
 void IslandActionView::setActive(bool active)
 {
     m_active = active;
+    // The segmented tab swaps its weight and ink with the active state.
+    if (m_style == Style::Segmented) {
+        m_label->setWeight(active ? 650 : 500);
+        m_label->setColor(ui::ColorRecipe(active ? islandText() : islandMutedText()));
+    }
+    requestPaint();
+}
+
+void IslandActionView::setAccent(uint32_t rgb)
+{
+    m_accent = rgb;
     requestPaint();
 }
 
@@ -137,11 +157,12 @@ void IslandActionView::paintToggleIcon(ui::Painter &painter, double cx, double c
     constexpr double kStroke = 1.5;
     switch (m_toggleIcon) {
     case ToggleIcon::Moon: {
-        // Crescent: a disc with an offset disc cut out (even-odd).
+        // Crescent: a disc with a same-sized disc cut out to its right on the
+        // same baseline — upright, matching the collapsed bar's DND glyph.
         ui::Path moon;
         moon.setFillRule(ui::Path::FillRule::EvenOdd);
         moon.addEllipse(ui::RectF{cx - 7, cy - 7, 14, 14});
-        moon.addEllipse(ui::RectF{cx - 3.5, cy - 9.5, 14, 14});
+        moon.addEllipse(ui::RectF{cx - 7 + 5.9, cy - 7, 14, 14});
         painter.fillPath(moon, ink);
         break;
     }
@@ -282,6 +303,9 @@ void IslandActionView::layout()
         left = m_label->text().empty() ? 0 : (m_toggleIcon != ToggleIcon::None ? 36 : 12);
         right = m_label->text().empty() ? 0 : 10;
         top = bottom = 6;
+    } else if (m_style == Style::Segmented) {
+        // The pill's 11 px horizontal padding; the label centres itself.
+        left = right = 11;
     }
     m_label->setGeometry(ui::RectF{rect.x + left, rect.y + top, rect.width - left - right,
                                    rect.height - top - bottom});
@@ -331,6 +355,16 @@ void IslandActionView::paint(ui::Painter &painter)
                                         islandSurfaceInk(m_pressed ? 0.14 : 0.09));
             break;
         }
+        case Style::Segmented: {
+            // The segmented tab: the capsule behind it belongs to the island,
+            // so only the active pill (whiteA14) and a hover wash are drawn.
+            const double fill = m_active ? (m_pressed ? 0.18 : 0.14)
+                                         : (isHovered() ? 0.08 : 0.0);
+            if (fill > 0)
+                painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2.0, 0, ui::Corners::Circular},
+                                        islandSurfaceInk(fill));
+            break;
+        }
         case Style::Pill:
         default: {
             // The label-sized pill: a solid fill, the label's ink over it by
@@ -361,15 +395,17 @@ void IslandActionView::paint(ui::Painter &painter)
         // Circular quick-strip and inline action buttons: a compact disc that
         // lights with the accent when active, centred vector glyph.
         const bool lit = isHovered() || m_pressed;
-        const ui::Color accent = islandAccent();
+        const ui::Color accent = m_accent ? ui::Color::rgb(m_accent) : islandAccent();
         const ui::Color fill = m_active
             ? accent.withAlpha(lit ? 0.28 : 0.20)
-            : islandSurfaceInk(m_pressed ? 0.16 : (lit ? 0.12 : 0.05));
-        const ui::Color border = m_active ? accent.withAlpha(0.65) : islandSurfaceInk(0.12);
+            : islandSurfaceInk(m_pressed ? 0.16 : (lit ? 0.12 : 0.055));
+        const ui::Color border = m_active ? accent.withAlpha(m_accent ? 0.45 : 0.65)
+                                          : islandSurfaceInk(0.07);
         painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2.0, 0, ui::Corners::Circular},
                                 fill, 1, border);
         paintToggleIcon(painter, rect.x + rect.width / 2.0, rect.y + rect.height / 2.0,
-                        m_active || lit ? islandText() : islandMutedText());
+                        m_active ? (m_accent ? accent : islandText())
+                                 : (lit ? islandText() : islandTheme().textSecondary));
     } else if (m_primary) {
         // Play/pause: a translucent disc with a 2 px accent ring, the card's
         // centrepiece.

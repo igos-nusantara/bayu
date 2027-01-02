@@ -163,7 +163,8 @@ shell::IslandIdleHubData hubData(shell::IdleHubTab tab, bool withMedia)
     data.charging = false;
     data.batteryStatus = "82%";
     data.clockTime = "06:23";
-    data.clockDate = "Sab, 2 Jan";
+    data.clockDate = "Sab 2 Jan";
+    data.doNotDisturb = true;
     data.tab = tab;
     data.notifications = {
         {"mail", "Rapat desain pukul 10:00", "Ruang rapat lantai 3 · 45 menit", "09:42", "Email"},
