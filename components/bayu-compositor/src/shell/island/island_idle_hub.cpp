@@ -65,12 +65,13 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
     // The collapsed pill's badge count (child of the parent view; position is
     // owned by IslandView::layout, not the hub).
     m_hubBadgeLabel = parent->addChild<ui::Label>();
-    m_hubBadgeLabel->setFontSize(9);
-    m_hubBadgeLabel->setWeight(700);
+    m_hubBadgeLabel->setFontSize(10);
+    m_hubBadgeLabel->setWeight(600);
     m_hubBadgeLabel->setTextAlignment(ui::Label::TextAlignment::Center);
     m_hubBadgeLabel->setVerticallyCentered(true);
     m_hubBadgeLabel->setFontFeatures({{"tnum", 1}});
-    m_hubBadgeLabel->setColor(ui::ColorRecipe(ui::Color::rgb(0x0E101Au)));
+    // The amber unread-pill ink (tokNightSoft over the nightA18 fill).
+    m_hubBadgeLabel->setColor(ui::ColorRecipe(ui::Color::rgb(0xFBBF24u)));
     m_hubBadgeLabel->setVisible(false);
 
     // --- The top utility bar: clock group, segmented tabs, quick strip.

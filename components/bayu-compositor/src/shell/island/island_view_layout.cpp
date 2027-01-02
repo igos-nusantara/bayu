@@ -40,12 +40,16 @@ double IslandView::barChipWidth(const IslandBarItem &item) const
         // The dense adaptive mode shrinks media to the compact play-ring.
         if (m_barPlan.compactMedia)
             return 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize;
+        const bool compactChip = m_barPlan.compactMediaChip;
+        const double padH = compactChip ? kBarChipPadH : kBarMediaChipPadH;
+        const double art = compactChip ? kBarCompactArt : IslandMetrics::kCollapsedIconSize;
+        const double wave = compactChip ? kBarCompactWaveWidth : IslandMetrics::kBarWaveformWidth;
+        const double titleMax = compactChip ? kBarCompactTitleMax : IslandMetrics::kBarTitleMaxWidth;
         const double natural = m_barTitleSize.width > 0 ? m_barTitleSize.width : m_titleSize.width;
         const double titleW = m_collapsedTitleWidth > 0
                 ? m_collapsedTitleWidth
-                : std::min(natural, IslandMetrics::kBarTitleMaxWidth);
-        return 2 * kBarChipPadH + IslandMetrics::kCollapsedIconSize + kBarIconGap + titleW
-             + kBarTitleWaveGap + IslandMetrics::kBarWaveformWidth;
+                : std::min(natural, titleMax);
+        return 2 * padH + art + kBarIconGap + titleW + kBarTitleWaveGap + wave;
     }
     double labelW = 26.0;
     for (size_t i = 0; i < m_barPlan.items.size(); ++i) {
@@ -55,6 +59,8 @@ double IslandView::barChipWidth(const IslandBarItem &item) const
             break;
         }
     }
+    if (item.role == IslandBarRole::Recording)
+        return 2 * kBarChipPadH + kPrivacyDotSize + kBarIconGap + labelW;
     return 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
 }
 
@@ -69,13 +75,21 @@ void IslandView::refreshBarPlan()
                           IslandMetrics::kMaxCollapsedWidth)
             : IslandMetrics::kMaxCollapsedWidth;
     m_barPlan = islandPlanBar(m_slots, IslandMetrics::kMaxCollapsedTasks);
+    // The dense media chip (density.2) elides its title, never scrolls it.
+    const bool elideBarTitle = !m_expanded && m_barPlan.compactMediaChip;
+    if (elideBarTitle != m_barTitleElide) {
+        m_barTitleElide = elideBarTitle;
+        m_title->setElide(elideBarTitle ? ui::Label::Elide::Right : ui::Label::Elide::None);
+    }
     m_barLabelWidths.assign(m_barPlan.items.size() + 1, 0.0);
     auto refreshLabels = [this] {
         for (size_t i = 0; i < m_barLabels.size(); ++i) {
             std::string text;
             if (i < m_barPlan.items.size()) {
                 const IslandBarItem &item = m_barPlan.items[i];
-                if (item.role != IslandBarRole::Media && item.activity)
+                if (item.role == IslandBarRole::Recording && item.activity)
+                    text = islandFormatTime(item.activity->position);
+                else if (item.role != IslandBarRole::Media && item.activity)
                     text = percentText(item.activity->progress);
             } else if (i == m_barPlan.items.size() && m_barPlan.overflowCount > 0) {
                 text = "+" + std::to_string(m_barPlan.overflowCount);
@@ -96,23 +110,36 @@ void IslandView::refreshBarPlan()
     auto estimated = [this, gap] {
         double w = 2 * (IslandMetrics::kCollapsedPaddingH + IslandMetrics::kShoulderInset);
         int modules = 0;
+        bool hasMedia = false;
         for (const IslandBarItem &item : m_barPlan.items) {
             w += barChipWidth(item);
+            hasMedia = hasMedia || item.role == IslandBarRole::Media;
+            ++modules;
+        }
+        // The divider after the wide media chip, and the Hub Grid pill at the
+        // bar's right end: both take a slot in the row.
+        if (hasMedia && !m_barPlan.compactMedia) {
+            w += 1.0;
             ++modules;
         }
         if (m_barPlan.overflowCount > 0) {
             const double labelW = m_barLabelWidths.size() > m_barPlan.items.size()
                     ? std::max(18.0, m_barLabelWidths[m_barPlan.items.size()])
                     : 18.0;
-            w += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
+            // The +N pill is text only: no progress ring.
+            w += 2 * kBarChipPadH + labelW;
             ++modules;
         }
         if (!m_clockText.empty()) {
             w += 2 * kClockChipPadH + m_clockSize.width;
             ++modules;
         }
-        if (m_slots.privacy)
+        if (m_slots.privacy) {
             w += privacyWidth(*m_slots.privacy);
+            ++modules;
+        }
+        w += kHubGridSize;
+        ++modules;
         if (modules > 1)
             w += gap * (modules - 1);
         return w;
@@ -127,11 +154,13 @@ void IslandView::refreshBarPlan()
     }
     refreshLabels();
     {
+        // The expanded media card's rows match its laid-out task list, not the
+        // collapsed bar's dense chip limit.
+        const std::vector<IslandBarItem> rows = islandExpandedTaskItems(
+                m_slots, size_t(IslandMetrics::kMaxExpandedTaskRows));
         size_t row = 0;
-        for (const IslandBarItem &item : m_barPlan.items) {
-            if (item.role == IslandBarRole::Media || !item.activity)
-                continue;
-            if (row >= m_taskTitles.size())
+        for (const IslandBarItem &item : rows) {
+            if (!item.activity || row >= m_taskTitles.size())
                 break;
             const std::string title = item.activity->title.empty() ? item.activity->id
                                                                     : item.activity->title;
@@ -172,12 +201,9 @@ void IslandView::refreshBarPlan()
 
 size_t IslandView::expandedTaskCount() const
 {
-    size_t count = 0;
-    for (const IslandBarItem &item : m_barPlan.items) {
-        if (item.role != IslandBarRole::Media && item.activity)
-            ++count;
-    }
-    return std::min(count, size_t(IslandMetrics::kMaxExpandedTaskRows));
+    // The rows the media card actually stacks (independent of the collapsed
+    // bar's dense chip limit), so its height always fits them.
+    return islandExpandedTaskItems(m_slots, size_t(IslandMetrics::kMaxExpandedTaskRows)).size();
 }
 
 void IslandView::computeGeometry()
@@ -196,11 +222,17 @@ void IslandView::computeGeometry()
     double barWidth = 2 * pad;
     double collapsedTitleW = 0;
     if (m_barPlan.items.empty()) {
-        // Idle: the inline clock pill (date + time side by side, plus the bell).
+        // Idle: the inline clock pill (date · time side by side).
         if (m_slots.primary && m_slots.primary->id == "clock") {
-            const double clockW = m_idleDateSize.width + 8.0 + m_idleTimeSize.width;
+            const double clockW = m_idleDateSize.width
+                                + (m_idleDotSize.width > 0 ? 2 * kIdleClockGap + m_idleDotSize.width : 0.0)
+                                + m_idleTimeSize.width;
             collapsedTitleW = clockW;
-            barWidth = 2 * pad + clockW + 10 + 24;
+            // The right indicator (DND moon or unread pill) only reserves room
+            // when it is actually shown; an idle pill without notifications or
+            // DND stays a pure clock.
+            const bool indicator = m_dndActive || m_unreadCount > 0;
+            barWidth = 2 * pad + clockW + (indicator ? 10.0 + 24.0 : 0.0);
         }
         if (m_slots.privacy)
             barWidth += gap + privacyWidth(*m_slots.privacy);
@@ -208,21 +240,29 @@ void IslandView::computeGeometry()
         const size_t itemCount = m_barPlan.items.size();
         const bool hasOverflow = m_barPlan.overflowCount > 0;
         const bool hasClock = !m_clockText.empty() && m_clockSize.width > 0;
-        bool hasMedia = false;
-        bool mediaChipFixed = false;
+        const bool hasMedia = std::any_of(m_barPlan.items.begin(), m_barPlan.items.end(),
+                                          [](const IslandBarItem &item) {
+                                              return item.role == IslandBarRole::Media;
+                                          });
+        const bool wideMedia = hasMedia && !m_barPlan.compactMedia;
+        // The hairline divider after the wide media chip, before the next module.
+        const bool hasDivider = wideMedia && (itemCount > 1 || hasOverflow || hasClock);
         double fixed = 2 * pad;
         int modules = 0;
         for (size_t i = 0; i < itemCount; ++i) {
             const IslandBarItem &item = m_barPlan.items[i];
-            if (item.role == IslandBarRole::Media) {
-                hasMedia = true;
-                if (!m_barPlan.compactMedia)
-                    mediaChipFixed = true;
-            } else {
+            if (item.role != IslandBarRole::Media) {
                 const double labelW = i < m_barLabelWidths.size()
                         ? std::max(26.0, m_barLabelWidths[i]) : 26.0;
-                fixed += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
+                if (item.role == IslandBarRole::Recording)
+                    fixed += 2 * kBarChipPadH + kPrivacyDotSize + kBarIconGap + labelW;
+                else
+                    fixed += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap + labelW;
             }
+            ++modules;
+        }
+        if (hasDivider) {
+            fixed += 1.0;
             ++modules;
         }
         if (m_slots.privacy) {
@@ -232,27 +272,33 @@ void IslandView::computeGeometry()
         if (hasOverflow) {
             const double overflowLabelW = itemCount < m_barLabelWidths.size()
                     ? std::max(18.0, m_barLabelWidths[itemCount]) : 18.0;
-            fixed += 2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap
-                   + overflowLabelW;
+            // The +N pill carries only its label (no ring).
+            fixed += 2 * kBarChipPadH + overflowLabelW;
             ++modules;
         }
         if (hasClock) {
             fixed += 2 * kClockChipPadH + m_clockSize.width;
             ++modules;
         }
+        // The Hub Grid pill sits at the right end of every task bar.
+        fixed += kHubGridSize;
+        ++modules;
         if (modules > 1)
             fixed += gap * (modules - 1);
         if (hasMedia) {
-            if (!mediaChipFixed) {
+            if (!wideMedia) {
                 // Dense mode: the compact play-ring chip is a fixed module.
                 fixed += 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize;
                 barWidth = fixed;
             } else {
-            const double chipFixed = 2 * kBarChipPadH + IslandMetrics::kCollapsedIconSize
-                                    + kBarIconGap + kBarTitleWaveGap
-                                    + IslandMetrics::kBarWaveformWidth;
+            const bool compactChip = m_barPlan.compactMediaChip;
+            const double chipPad = compactChip ? kBarChipPadH : kBarMediaChipPadH;
+            const double art = compactChip ? kBarCompactArt : IslandMetrics::kCollapsedIconSize;
+            const double wave = compactChip ? kBarCompactWaveWidth : IslandMetrics::kBarWaveformWidth;
+            const double titleMax = compactChip ? kBarCompactTitleMax : IslandMetrics::kBarTitleMaxWidth;
+            const double chipFixed = 2 * chipPad + art + kBarIconGap + kBarTitleWaveGap + wave;
             const double available = std::max(0.0, budget - fixed - chipFixed);
-            const double natural = std::min(barTitleWidth, IslandMetrics::kBarTitleMaxWidth);
+            const double natural = std::min(barTitleWidth, titleMax);
             if (available >= IslandMetrics::kBarTitleMinWidth)
                 collapsedTitleW = std::min(natural, available);
             else
@@ -380,29 +426,45 @@ void IslandView::layout()
     m_barRings.clear();
     m_barWaveRect = ui::RectF{};
     m_barOverflowRect = ui::RectF{};
+    m_barDividerRect = ui::RectF{};
+    m_hubGridRect = ui::RectF{};
     m_miniVisRect = ui::RectF{};
     double bx = IslandMetrics::kCollapsedPaddingH + IslandMetrics::kShoulderInset;
     const bool collapsedMedia = hasTasks
                                && m_barPlan.items.front().role == IslandBarRole::Media;
     if (idleClock && !hasTasks) {
-        // Idle: the inline clock — the date (muted, small) and the time
-        // (semibold) side by side, baseline-aligned, with the bell past them.
-        const double clockW = m_idleDateSize.width + 8.0 + m_idleTimeSize.width;
-        m_idleDate->setGeometry({bx, (rect.height - m_idleDateSize.height) / 2.0 - 1.0,
+        // Idle: the inline clock — the date (muted, small), the middot and the
+        // time (semibold), separated by the same gap either side of the dot,
+        // with the DND moon / unread pill past them.
+        const double clockW = m_idleDateSize.width
+                            + (m_idleDotSize.width > 0 ? 2 * kIdleClockGap + m_idleDotSize.width : 0.0)
+                            + m_idleTimeSize.width;
+        const double dateX = bx;
+        const double dotX = dateX + m_idleDateSize.width + kIdleClockGap;
+        const double timeX = dotX + m_idleDotSize.width + kIdleClockGap;
+        m_idleDate->setGeometry({dateX, (rect.height - m_idleDateSize.height) / 2.0 - 1.0,
                                  m_idleDateSize.width, m_idleDateSize.height});
-        m_idleTime->setGeometry({bx + m_idleDateSize.width + 8.0,
+        m_idleDot->setGeometry({dotX, (rect.height - m_idleDateSize.height) / 2.0 - 1.0,
+                                m_idleDotSize.width, m_idleDateSize.height});
+        m_idleTime->setGeometry({timeX,
                                  (rect.height - m_idleTimeSize.height) / 2.0,
                                  m_idleTimeSize.width, m_idleTimeSize.height});
         m_idleDate->setVisible(m_morphProgress < 0.5);
+        m_idleDot->setVisible(m_idleDotSize.width > 0 && m_morphProgress < 0.5);
         m_idleTime->setVisible(m_morphProgress < 0.5);
         m_idleDate->setOpacity(1.0 - m_morphProgress);
+        m_idleDot->setOpacity(1.0 - m_morphProgress);
         m_idleTime->setOpacity(1.0 - m_morphProgress);
         cTitleRect = {bx, (rect.height - barTitleHeight) / 2.0, clockW, barTitleHeight};
-        bx += clockW + 10.0 + 24.0 + gap;
+        bx += clockW + gap;
         if (m_idleHub.badgeLabel()) {
-            if (m_unreadCount > 0 && !m_dndActive) {
-                const double bellY = (rect.height - 13) / 2.0;
-                m_idleHub.badgeLabel()->setGeometry({cTitleRect.x + cTitleRect.width + 7 + 10, bellY - 5, 14, 14});
+            // The unread pill only beside the clock (DND shows the moon
+            // instead); with neither the pill, the bar carries no indicator.
+            if (!m_dndActive && m_unreadCount > 0) {
+                const double badgeW =
+                        std::max(10.0, m_idleHub.badgeLabel()->preferredSize().width);
+                m_idleHub.badgeLabel()->setGeometry({cTitleRect.x + cTitleRect.width + 10.0 + 6.0,
+                                                     (rect.height - 13.0) / 2.0, badgeW, 13.0});
                 m_idleHub.badgeLabel()->setVisible(true);
                 m_idleHub.badgeLabel()->setOpacity(1.0 - m_morphProgress);
             } else {
@@ -411,6 +473,7 @@ void IslandView::layout()
         }
     } else {
         m_idleDate->setVisible(false);
+        m_idleDot->setVisible(false);
         m_idleTime->setVisible(false);
         if (m_idleHub.badgeLabel())
             m_idleHub.badgeLabel()->setVisible(false);
@@ -435,12 +498,16 @@ void IslandView::layout()
                     bx += chipW + gap;
                     continue;
                 }
-                const double chipW = 2 * kBarChipPadH + cIcon + kBarIconGap + collapsedTitleW
-                                    + (collapsedTitleW > 0 ? kBarTitleWaveGap : 0)
-                                    + IslandMetrics::kBarWaveformWidth;
+                const bool compactChip = m_barPlan.compactMediaChip;
+                const double chipPad = compactChip ? kBarChipPadH : kBarMediaChipPadH;
+                const double artSize = compactChip ? kBarCompactArt : cIcon;
+                const double waveW = compactChip ? kBarCompactWaveWidth
+                                                 : IslandMetrics::kBarWaveformWidth;
+                const double chipW = 2 * chipPad + artSize + kBarIconGap + collapsedTitleW
+                                    + (collapsedTitleW > 0 ? kBarTitleWaveGap : 0) + waveW;
                 const ui::RectF chip{bx, chipY, chipW, chipH};
-                cIconRect = {chip.x + kBarChipPadH, chip.y + (chipH - cIcon) / 2.0, cIcon, cIcon};
-                cTitleRect = {cIconRect.x + cIcon + kBarIconGap,
+                cIconRect = {chip.x + chipPad, chip.y + (chipH - artSize) / 2.0, artSize, artSize};
+                cTitleRect = {cIconRect.x + artSize + kBarIconGap,
                                chip.y + (chipH - barTitleHeight) / 2.0,
                                collapsedTitleW, barTitleHeight};
                 m_barChips.push_back(chip);
@@ -448,8 +515,31 @@ void IslandView::layout()
                 m_barRings.push_back(ui::RectF{});
                 m_barWaveRect = {cTitleRect.x + cTitleRect.width + kBarTitleWaveGap,
                                   chip.y + (chipH - IslandMetrics::kBarWaveformHeight) / 2.0,
-                                  IslandMetrics::kBarWaveformWidth,
+                                  waveW,
                                   IslandMetrics::kBarWaveformHeight};
+                bx += chipW + gap;
+                // The 1x14 hairline divider before the next module.
+                const bool moreAfter = i + 1 < m_barPlan.items.size()
+                                    || m_barPlan.overflowCount > 0 || showClockChip;
+                if (moreAfter) {
+                    m_barDividerRect = {bx, (rect.height - kBarDividerHeight) / 2.0,
+                                        1.0, kBarDividerHeight};
+                    bx += 1.0 + gap;
+                }
+            } else if (item.role == IslandBarRole::Recording) {
+                // The recording chip: a 7 px coral dot and the live MM:SS.
+                const double labelW = i < m_barLabelWidths.size()
+                        ? std::max(26.0, m_barLabelWidths[i]) : 26.0;
+                const double chipW = 2 * kBarChipPadH + kPrivacyDotSize + kBarIconGap + labelW;
+                const ui::RectF chip{bx, chipY, chipW, chipH};
+                m_barChips.push_back(chip);
+                m_barIcons.push_back({chip.x + kBarChipPadH,
+                                      chip.y + (chipH - kPrivacyDotSize) / 2.0,
+                                      kPrivacyDotSize, kPrivacyDotSize});
+                m_barRings.push_back(ui::RectF{});
+                if (i < m_barLabels.size())
+                    m_barLabels[i]->setGeometry({chip.x + kBarChipPadH + kPrivacyDotSize + kBarIconGap,
+                                                 chip.y, labelW, chipH});
                 bx += chipW + gap;
             } else {
                 const double labelW = i < m_barLabelWidths.size()
@@ -469,34 +559,42 @@ void IslandView::layout()
             const size_t labelIndex = m_barPlan.items.size();
             const double labelW = labelIndex < m_barLabelWidths.size()
                     ? std::max(18.0, m_barLabelWidths[labelIndex]) : 18.0;
-            const double chipW = 2 * kBarChipPadH + ring + kBarPercentGap + labelW;
+            // A compact pill with the "+N" text only: no ring, no inner icon.
+            const double chipW = 2 * kBarChipPadH + labelW;
             const ui::RectF chip{bx, chipY, chipW, chipH};
             m_barOverflowRect = chip;
             cOverflowRect = chip;
-            const ui::RectF ringRect{chip.x + kBarChipPadH, chip.y + (chipH - ring) / 2.0, ring, ring};
             if (labelIndex < m_barLabels.size())
-                m_barLabels[labelIndex]->setGeometry({ringRect.x + ring + kBarPercentGap, chip.y, labelW, chipH});
+                m_barLabels[labelIndex]->setGeometry({chip.x + kBarChipPadH, chip.y, labelW, chipH});
             bx += chipW + gap;
         }
         if (m_slots.privacy) {
+            // The privacy micro-bubble: a full-height sibling pill beside the
+            // notch, one 7 px semantic dot per active sensor.
             const double privacyW = privacyWidth(*m_slots.privacy);
-            cPrivacyRect = {bx, (rect.height - kPrivacyIconSize) / 2.0, privacyW, kPrivacyIconSize};
+            cPrivacyRect = {bx, 0, privacyW, IslandMetrics::kCollapsedHeight};
             bx += privacyW + gap;
         }
         if (showClockChip) {
             const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
             const double chipW = 2 * kClockChipPadH + m_clockSize.width;
             cClockRect = {bx + kClockChipPadH, (rect.height - clockH) / 2.0, m_clockSize.width, clockH};
-            bx += chipW;
+            bx += chipW + gap;
         }
+        // The Hub Grid pill: the rightmost module of a task bar, opening the
+        // idle hub without disturbing the running chips.
+        m_hubGridRect = {bx, (rect.height - kHubGridSize) / 2.0, kHubGridSize, kHubGridSize};
     }
 
     const bool hasSubtitle = !privacyCard && !m_activity.subtitle.empty();
-    const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress;
+    // The drawer and the idle hub own their own content: the card's scrubber,
+    // timestamps and icon must not paint over them.
+    const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress
+                             && !drawer && !idleHub;
     const bool hasEyebrow = m_eyebrowSize.width > 0;
     const bool hud = m_activity.levelHud;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
-                           && m_expansion != IslandExpansion::Compact;
+                           && m_expansion == IslandExpansion::Card;
     const bool showEyebrow = hasEyebrow && !mediaCard && !privacyCard;
 
     // The expanded arrangement's rectangles, computed per layout below and
@@ -572,13 +670,8 @@ void IslandView::layout()
 
         // Compact active-task rows under a hairline: 18 px ring with icon,
         // title, tabular percent and a thin progress bar.
-        for (const IslandBarItem &item : m_barPlan.items) {
-            if (item.role == IslandBarRole::Media || !item.activity)
-                continue;
-            if (m_expandedTaskItems.size() >= size_t(IslandMetrics::kMaxExpandedTaskRows))
-                break;
-            m_expandedTaskItems.push_back(item);
-        }
+        m_expandedTaskItems = islandExpandedTaskItems(
+                m_slots, size_t(IslandMetrics::kMaxExpandedTaskRows));
         if (!m_expandedTaskItems.empty()) {
             const double controlsBottom = controlsY + IslandMetrics::kMediaActionHeight;
             m_expandedTaskDivider = {padH, controlsBottom + 6, contentW, 1};
@@ -683,8 +776,10 @@ void IslandView::layout()
                                                 return item.role == IslandBarRole::Media;
                                             });
     // The idle pill shows the two-tier clock labels instead of the marquee
-    // title; the card and the media chip keep the title.
-    const bool showTitle = hasTasks ? idleClock || hasMediaChip : false;
+    // title; the card and the media chip keep the title. An expanded card,
+    // compact card or privacy header always carries its own title.
+    const bool showTitle = m_expanded ? (!drawer && !idleHub)
+                                      : (hasTasks && (idleClock || hasMediaChip));
     const bool titleFadeOut = drawer || idleHub;
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
@@ -696,7 +791,8 @@ void IslandView::layout()
     // The title scrolls only when its visible slot is narrower than the text.
     // The drawer, the idle hub and the idle pill (two-tier clock labels) hide
     // the card's marquee, so it rests there.
-    if (drawer || idleHub || !showTitle || (!m_expanded && hasTasks && !hasMediaChip)) {
+    if (drawer || idleHub || !showTitle || m_barTitleElide
+        || (!m_expanded && hasTasks && !hasMediaChip)) {
         if (m_marqueeActive) {
             m_marqueeActive = false;
             m_marqueeTimer.stop();
@@ -707,7 +803,9 @@ void IslandView::layout()
         updateMarquee(m_expanded ? eTitleRect.width : collapsedTitleW);
     }
     const double activeTitleHeight = m_titleCompact ? barTitleHeight : titleHeight;
-    m_title->setGeometry({-m_marqueeOffset, 0, titleWidth, activeTitleHeight});
+    // The elided dense chip gives the label its viewport, not the full title.
+    const double laidTitleWidth = (!m_expanded && m_barTitleElide) ? collapsedTitleW : titleWidth;
+    m_title->setGeometry({-m_marqueeOffset, 0, laidTitleWidth, activeTitleHeight});
     // The edge fade lives inside the label now: armed only while the marquee
     // actually scrolls (a static title skips the layer entirely), over the
     // clip slot's bounds. Use pill surface color for the fade overlay.

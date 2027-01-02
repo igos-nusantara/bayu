@@ -41,7 +41,24 @@ inline constexpr double kBarChipPadH = 8;
 inline constexpr double kBarIconGap = 6;
 inline constexpr double kBarTitleWaveGap = 6;
 inline constexpr double kBarPercentGap = 5;
+// The wide media chip (density.1) insets less than a task chip; beside one
+// other task (density.2) it takes the smaller album art and shorter title.
+inline constexpr double kBarMediaChipPadH = 4;
+inline constexpr double kBarCompactArt = 18;
+inline constexpr double kBarCompactTitleMax = 86;
+inline constexpr double kBarCompactWaveWidth = 16;
+// The vertical divider between the wide media chip and the next module.
+inline constexpr double kBarDividerHeight = 14;
+// The Hub Grid pill at the collapsed bar's right end: 24 px, 4 squares of 3.
+inline constexpr double kHubGridSize = 24;
+inline constexpr double kHubGridCell = 3;
+// The privacy micro-bubble: 10 px inset per side, 7 px semantic dots.
+inline constexpr double kPrivacyBubblePad = 10;
+inline constexpr double kPrivacyDotSize = 7;
+inline constexpr double kPrivacyDotGap = 5;
 inline constexpr double kClockChipPadH = 10;
+// The idle pill's date · time gaps (the same value either side of the dot).
+inline constexpr double kIdleClockGap = 6;
 // Quick Status Drawer rows and the privacy card's sensor rows.
 inline constexpr double kDrawerRowHeight = 40;
 inline constexpr double kDrawerRowGap = 8;
@@ -108,20 +125,20 @@ struct IslandMetrics
     // Extra horizontal inset per side, keeping the end modules clear of the
     // notch's concave shoulder fillets (effective collapsed padding 26 px).
     static constexpr double kShoulderInset = 12;
-    static constexpr double kModuleGap = 11;
+    static constexpr double kModuleGap = 7;
     static constexpr double kCollapsedIconSize = 20;
     // Collapsed multi-task primitives.
     static constexpr double kBarChipHeight = 26;
     static constexpr double kBarChipRadius = 13;
-    static constexpr double kBarRingSize = 18;
+    static constexpr double kBarRingSize = 16;
     // The dense adaptive mode's compact media play-ring (the mockup's 26 px
-    // play-ring button when 2+ tasks share the bar).
+    // play-ring button when 3+ tasks share the bar).
     static constexpr double kBarMediaRingSize = 26;
     static constexpr double kBarRingStroke = 1.5;
-    static constexpr double kBarWaveformWidth = 26;
-    static constexpr double kBarWaveformHeight = 14;
+    static constexpr double kBarWaveformWidth = 20;
+    static constexpr double kBarWaveformHeight = 13;
     static constexpr int kBarWaveformBars = 4;
-    static constexpr double kBarTitleMaxWidth = 160;
+    static constexpr double kBarTitleMaxWidth = 152;
     static constexpr double kBarTitleMinWidth = 48;
     static constexpr size_t kMaxCollapsedTasks = 3;
     // The expanded card's album art is the hero: a 48 px rounded square.
@@ -142,7 +159,7 @@ struct IslandMetrics
     // The gap below the status bar, as the OSD's kTopMargin.
     static constexpr double kTopMargin = 6;
     // The collapsed bar's width bounds, whatever the title measures.
-    static constexpr double kMinCollapsedWidth = 140;
+    static constexpr double kMinCollapsedWidth = 148;
     static constexpr double kMaxCollapsedWidth = 560;
 };
 
@@ -182,23 +199,45 @@ struct IslandSlots
     }
 };
 
-// The collapsed notch's per-task roles, ordered by bar priority: live media
-// owns the title, play-ring and waveform; download and file-copy each get a
-// progress ring; any other task gets a compact ring chip.
+// The collapsed notch's per-task roles, ordered by bar priority: a live
+// recording, then live media (title, play-ring and waveform), downloads and
+// file operations (each a progress ring), then any other task (a compact ring).
 enum class IslandBarRole {
+    Recording,
     Media,
     Download,
     FileTransfer,
     Task,
 };
 
+// A file operation's destructive / moving variants, from the file manager's
+// operation icon (the monitors carry it on the activity).
+inline bool islandFileOpDeletes(const IslandActivity &activity)
+{
+    return activity.icon.rfind("edit-delete", 0) == 0
+        || activity.icon.rfind("user-trash", 0) == 0
+        || activity.id.find("delete") != std::string::npos;
+}
+
+inline bool islandFileOpMoves(const IslandActivity &activity)
+{
+    return activity.icon.rfind("edit-cut", 0) == 0
+        || activity.id.find("move") != std::string::npos;
+}
+
 inline IslandBarRole islandBarRoleFor(const IslandActivity &activity)
 {
     if (activity.category == IslandActivity::Category::Media || activity.id == "media")
         return IslandBarRole::Media;
+    if (activity.id == "recording"
+        || activity.category == IslandActivity::Category::ActiveCallRecording)
+        return IslandBarRole::Recording;
     if (activity.id.rfind("download", 0) == 0)
         return IslandBarRole::Download;
-    if (activity.id.rfind("file-op", 0) == 0 || activity.id.rfind("copy", 0) == 0)
+    if (activity.id.rfind("file-op", 0) == 0 || activity.id.rfind("copy", 0) == 0
+        || activity.icon.rfind("edit-", 0) == 0 || activity.icon.rfind("user-trash", 0) == 0
+        || activity.icon.rfind("folder-new", 0) == 0
+        || activity.icon.rfind("package-x-generic", 0) == 0)
         return IslandBarRole::FileTransfer;
     return IslandBarRole::Task;
 }
@@ -217,26 +256,25 @@ struct IslandBarPlan
     std::vector<IslandBarItem> items;
     int overflowCount = 0;
     double overflowProgress = 0;
-    // The dense adaptive mode: 2+ concurrent tasks (or 3+ per the mockup)
-    // shrink the media chip to a compact 26 px play-ring with no title or
-    // waveform, freeing room for the other chips and the +N badge.
+    // The dense adaptive mode (3+ tasks): media shrinks to the compact 26 px
+    // play-ring with no title or waveform, freeing room for the task chips.
     bool compactMedia = false;
+    // Beside exactly one other task (density.2): media keeps its chip but takes
+    // the smaller album art, the 86 px title and the narrower EQ.
+    bool compactMediaChip = false;
 };
 
 // The mockup's Adaptive Multi-Task Density rule: media keeps its wide chip
-// (title + waveform) only when it runs alone or beside nothing but the
-// always-present clock; with 2+ concurrent tasks, or when the bar would be
-// near its width ceiling, media collapses to the compact play-ring.
+// (title + waveform) while it runs alone; beside one other task it switches to
+// the compact chip, and from three tasks up it collapses to the play-ring.
 inline bool islandCompactMedia(const IslandBarPlan &plan)
 {
-    size_t tasks = plan.items.size();
     const bool mediaPresent = std::any_of(plan.items.begin(), plan.items.end(),
                                           [](const IslandBarItem &item) {
                                               return item.role == IslandBarRole::Media;
                                           });
-    if (mediaPresent && tasks + (plan.overflowCount > 0 ? 1 : 0) <= 1)
-        return false;
-    return tasks >= 2 || plan.overflowCount > 0;
+    const size_t tasks = plan.items.size() + size_t(plan.overflowCount);
+    return mediaPresent && tasks >= 3;
 }
 
 inline IslandBarPlan islandPlanBar(const IslandSlots &slots,
@@ -256,18 +294,65 @@ inline IslandBarPlan islandPlanBar(const IslandSlots &slots,
                       [](const IslandActivity *a, const IslandActivity *b) {
                           return int(islandBarRoleFor(*a)) < int(islandBarRoleFor(*b));
                       });
+    // The dense adaptive branch (3+ tasks) shows two task chips and folds the
+    // rest into +N, which is always shown (at least one).
+    const bool dense = candidates.size() >= 3;
     const size_t limit = std::min(maxItems, candidates.size());
-    for (size_t i = 0; i < limit; ++i)
-        plan.items.push_back(IslandBarItem{islandBarRoleFor(*candidates[i]), candidates[i]});
     double progressSum = 0;
-    for (size_t i = limit; i < candidates.size(); ++i) {
-        ++plan.overflowCount;
-        progressSum += std::clamp(candidates[i]->progress, 0.0, 100.0);
+    int folded = 0;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const IslandBarRole role = islandBarRoleFor(*candidates[i]);
+        // The dense branch has chips only for recording, media and download;
+        // file operations and other tasks fold into the +N pill.
+        const bool denseChip = role == IslandBarRole::Recording || role == IslandBarRole::Media
+                            || role == IslandBarRole::Download;
+        if (i < limit && (!dense || denseChip)) {
+            plan.items.push_back(IslandBarItem{role, candidates[i]});
+        } else {
+            ++folded;
+            progressSum += std::clamp(candidates[i]->progress, 0.0, 100.0);
+        }
     }
-    if (plan.overflowCount > 0)
-        plan.overflowProgress = progressSum / plan.overflowCount;
+    plan.overflowCount = dense ? std::max(1, int(candidates.size()) - 2) : folded;
+    plan.overflowProgress = folded > 0 ? progressSum / folded : 0.0;
     plan.compactMedia = islandCompactMedia(plan);
+    const bool mediaPresent = std::any_of(plan.items.begin(), plan.items.end(),
+                                          [](const IslandBarItem &item) {
+                                              return item.role == IslandBarRole::Media;
+                                          });
+    const size_t tasks = plan.items.size() + size_t(plan.overflowCount);
+    plan.compactMediaChip = mediaPresent && !plan.compactMedia && tasks == 2;
     return plan;
+}
+
+// The active tasks the expanded media card stacks under its controls: every
+// non-media task in bar priority order, independent of the collapsed bar's
+// dense two-chip limit.
+inline std::vector<IslandBarItem> islandExpandedTaskItems(const IslandSlots &slots, size_t maxItems)
+{
+    std::vector<const IslandActivity *> candidates;
+    auto consider = [&](const IslandActivity *activity) {
+        if (activity && activity->id != "clock" && activity->id.rfind("privacy", 0) != 0)
+            candidates.push_back(activity);
+    };
+    consider(slots.primary);
+    consider(slots.secondary);
+    for (const IslandActivity *activity : slots.overflow)
+        consider(activity);
+    std::stable_sort(candidates.begin(), candidates.end(),
+                      [](const IslandActivity *a, const IslandActivity *b) {
+                          return int(islandBarRoleFor(*a)) < int(islandBarRoleFor(*b));
+                      });
+    std::vector<IslandBarItem> items;
+    for (const IslandActivity *activity : candidates) {
+        if (items.size() >= maxItems)
+            break;
+        const IslandBarRole role = islandBarRoleFor(*activity);
+        if (role == IslandBarRole::Media)
+            continue;
+        items.push_back(IslandBarItem{role, activity});
+    }
+    return items;
 }
 
 // Arbitrates a set of concurrent activities into the collapsed bar's slots,
@@ -324,7 +409,9 @@ inline double islandExpandedMediaHeight(size_t taskRows)
     const size_t rows = std::min(taskRows, size_t(IslandMetrics::kMaxExpandedTaskRows));
     if (rows == 0)
         return IslandMetrics::kExpandedHeight;
-    const double height = IslandMetrics::kExpandedHeight + 44.0
+    // The divider plus one 36 px row with its 4 px gap needs 55 px below the
+    // media-only card; every further row adds its own 40 px step.
+    const double height = IslandMetrics::kExpandedHeight + 55.0
                          + double(rows - 1) * (IslandMetrics::kExpandedTaskRowHeight
                                                 + IslandMetrics::kExpandedTaskRowGap);
     return std::min(height, IslandMetrics::kExpandedMaxHeight);

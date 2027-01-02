@@ -177,6 +177,14 @@ IslandView::IslandView()
     m_idleDate->setElide(ui::Label::Elide::None);
     m_idleDate->setColor(ui::ColorRecipe(islandText().withAlpha(0.68)));
     m_idleDate->setVisible(false);
+    // The middot separator is its own label, so the gap either side of it is
+    // the same value and the date/time pair stays optically symmetric.
+    m_idleDot = addChild<ui::Label>();
+    m_idleDot->setFontSize(11);
+    m_idleDot->setWeight(400);
+    m_idleDot->setElide(ui::Label::Elide::None);
+    m_idleDot->setColor(ui::ColorRecipe(islandMutedText()));
+    m_idleDot->setVisible(false);
     m_idleTime = addChild<ui::Label>();
     m_idleTime->setFontSize(14);
     m_idleTime->setWeight(600);
@@ -281,12 +289,26 @@ void IslandView::setClockText(const std::string &text)
         return;
     m_clockText = text;
     m_clock->setText(text);
-    // The idle pill splits the same text into its two tiers: date over time.
+    // The idle pill splits the same text into its two tiers: date and time,
+    // with the middot separator as its own label so both gaps match. Any dot
+    // the chip text already carries is dropped; the separator is added once.
     std::string date, time;
     islandSplitClockTitle(text, date, time);
+    for (;;) {
+        while (!date.empty() && date.back() == ' ')
+            date.pop_back();
+        if (date.size() >= 2 && date.compare(date.size() - 2, 2, "\xC2\xB7") == 0) {
+            date.erase(date.size() - 2);
+            continue;
+        }
+        break;
+    }
+    const bool separated = !date.empty() && !time.empty();
     m_idleDate->setText(date);
+    m_idleDot->setText(separated ? "\xC2\xB7" : std::string());
     m_idleTime->setText(time);
     m_idleDateSize = date.empty() ? ui::SizeF{} : m_idleDate->preferredSize();
+    m_idleDotSize = separated ? m_idleDot->preferredSize() : ui::SizeF{};
     m_idleTimeSize = time.empty() ? ui::SizeF{} : m_idleTime->preferredSize();
     m_clockSize = text.empty() ? ui::SizeF{} : m_clock->preferredSize();
     refreshBarPlan();
@@ -410,10 +432,16 @@ void IslandView::setIdleBadge(int unreadCount, bool dndActive)
         return;
     m_unreadCount = unreadCount;
     m_dndActive = dndActive;
-    // The crisp count over the amber badge disc; two digits fit the 14 px disc,
-    // larger counts collapse to "99+".
+    // The crisp count over the amber unread pill; two digits fit, larger
+    // counts collapse to "99+".
     if (m_idleHub.badgeLabel())
         m_idleHub.badgeLabel()->setText(unreadCount > 99 ? "99+" : std::to_string(unreadCount));
+    // The indicator only reserves bar width while it is shown, so the idle
+    // pill's geometry follows the badge state.
+    computeGeometry();
+    m_drawn = lerpGeometry(m_collapsedGeometry, m_expandedGeometry, m_morphProgress);
+    if (onGeometryChanged)
+        onGeometryChanged(m_drawn);
     requestLayout();
     requestPaint();
 }
@@ -697,6 +725,10 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
         m_lastLevelFraction = -1;
         levelAt(event);
         return;
+    } else if (m_morphProgress < 0.5 && m_hubGridRect.width > 0
+               && inRect(m_hubGridRect, event.position)) {
+        if (onOpenHub)
+            onOpenHub();
     } else if (m_morphProgress < 0.5 && m_slots.privacy && inRect(m_privacyRect, event.position)) {
         if (onPrivacyTaken)
             onPrivacyTaken();

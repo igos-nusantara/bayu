@@ -54,15 +54,24 @@ ui::Color withAlpha(const ui::Color &color, double alpha)
 
 ui::Color *islandTaskSemantic(const IslandBarItem &item, ui::Color &scratch)
 {
-    // An erroring transfer is red; a running download is cyan. Other tasks
-    // (copy, generic) keep the theme accent.
-    if (item.activity && item.activity->accent
-        && *item.activity->accent == kErrorColor) {
+    if (!item.activity)
+        return nullptr;
+    // A failed operation is red; a running download cyan; a file copy or move
+    // the violet transfer token (deletes and errors take the red).
+    if (item.activity->accent && *item.activity->accent == kErrorColor) {
         scratch = ui::Color::rgb(kErrorColor);
         return &scratch;
     }
     if (item.role == IslandBarRole::Download) {
         scratch = ui::Color::rgb(kDownloadColor);
+        return &scratch;
+    }
+    if (item.role == IslandBarRole::FileTransfer) {
+        scratch = ui::Color::rgb(islandFileOpDeletes(*item.activity) ? kErrorColor : kFileCopyColor);
+        return &scratch;
+    }
+    if (item.role == IslandBarRole::Recording) {
+        scratch = ui::Color::rgb(kRecordingColor);
         return &scratch;
     }
     return nullptr;
@@ -89,20 +98,20 @@ ui::Color islandActivitySemantic(const IslandActivity &activity)
         const bool microphone = privacyHasSensor(activity, "microphone");
         return islandPrivacySensorColor(camera || !microphone);
     }
-    if (activity.id.rfind("download", 0) == 0
-        || activity.id.rfind("file-op", 0) == 0
-        || activity.id.rfind("copy", 0) == 0)
+    if (activity.id.rfind("download", 0) == 0)
         return ui::Color::rgb(kDownloadColor);
+    if (activity.id.rfind("file-op", 0) == 0 || activity.id.rfind("copy", 0) == 0
+        || activity.icon.rfind("edit-", 0) == 0 || activity.icon.rfind("user-trash", 0) == 0
+        || activity.icon.rfind("package-x-generic", 0) == 0)
+        return ui::Color::rgb(islandFileOpDeletes(activity) ? kErrorColor : kFileCopyColor);
     return islandAccent();
 }
 
 double privacyWidth(const IslandActivity &activity)
 {
-    const int count = (privacyHasSensor(activity, "camera") ? 1 : 0)
-                     + (privacyHasSensor(activity, "microphone") ? 1 : 0);
-    if (count == 0)
-        return kPrivacyIconSize;
-    return count * kPrivacyIconSize + (count - 1) * kPrivacyIconGap;
+    const int count = std::max(1, (privacyHasSensor(activity, "camera") ? 1 : 0)
+                                     + (privacyHasSensor(activity, "microphone") ? 1 : 0));
+    return 2 * kPrivacyBubblePad + count * kPrivacyDotSize + (count - 1) * kPrivacyDotGap;
 }
 
 // Draws the active capture sensors' icons centred in `area`; `side` is each
@@ -206,6 +215,99 @@ void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color 
     painter.strokePath(front, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
 }
 
+void paintMoveIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    // A short right arrow: the "move to" operation.
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path arrow;
+    arrow.moveTo(cx - 3.8, cy);
+    arrow.lineTo(cx + 3.8, cy);
+    arrow.moveTo(cx + 0.8, cy - 3.0);
+    arrow.lineTo(cx + 3.8, cy);
+    arrow.lineTo(cx + 0.8, cy + 3.0);
+    painter.strokePath(arrow, ink, 1.6, ui::LineCap::Round, ui::LineJoin::Round);
+}
+
+void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+{
+    // A trash can: lid, body and a single rib.
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    ui::Path lid;
+    lid.moveTo(cx - 4.4, cy - 3.4);
+    lid.lineTo(cx + 4.4, cy - 3.4);
+    lid.moveTo(cx - 1.6, cy - 5.0);
+    lid.lineTo(cx + 1.6, cy - 5.0);
+    painter.strokePath(lid, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+    ui::Path body;
+    body.moveTo(cx - 3.2, cy - 3.4);
+    body.lineTo(cx - 2.6, cy + 4.6);
+    body.lineTo(cx + 2.6, cy + 4.6);
+    body.lineTo(cx + 3.2, cy - 3.4);
+    painter.strokePath(body, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+}
+
+void paintTaskIcon(ui::Painter &painter, const IslandBarItem &item, const ui::RectF &rect,
+                   const ui::Color &ink)
+{
+    if (!item.activity)
+        return;
+    if (item.role == IslandBarRole::Download) {
+        paintDownloadIcon(painter, rect, ink);
+    } else if (item.role == IslandBarRole::FileTransfer && islandFileOpDeletes(*item.activity)) {
+        paintDeleteIcon(painter, rect, ink);
+    } else if (item.role == IslandBarRole::FileTransfer && islandFileOpMoves(*item.activity)) {
+        paintMoveIcon(painter, rect, ink);
+    } else {
+        paintCopyIcon(painter, rect, ink);
+    }
+}
+
+void paintPrivacyBubble(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
+                        double alpha)
+{
+    const IslandTheme theme = islandTheme();
+    painter.drawRoundedRect(area, ui::RoundedShape{14, 0, ui::Corners::Circular},
+                            withAlpha(theme.surface, alpha), 1, withAlpha(theme.hairline, alpha));
+    const bool camera = privacyHasSensor(activity, "camera");
+    const bool microphone = privacyHasSensor(activity, "microphone");
+    const int count = std::max(1, (camera ? 1 : 0) + (microphone ? 1 : 0));
+    const double total = count * kPrivacyDotSize + (count - 1) * kPrivacyDotGap;
+    double x = area.x + (area.width - total) / 2.0;
+    const double y = area.y + (area.height - kPrivacyDotSize) / 2.0;
+    const double gap = camera && microphone ? kPrivacyDotGap : 0.0;
+    auto dot = [&](uint32_t color) {
+        const ui::RectF d{x, y, kPrivacyDotSize, kPrivacyDotSize};
+        painter.drawShadow(d, kPrivacyDotSize / 2.0, 3, withAlpha(ui::Color::rgb(color), 0.45 * alpha));
+        painter.fillEllipse(d, withAlpha(ui::Color::rgb(color), alpha));
+        x += kPrivacyDotSize + gap;
+    };
+    if (camera)
+        dot(kPrivacyCameraColor);
+    if (microphone)
+        dot(kPrivacyMicrophoneColor);
+    if (!camera && !microphone)
+        dot(kPrivacyCameraColor);
+}
+
+void paintGridIcon(ui::Painter &painter, const ui::RectF &area, const ui::Color &ink)
+{
+    // The 2x2 grid: four 3 px squares, a 2 px gutter, centred in the pill.
+    constexpr double kCell = 3.0;
+    constexpr double kGutter = 2.0;
+    const double total = 2 * kCell + kGutter;
+    const double x = area.x + (area.width - total) / 2.0;
+    const double y = area.y + (area.height - total) / 2.0;
+    for (int row = 0; row < 2; ++row) {
+        for (int col = 0; col < 2; ++col) {
+            painter.fillRoundedRect(ui::RectF{x + col * (kCell + kGutter),
+                                              y + row * (kCell + kGutter), kCell, kCell},
+                                    1.0, ink);
+        }
+    }
+}
+
 // The idle pill's notification bell: a crisp 1.5 px outline (dome, lip and
 // clapper), optically centred in its ~13 px slot, following paintDownloadIcon.
 void paintBellIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
@@ -264,7 +366,8 @@ void paintWaveform(ui::Painter &painter, const ui::RectF &rect, const IslandThem
                      double phase, double energy, double alpha)
 {
     const int bars = IslandMetrics::kBarWaveformBars;
-    const double gap = 2.0;
+    // 3 px bars at the 20 px wide EQ; a proportional gutter on the narrower one.
+    const double gap = std::max(1.5, (rect.width - 4.0 * 3.0) / 3.0);
     const double barW = std::max(1.5, (rect.width - gap * (bars - 1)) / bars);
     for (int i = 0; i < bars; ++i) {
         const double wobble = 0.5 + 0.5 * std::sin(phase * (5.0 + i * 0.7) + i * 1.1);

@@ -27,7 +27,7 @@ void IslandView::paint(ui::Painter &painter)
     // inside the top panel, or a card springing down out of it — with a
     // luminous gradient border.
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
-                           && m_expansion != IslandExpansion::Compact;
+                           && m_expansion == IslandExpansion::Card;
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
     // No drop shadow: the docked card is flush with the top panel, and a
@@ -85,13 +85,33 @@ void IslandView::paint(ui::Painter &painter)
             const IslandBarItem &item = m_barPlan.items[i];
             if (!item.activity)
                 continue;
-            if (item.role == IslandBarRole::Media) {
+            if (item.role == IslandBarRole::Recording) {
+                // The live recording dot: 7 px coral, no progress ring.
+                painter.fillEllipse(m_barIcons[i],
+                                    withAlpha(ui::Color::rgb(kRecordingColor), barFade));
+            } else if (item.role == IslandBarRole::Media) {
                 if (m_barPlan.compactMedia) {
-                    // Dense mode: the 26 px progress play-ring, tinted with
-                    // the mockup's media blue and always drawn.
+                    // Dense mode: the 26 px progress play-ring with the 12 px
+                    // play/pause glyph at its centre, media blue.
                     const ui::Color mediaInk = ui::Color::rgb(0x3584E4u);
                     paintProgressRing(painter, m_barIcons[i], item.activity->progress, theme,
                                       barFade, &mediaInk);
+                    const ui::RectF ringRect = m_barIcons[i];
+                    const double cx = ringRect.x + ringRect.width / 2.0;
+                    const double cy = ringRect.y + ringRect.height / 2.0;
+                    const ui::Color glyph = withAlpha(theme.textPrimary, barFade);
+                    if (item.activity->wantsFrames) {
+                        // Pause: two 2.4 px bars.
+                        painter.fillRoundedRect({cx - 3.4, cy - 5.0, 2.6, 10.0}, 1.2, glyph);
+                        painter.fillRoundedRect({cx + 0.8, cy - 5.0, 2.6, 10.0}, 1.2, glyph);
+                    } else {
+                        ui::Path play;
+                        play.moveTo(cx - 2.6, cy - 5.0);
+                        play.lineTo(cx + 4.6, cy);
+                        play.lineTo(cx - 2.6, cy + 5.0);
+                        play.close();
+                        painter.fillPath(play, glyph);
+                    }
                 } else if (!artReady) {
                     paintPlayRing(painter, m_barIcons[i], theme, ringPhaseDegrees, mediaEnergy, barFade);
                 }
@@ -102,21 +122,29 @@ void IslandView::paint(ui::Painter &painter)
                                   semanticPtr);
                 const ui::Color ink = semanticPtr ? withAlpha(*semanticPtr, barFade)
                                                   : withAlpha(theme.textPrimary, barFade);
-                if (item.role == IslandBarRole::Download)
-                    paintDownloadIcon(painter, m_barRings[i], ink);
-                else
-                    paintCopyIcon(painter, m_barRings[i], ink);
+                paintTaskIcon(painter, item, m_barRings[i], ink);
             }
         }
         if (m_barWaveRect.width > 0)
             paintWaveform(painter, m_barWaveRect, theme, m_visualizerPhase, mediaEnergy, barFade);
-        if (m_barPlan.overflowCount > 0 && m_barOverflowRect.width > 0) {
-            const ui::RectF ringRect{
-                    m_barOverflowRect.x + kBarChipPadH,
-                    m_barOverflowRect.y
-                            + (m_barOverflowRect.height - IslandMetrics::kBarRingSize) / 2.0,
-                    IslandMetrics::kBarRingSize, IslandMetrics::kBarRingSize};
-            paintProgressRing(painter, ringRect, m_barPlan.overflowProgress, theme, barFade * 0.9);        }
+        if (m_barDividerRect.width > 0)
+            painter.fillRect(m_barDividerRect, islandSurfaceInk(0.12 * barFade));
+        // The +N pill: the same subtle chip surface as the task chips, with
+        // only its bold count text (no progress ring).
+        if (m_barOverflowRect.width > 0) {
+            painter.drawRoundedRect(m_barOverflowRect,
+                                    ui::RoundedShape{theme.chipRadius, 0, ui::Corners::Circular},
+                                    withAlpha(chipFill, barFade), 1,
+                                    withAlpha(theme.hairline, barFade));
+        }
+        // The Hub Grid pill: a 24 px glass button carrying the 2x2 grid.
+        if (m_hubGridRect.width > 0) {
+            painter.drawRoundedRect(m_hubGridRect, ui::RoundedShape{kHubGridSize / 2.0, 0, ui::Corners::Circular},
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha((hoveredNow ? 0.14 : 0.08) * barFade),
+                                    1, islandSurfaceInk(0.10 * barFade));
+            paintGridIcon(painter, m_hubGridRect,
+                          withAlpha(theme.textSecondary, 0.9 * barFade));
+        }
     }
 
     // The idle hub's furniture (State 02 v3): top-bar hairline, segmented-tab
@@ -360,42 +388,37 @@ void IslandView::paint(ui::Painter &painter)
         painter.restore();
     }
 
-    // The collapsed bar's privacy micro-dot, drawn behind its views; it fades
-    // out as the expanded card fades in.
+    // The collapsed bar's privacy micro-bubble, drawn behind its views; it
+    // fades out as the expanded card fades in.
     if (barFade > 0.05) {
         if (m_slots.privacy && m_privacyRect.width > 0)
-            paintPrivacyIcons(painter, *m_slots.privacy, m_privacyRect, kPrivacyIconSize, barFade);
-        // The idle pill's notification furniture (State 01): the bell with its
-        // compact glowing unread badge, or the crescent moon while Do Not
-        // Disturb is on. It sits just past the clock's title.
+            paintPrivacyBubble(painter, *m_slots.privacy, m_privacyRect, barFade);
+        // The idle pill's right indicator (State 01): the DND crescent moon,
+        // or the amber unread pill. With neither the clock stays bare — no
+        // muted bell is drawn at zero unread.
         if (m_slots.primary && m_slots.primary->id == "clock") {
             const ui::RectF title = m_titleClip->geometry();
             const double side = 13;
-            const double bx = title.x + title.width + 7;
+            const double bx = title.x + title.width + 10;
             const double by = (bounds.height - side) / 2.0;
             if (m_dndActive) {
-                // The crescent moon: a disc with an offset disc cut out.
-                ui::Path moon;
-                moon.setFillRule(ui::Path::FillRule::EvenOdd);
-                moon.addEllipse(ui::RectF{bx, by, side, side});
-                moon.addEllipse(ui::RectF{bx + side * 0.35, by - side * 0.25, side, side});
-                painter.fillPath(moon, islandText().withAlpha(0.92 * barFade));
-            } else {
-                // Muted ink when idle; the accent badge is reserved for unread.
-                const ui::Color bellInk = m_unreadCount > 0
-                        ? islandText().withAlpha(0.9 * barFade)
-                        : islandMutedText().withAlpha(0.9 * barFade);
-                paintBellIcon(painter, {bx, by, side, side}, bellInk);
-                if (m_unreadCount > 0) {
-                    // One clean badge: a 14 px warm-amber disc with a 1.5 px
-                    // dark cutout ring at the bell's top-right. The crisp count
-                    // label (positioned in layout) sits over it; the badge is
-                    // hidden entirely when the count is zero.
-                    const ui::RectF badge{bx + side - 3, by - 5, 14, 14};
-                    painter.drawRoundedRect(badge, ui::RoundedShape{7, 0, ui::Corners::Circular},
-                                            ui::Color::rgb(0xF59E0Bu).withAlpha(barFade), 1.5,
-                                            islandShellFill().withAlpha(barFade));
-                }
+                // The crescent moon: a 13 px disc minus a same-sized disc
+                // cut out to its right on the same baseline, upright, in the
+                // DND indigo (tokDnd).
+                ui::Path disc;
+                disc.addEllipse(ui::RectF{bx, by, side, side});
+                ui::Path bite;
+                bite.addEllipse(ui::RectF{bx + side * 0.42, by, side, side});
+                painter.fillPath(disc.subtracted(bite),
+                                 ui::Color::rgb(kDndColor).withAlpha(0.95 * barFade));
+            } else if (m_unreadCount > 0 && m_idleHub.badgeLabel()) {
+                // The unread pill: a 15 px amber-tinted capsule behind the
+                // amber count label laid out in layout().
+                const ui::RectF label = m_idleHub.badgeLabel()->geometry();
+                const ui::RectF pill{label.x - 6, (bounds.height - 15) / 2.0,
+                                     label.width + 12, 15};
+                painter.fillRoundedRect(pill, 7.5,
+                                        ui::Color::rgb(0xF59E0Bu).withAlpha(0.18 * barFade));
             }
         }
     }
@@ -441,8 +464,10 @@ void IslandView::paint(ui::Painter &painter)
     // no art and no task indicator, so its orphaned icon layer is skipped
     // entirely — no stray disc on the pill or behind the hub.
     const bool idleClock = m_activity.id == "clock";
+    const bool cardContentShown = m_expansion == IslandExpansion::Card
+                                  || m_expansion == IslandExpansion::Compact;
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
-    if (m_iconRect.width > 0 && !idleClock && m_morphProgress > 0.05) {
+    if (m_iconRect.width > 0 && !idleClock && cardContentShown && m_morphProgress > 0.05) {
         if (m_activity.levelHud) {
             // The level HUD's icon: the shell's own SVG, white over the dark
             // glass, centred in the icon box.

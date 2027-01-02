@@ -210,6 +210,15 @@ Island::Island(Shell *shell, std::string settingsPath)
         m_view->setExpansion(IslandExpansion::Drawer);
         setExpanded(true);
     };
+    // The Hub Grid pill opens the idle hub even while tasks are running, so
+    // the calendar / notifications / quick controls stay one click away.
+    m_view->onOpenHub = [this] {
+        m_focusedId.clear();
+        m_view->setExpansion(IslandExpansion::IdleHub);
+        refreshHubData();
+        if (!m_expanded)
+            setExpanded(true);
+    };
     // A drawer row opens that activity as the focused card; its inline action
     // cancels/dismisses only that activity and leaves the drawer open when
     // other activities remain.

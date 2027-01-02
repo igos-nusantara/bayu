@@ -81,9 +81,24 @@ public:
     const IslandBarPlan &barPlan() const { return m_barPlan; }
     // The collapsed overflow pill's hit rect (empty when nothing overflows).
     ui::RectF overflowRect() const { return m_barOverflowRect; }
+    // The Hub Grid pill's hit rect at the collapsed bar's right end (empty
+    // while the bar shows no task).
+    ui::RectF hubGridRect() const { return m_hubGridRect; }
+    // The vertical divider between the wide media chip and the next module.
+    ui::RectF barDividerRect() const { return m_barDividerRect; }
 
     void setClockText(const std::string &text);
     const std::string &clockText() const { return m_clockText; }
+    // The idle pill's two clock tiers: the date (carrying the middot
+    // separator) and the time.
+    std::string idleDateText() const { return m_idleDate->text(); }
+    std::string idleSeparatorText() const { return m_idleDot->text(); }
+    std::string idleTimeText() const { return m_idleTime->text(); }
+    // Their laid-out rects, so the equal gaps around the separator can be
+    // verified.
+    ui::RectF idleDateRect() const { return m_idleDate->geometry(); }
+    ui::RectF idleSeparatorRect() const { return m_idleDot->geometry(); }
+    ui::RectF idleTimeRect() const { return m_idleTime->geometry(); }
     // The clock+date chip and the collapsed multi-task modules, exposed so
     // tests can verify simultaneous multi-task rendering without overlap.
     ui::RectF clockRect() const { return m_clockRect; }
@@ -130,6 +145,8 @@ public:
     std::function<void()> onSecondaryTaken;
     std::function<void()> onPrivacyTaken;
     std::function<void()> onOverflowTaken;
+    // The Hub Grid pill opens the idle hub even while tasks are running.
+    std::function<void()> onOpenHub;
     // The Quick Status Drawer: a row press focuses that activity's card, its
     // inline action button cancels/dismisses that activity only.
     std::function<void(const std::string &activityId)> onDrawerRowTaken;
@@ -271,6 +288,10 @@ private:
     std::vector<ui::RectF> m_barRings;
     ui::RectF m_barWaveRect;
     ui::RectF m_barOverflowRect;
+    // The vertical divider after the wide media chip and the Hub Grid pill at
+    // the bar's right end.
+    ui::RectF m_barDividerRect;
+    ui::RectF m_hubGridRect;
     // The expanded media card's compact active-task rows (downloads / file
     // copies stacked under the playback controls).
     std::vector<IslandBarItem> m_expandedTaskItems;
@@ -286,10 +307,13 @@ private:
     std::string m_clockText;
     ui::SizeF m_clockSize;
     ui::RectF m_clockRect;
-    // The idle pill's two-tier clock (State 01): date over time.
+    // The idle pill's two-tier clock (State 01): date over time, with the
+    // middot separator as its own label so the gaps either side match.
     ui::Label *m_idleDate = nullptr;
+    ui::Label *m_idleDot = nullptr;
     ui::Label *m_idleTime = nullptr;
     ui::SizeF m_idleDateSize;
+    ui::SizeF m_idleDotSize;
     ui::SizeF m_idleTimeSize;
     ui::RectF m_secondaryRect;
     ui::RectF m_privacyRect;
@@ -321,6 +345,9 @@ private:
     // card's 16 px measurement.
     ui::SizeF m_barTitleSize;
     bool m_titleCompact = true;
+    // The dense media chip's title elides with an ellipsis instead of
+    // scrolling, as its mockup chip does.
+    bool m_barTitleElide = false;
     // The collapsed pill's visible title width: the full title unless the bar
     // would exceed kMaxCollapsedWidth, in which case the remainder scrolls.
     double m_collapsedTitleWidth = 0;

@@ -356,9 +356,10 @@ TEST(IslandStyleTest, mediaCardIsTheFixedThreeColumnHeight)
     EXPECT_DOUBLE_EQ(IslandMetrics::kMediaActionHeight, 32.0);
     EXPECT_GE(IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kContentPaddingH, 380.0);
     EXPECT_LE(IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kContentPaddingH, 440.0);
-    // A 2-task expanded state stays comfortably horizontal (>= 2.2x).
-    const double twoTasks = islandExpandedMediaHeight(2);
-    EXPECT_GE(IslandMetrics::kExpandedWidth / twoTasks, 2.2);
+    // The media-only card keeps the >= 2.2x band above; the 2-task card is
+    // deliberately taller (it stacks a compact task row), capped by
+    // kExpandedMaxHeight.
+    EXPECT_LE(islandExpandedMediaHeight(2), IslandMetrics::kExpandedMaxHeight);
 }
 
 TEST(IslandStyleTest, expandedMediaStacksCompactTaskRowsWithinCap)
@@ -1316,7 +1317,13 @@ TEST(IslandPointerTest, ActionControlsAreFocusableAndActivateFromKeyboard)
     settleExpandedMedia(view, false);
     const auto actions = actionViews(&view);
     ASSERT_FALSE(actions.empty());
-    EXPECT_TRUE(actions.front()->acceptsFocus());
+    // The first live control (the hub's hidden buttons are children too).
+    const auto live = std::find_if(actions.begin(), actions.end(),
+                                   [](const IslandActionView *a) {
+                                       return a->isVisible() && a->isEnabled();
+                                   });
+    ASSERT_TRUE(live != actions.end());
+    EXPECT_TRUE((*live)->acceptsFocus());
 
     // Return, Space and keypad Enter activate the button; other keys are left
     // for the window's focus navigation.
@@ -1454,18 +1461,22 @@ TEST(IslandBarPlanTest, ordersMediaDownloadAndCopyAndAggregatesOverflow)
     slots.secondary = &download;
     slots.overflow = {&copy, &media};
     const IslandBarPlan plan = islandPlanBar(slots);
-    ASSERT_EQ(plan.items.size(), 3u);
+    // The dense adaptive branch (3+ tasks) keeps two task chips (media then
+    // download) and folds the rest into +N = total - 2.
+    ASSERT_EQ(plan.items.size(), 2u);
     EXPECT_EQ(plan.items[0].role, IslandBarRole::Media);
     EXPECT_EQ(plan.items[1].role, IslandBarRole::Download);
-    EXPECT_EQ(plan.items[2].role, IslandBarRole::FileTransfer);
-    EXPECT_EQ(plan.overflowCount, 1);
-    EXPECT_NEAR(plan.overflowProgress, 10.0, 0.001);
+    EXPECT_EQ(plan.overflowCount, 2);
+    EXPECT_NEAR(plan.overflowProgress, 26.0, 0.001);
 
     slots.overflow = {&copy};
     const IslandBarPlan three = islandPlanBar(slots);
-    EXPECT_EQ(three.items.size(), 3u);
-    EXPECT_EQ(three.overflowCount, 0);
-    EXPECT_DOUBLE_EQ(three.overflowProgress, 0.0);
+    // The dense branch keeps only recording/media/download chips; the file
+    // copy and the generic task fold into +N = max(1, 3 - 2) = 1.
+    EXPECT_EQ(three.items.size(), 1u);
+    EXPECT_EQ(three.items[0].role, IslandBarRole::Download);
+    EXPECT_EQ(three.overflowCount, 1);
+    EXPECT_NEAR(three.overflowProgress, 26.0, 0.001);
 }
 
 TEST(IslandPointerTest, CollapsedMultiTaskRendersSimultaneouslyWithoutOverlap)
@@ -1501,25 +1512,28 @@ TEST(IslandPointerTest, CollapsedMultiTaskRendersSimultaneouslyWithoutOverlap)
     view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
     view.layoutNow();
 
-    ASSERT_EQ(view.barPlan().items.size(), 3u);
-    ASSERT_EQ(view.barChips().size(), 3u);
+    ASSERT_EQ(view.barPlan().items.size(), 2u);
+    ASSERT_EQ(view.barChips().size(), 2u);
     // Adaptive multi-task density: with 3 concurrent tasks the media chip
-    // collapses to the compact play-ring, so the wide chip's waveform and
-    // title give way to the task chips.
+    // collapses to the compact play-ring, the second chip is the download,
+    // the file copy folds into +N and the Hub Grid pill closes the bar.
     EXPECT_TRUE(view.barPlan().compactMedia);
     EXPECT_DOUBLE_EQ(view.barWaveRect().width, 0.0);
     EXPECT_GT(view.clockRect().width, 0.0);
+    EXPECT_GT(view.hubGridRect().width, 0.0);
     for (const ui::RectF &chip : view.barChips()) {
         EXPECT_GE(chip.x, 0.0);
         EXPECT_GE(chip.y, 0.0);
         EXPECT_LE(chip.right(), width);
         EXPECT_LE(chip.bottom(), IslandMetrics::kCollapsedHeight);
     }
-    // Modules are ordered left to right with no overlap between chips or the
-    // trailing clock chip.
+    // Modules are ordered left to right with no overlap between chips, the
+    // overflow pill, the clock chip and the Hub Grid pill.
     EXPECT_LE(view.barChips()[0].right(), view.barChips()[1].x);
-    EXPECT_LE(view.barChips()[1].right(), view.barChips()[2].x);
-    EXPECT_LE(view.barChips()[2].right(), view.clockRect().x);
+    EXPECT_LE(view.barChips()[1].right(), view.barOverflowRect().x);
+    EXPECT_LE(view.barOverflowRect().right(), view.clockRect().x);
+    EXPECT_LE(view.clockRect().right(), view.hubGridRect().x);
+    EXPECT_LE(view.hubGridRect().right(), width);
     // The compact play-ring sits inside the media chip.
     EXPECT_GE(view.barIcons()[0].x, view.barChips()[0].x);
     EXPECT_LE(view.barIcons()[0].right(), view.barChips()[0].right());
@@ -1559,8 +1573,8 @@ TEST(IslandPointerTest, CollapsedOverflowPillOpensTheDrawer)
     view.setGeometry(ui::RectF{0, 0, view.drawnGeometry().width, IslandMetrics::kCollapsedHeight});
     view.layoutNow();
 
-    ASSERT_EQ(view.barPlan().items.size(), 3u);
-    EXPECT_EQ(view.barPlan().overflowCount, 1);
+    ASSERT_EQ(view.barPlan().items.size(), 2u);
+    EXPECT_EQ(view.barPlan().overflowCount, 2);
     EXPECT_GT(view.barOverflowRect().width, 0.0);
     bool overflowTaken = false;
     view.onOverflowTaken = [&] { overflowTaken = true; };
@@ -1598,6 +1612,33 @@ TEST(IslandBarPlanTest, compactMediaRule)
     const IslandBarPlan densePlan = islandPlanBar(dense);
     EXPECT_TRUE(islandCompactMedia(densePlan));
     EXPECT_TRUE(densePlan.compactMedia);
+    EXPECT_FALSE(densePlan.compactMediaChip);
+
+    // Media + 1 task (density.2): the compact chip, not the play-ring.
+    IslandSlots pair;
+    pair.primary = &media;
+    pair.secondary = &download;
+    const IslandBarPlan pairPlan = islandPlanBar(pair);
+    EXPECT_FALSE(pairPlan.compactMedia);
+    EXPECT_TRUE(pairPlan.compactMediaChip);
+    EXPECT_EQ(pairPlan.items.size(), 2u);
+
+    // 4 tasks: two chips and +N = max(1, total - 2) = 2.
+    IslandActivity recording;
+    recording.id = "recording";
+    recording.category = IslandActivity::Category::ActiveCallRecording;
+    IslandSlots four;
+    four.primary = &recording;
+    four.secondary = &media;
+    four.overflow = {&download, &copy};
+    const IslandBarPlan fourPlan = islandPlanBar(four);
+    // recording + media (play-ring) + download keep chips; the file copy folds.
+    EXPECT_EQ(fourPlan.items.size(), 3u);
+    EXPECT_EQ(fourPlan.items[0].role, IslandBarRole::Recording);
+    EXPECT_EQ(fourPlan.items[1].role, IslandBarRole::Media);
+    EXPECT_EQ(fourPlan.items[2].role, IslandBarRole::Download);
+    EXPECT_EQ(fourPlan.overflowCount, 2);
+    EXPECT_TRUE(fourPlan.compactMedia);
 }
 
 TEST(IslandPointerTest, CollapsedMediaShrinksToPlayRingWhenDense)
@@ -1656,6 +1697,222 @@ TEST(IslandPointerTest, CollapsedMediaShrinksToPlayRingWhenDense)
     view.layoutNow();
     EXPECT_FALSE(view.barPlan().compactMedia);
     EXPECT_GT(view.barWaveRect().width, 0.0);
+}
+
+TEST(IslandPointerTest, CollapsedIdleHidesTheIndicatorWhenNothingUnread)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity clock;
+    clock.id = "clock";
+    clock.title = "Sab 2 Jan  06:23";
+    clock.category = IslandActivity::Category::Idle;
+    clock.priority = 5;
+    IslandSlots idle;
+    idle.primary = &clock;
+    view.setClockText(islandClockChipText(clock.title));
+    view.setSlots(idle);
+    view.setActivity(clock, false);
+    view.setExpanded(false, false);
+    view.setGeometry(ui::RectF{0, 0, view.drawnGeometry().width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    // The date, the middot and the time are three labels with the same gap
+    // either side of the dot.
+    EXPECT_EQ(view.idleTimeText(), "06:23");
+    EXPECT_EQ(view.idleDateText(), "Sab 2 Jan");
+    EXPECT_EQ(view.idleSeparatorText(), "\xC2\xB7");
+    const std::string idleClock =
+            view.idleDateText() + view.idleSeparatorText() + view.idleTimeText();
+    EXPECT_EQ(std::count(idleClock.begin(), idleClock.end(), '\xC2'), 1);
+    const double leftGap = view.idleSeparatorRect().x - view.idleDateRect().right();
+    const double rightGap = view.idleTimeRect().x - view.idleSeparatorRect().right();
+    EXPECT_NEAR(leftGap, rightGap, 0.01);
+    EXPECT_NEAR(leftGap, kIdleClockGap, 0.01);
+    // Idle has no Hub Grid pill, and no indicator reserves room at unread 0.
+    EXPECT_DOUBLE_EQ(view.hubGridRect().width, 0.0);
+    const double cleanWidth = view.drawnGeometry().width;
+
+    // Unread: the amber pill widens the bar.
+    view.setIdleBadge(4, false);
+    EXPECT_GT(view.drawnGeometry().width, cleanWidth);
+
+    // DND: the crescent moon reserves room instead.
+    view.setIdleBadge(0, true);
+    EXPECT_GT(view.drawnGeometry().width, cleanWidth);
+
+    // Back to neither: the bare clock returns.
+    view.setIdleBadge(0, false);
+    EXPECT_DOUBLE_EQ(view.drawnGeometry().width, cleanWidth);
+}
+
+TEST(IslandPointerTest, CollapsedSingleMediaKeepsTheWideChipWithTheHubGrid)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "iPhone 75 JUTA!!! Unboxing yang sangat panjang";
+    IslandSlots slots;
+    slots.primary = &media;
+
+    view.setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    const double width = view.drawnGeometry().width;
+    view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    // density.1: media alone keeps the wide chip (pad 4, art 20, title <= 152,
+    // EQ 20x13) with the hairline divider and the Hub Grid pill at the end.
+    ASSERT_EQ(view.barPlan().items.size(), 1u);
+    EXPECT_FALSE(view.barPlan().compactMedia);
+    EXPECT_FALSE(view.barPlan().compactMediaChip);
+    ASSERT_EQ(view.barChips().size(), 1u);
+    const double maxChip = 2 * kBarMediaChipPadH + IslandMetrics::kCollapsedIconSize + kBarIconGap
+                         + IslandMetrics::kBarTitleMaxWidth + kBarTitleWaveGap
+                         + IslandMetrics::kBarWaveformWidth;
+    EXPECT_LE(view.barChips().front().width, maxChip);
+    EXPECT_DOUBLE_EQ(view.barIcons().front().width, IslandMetrics::kCollapsedIconSize);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().width, IslandMetrics::kBarWaveformWidth);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().height, IslandMetrics::kBarWaveformHeight);
+    EXPECT_DOUBLE_EQ(view.barDividerRect().width, 1.0);
+    EXPECT_DOUBLE_EQ(view.barDividerRect().height, kBarDividerHeight);
+    EXPECT_GE(view.barDividerRect().x, view.barChips().front().right());
+    EXPECT_DOUBLE_EQ(view.hubGridRect().width, kHubGridSize);
+    EXPECT_DOUBLE_EQ(view.hubGridRect().height, kHubGridSize);
+    EXPECT_GE(view.hubGridRect().x, view.clockRect().right());
+    EXPECT_LE(view.hubGridRect().right(), width);
+}
+
+TEST(IslandPointerTest, CollapsedTwoTasksKeepTheCompactMediaChip)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "iPhone 75 JUTA!!! Unboxing yang sangat panjang";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 42.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+
+    view.setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    const double width = view.drawnGeometry().width;
+    view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    // density.2: the media chip stays a chip (art 18, title <= 86, EQ 16),
+    // never the dense play-ring.
+    ASSERT_EQ(view.barPlan().items.size(), 2u);
+    EXPECT_FALSE(view.barPlan().compactMedia);
+    EXPECT_TRUE(view.barPlan().compactMediaChip);
+    ASSERT_GE(view.barChips().size(), 2u);
+    const ui::RectF &mediaChip = view.barChips().front();
+    const double maxChip = 2 * kBarChipPadH + kBarCompactArt + kBarIconGap
+                         + kBarCompactTitleMax + kBarTitleWaveGap + kBarCompactWaveWidth;
+    EXPECT_LE(mediaChip.width, maxChip);
+    EXPECT_GT(mediaChip.width, 2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize);
+    EXPECT_DOUBLE_EQ(view.barIcons().front().width, kBarCompactArt);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().width, kBarCompactWaveWidth);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().height, IslandMetrics::kBarWaveformHeight);
+    EXPECT_GT(view.hubGridRect().width, 0.0);
+}
+
+TEST(IslandPointerTest, CollapsedThreeTasksShrinkMediaToThePlayRing)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "iPhone 75 JUTA!!! Unboxing yang sangat panjang";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 42.0;
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.title = "Menyalin berkas";
+    copy.progress = 68.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+    slots.overflow = {&copy};
+
+    view.setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    const double width = view.drawnGeometry().width;
+    view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    // density.3plus: the 26 px play-ring, two task chips and +N = total - 2.
+    EXPECT_TRUE(view.barPlan().compactMedia);
+    EXPECT_EQ(view.barPlan().items.size(), 2u);
+    EXPECT_EQ(view.barPlan().overflowCount, 1);
+    ASSERT_FALSE(view.barChips().empty());
+    EXPECT_DOUBLE_EQ(view.barChips().front().width,
+                     2 * kBarChipPadH + IslandMetrics::kBarMediaRingSize);
+    EXPECT_DOUBLE_EQ(view.barIcons().front().width, IslandMetrics::kBarMediaRingSize);
+    EXPECT_DOUBLE_EQ(view.barWaveRect().width, 0.0);
+    EXPECT_GT(view.barOverflowRect().width, 0.0);
+    // The +N pill is text only: no 16 px progress ring before the count.
+    EXPECT_LT(view.barOverflowRect().width,
+              2 * kBarChipPadH + IslandMetrics::kBarRingSize + kBarPercentGap);
+    EXPECT_GT(view.hubGridRect().width, 0.0);
+    EXPECT_LE(view.hubGridRect().right(), width);
+}
+
+TEST(IslandPointerTest, HubGridPillOpensTheHubWithoutOpeningACard)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 42.0;
+    IslandSlots slots;
+    slots.primary = &media;
+    slots.secondary = &download;
+
+    view.setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    view.setAvailableWidth(1440.0);
+    view.setSlots(slots);
+    view.setActivity(media, false);
+    view.setExpanded(false, false);
+    const double width = view.drawnGeometry().width;
+    view.setGeometry(ui::RectF{0, 0, width, IslandMetrics::kCollapsedHeight});
+    view.layoutNow();
+
+    bool hubOpened = false;
+    bool pressed = false;
+    bool overflowTaken = false;
+    view.onOpenHub = [&] { hubOpened = true; };
+    view.onPressed = [&] { pressed = true; };
+    view.onOverflowTaken = [&] { overflowTaken = true; };
+    const ui::RectF grid = view.hubGridRect();
+    ASSERT_GT(grid.width, 0.0);
+    view.pressAt({grid.x + grid.width / 2.0, grid.y + grid.height / 2.0});
+    EXPECT_TRUE(hubOpened);
+    EXPECT_FALSE(pressed);
+    EXPECT_FALSE(overflowTaken);
 }
 
 // --- IdleHubTab & notification grouping (Plan 2D) ---

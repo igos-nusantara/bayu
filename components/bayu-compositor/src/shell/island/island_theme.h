@@ -21,10 +21,12 @@ namespace bayu::shell {
 // Semantic activity accent tokens (the mockup's palette), constant across
 // themes so each activity category stays visually distinct on the obsidian
 // notch: privacy sensors, recording, transfers, warning and error states.
-inline constexpr uint32_t kPrivacyCameraColor = 0x34D399u;    // green
+inline constexpr uint32_t kPrivacyCameraColor = 0x22C55Eu;    // green
 inline constexpr uint32_t kPrivacyMicrophoneColor = 0xF59E0Bu; // amber
 inline constexpr uint32_t kRecordingColor = 0xFF5C6Du;        // coral red
 inline constexpr uint32_t kDownloadColor = 0x38BDF8u;         // cyan
+inline constexpr uint32_t kFileCopyColor = 0xA78BFAu;         // violet
+inline constexpr uint32_t kDndColor = 0x818CF8u;              // DND indigo (tokDnd)
 inline constexpr uint32_t kWarningColor = 0xF59E0Bu;          // amber
 inline constexpr uint32_t kErrorColor = 0xEF4444u;            // red
 
@@ -71,19 +73,19 @@ inline IslandTheme islandTheme()
                                      : ui::Color::rgb(0x1B1E27u).withAlpha(0.96);
     t.chip = ui::Color::rgb(0xFFFFFFu).withAlpha(0.07);
     t.chipHover = ui::Color::rgb(0xFFFFFFu).withAlpha(0.10);
-    t.hairline = ui::Color::rgb(0xFFFFFFu).withAlpha(0.12);
-    t.textPrimary = ui::Color::rgb(0xF2F2F5u);  // PITALOKA_TEXT_PRIMARY_DARK
-    t.textSecondary = ui::Color::rgb(0xC2C7D0u);
-    t.textMuted = ui::Color::rgb(0x9D9DA5u);    // PITALOKA_TEXT_SECONDARY_DARK
+    t.hairline = ui::Color::rgb(0xFFFFFFu).withAlpha(0.10);
+    t.textPrimary = ui::Color::rgb(0xF3F4F6u);  // tokTextPrimary
+    t.textSecondary = ui::Color::rgb(0xC4C9D4u); // tokTextSecondary
+    t.textMuted = ui::Color::rgb(0x8E95A4u);    // tokTextMuted
     t.accent = theme.highlight.a > 0 ? theme.highlight : ui::accent::blue;
-    t.track = ui::Color::rgb(0xFFFFFFu).withAlpha(0.16);
+    t.track = ui::Color::rgb(0xFFFFFFu).withAlpha(0.15);
     // Pitaloka's card radius is 12 px and huge radius 14 px: the concave
     // shoulder sits on the 12 px token, the convex bottom is 16 px on the
     // 4 px grid.
     t.shoulderRadius = std::clamp(theme.bigRadius, 10.0, 12.0);
     t.bottomRadius = std::clamp(theme.hugeRadius + 2.0, 14.0, 16.0);
     t.outerPadding = 14.0;
-    t.moduleGap = 11.0;
+    t.moduleGap = 7.0;
     t.chipHeight = 26.0;
     t.chipRadius = 13.0;
     return t;

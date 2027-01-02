@@ -52,6 +52,18 @@ void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progr
                        const ui::Color *semantic = nullptr);
 void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
 void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
+void paintMoveIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
+void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
+// The collapsed task ring's glyph by operation: download arrow, move arrow,
+// trash for delete, copy frames otherwise.
+void paintTaskIcon(ui::Painter &painter, const IslandBarItem &item, const ui::RectF &rect,
+                   const ui::Color &ink);
+// The collapsed bar's privacy micro-bubble: a translucent surface with one
+// 7 px semantic dot per active sensor.
+void paintPrivacyBubble(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
+                        double alpha);
+// The Hub Grid pill's 2x2 grid of 3 px squares.
+void paintGridIcon(ui::Painter &painter, const ui::RectF &area, const ui::Color &ink);
 void paintBellIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
 void paintPlayRing(ui::Painter &painter, const ui::RectF &rect, const IslandTheme &theme,
                    double phase, double spin, double alpha);
