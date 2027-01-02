@@ -64,6 +64,19 @@ public:
     ui::RectF mediaEqRect() const { return m_mediaEqRect; }
     // The title label's laid-out slot (the media card ellipsis viewport).
     ui::RectF titleRect() const { return m_titleClip ? m_titleClip->geometry() : ui::RectF{}; }
+    ui::RectF iconRect() const { return m_iconRect; }
+    ui::RectF subtitleRect() const { return m_subtitle ? m_subtitle->geometry() : ui::RectF{}; }
+    ui::RectF percentRect() const { return m_progress ? m_progress->geometry() : ui::RectF{}; }
+    ui::RectF closeRect() const { return m_close ? m_close->geometry() : ui::RectF{}; }
+    ui::RectF footerInfoRect() const
+    {
+        return m_progressRemaining ? m_progressRemaining->geometry() : ui::RectF{};
+    }
+    std::string heroMetricText() const { return m_progress ? m_progress->text() : std::string(); }
+    std::string footerInfoText() const
+    {
+        return m_progressRemaining ? m_progressRemaining->text() : std::string();
+    }
     // The expanded media card has no sine-wave visualizer; kept empty for
     // the existing hit-zone query so callers can assert it is inert.
     ui::RectF visualizerRect() const { return m_visualizerRect; }
@@ -364,6 +377,7 @@ private:
     double m_collapsedTitleWidth = 0;
     ui::SizeF m_eyebrowSize;
     ui::SizeF m_secondarySize;
+    ui::SizeF m_progressSize;
     std::vector<double> m_actionWidths;
     std::vector<double> m_actionHeights;
     ui::RectF m_iconRect;

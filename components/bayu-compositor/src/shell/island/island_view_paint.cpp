@@ -28,6 +28,9 @@ void IslandView::paint(ui::Painter &painter)
     // luminous gradient border.
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion == IslandExpansion::Card;
+    const bool transferCard = islandIsTransferActivity(m_activity)
+                              && m_expansion != IslandExpansion::Drawer
+                              && m_expansion != IslandExpansion::IdleHub;
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
     // No drop shadow: the docked card is flush with the top panel, and a
@@ -590,6 +593,53 @@ void IslandView::paint(ui::Painter &painter)
                             && privacyHasSensor(m_activity, "microphone");
             const double side = std::min(m_iconRect.width, m_iconRect.height) * (both ? 0.42 : 0.56);
             paintPrivacyIcons(painter, m_activity, m_iconRect, side, 1.0);
+        } else if (transferCard) {
+            // Live Activity badge: a 40 px soft semantic wash disc, wrapped by
+            // a circular progress ring on active/complete states (no ring on
+            // error) with a crisp vector glyph at its centre.
+            painter.save();
+            painter.multiplyOpacity(m_morphProgress);
+            const ui::Color semantic = islandTransferAccent(m_activity);
+            const bool failed = islandTransferFailed(m_activity);
+            const bool complete = islandTransferComplete(m_activity);
+            painter.fillEllipse(m_iconRect, semantic.withAlpha(0.14));
+            if (!failed) {
+                paintProgressRing(painter, m_iconRect, complete ? 100.0 : m_activity.progress,
+                                  islandTheme(), 1.0, &semantic, 2.0);
+            }
+            const IslandBarRole role = islandBarRoleFor(m_activity);
+            const double cx = m_iconRect.x + m_iconRect.width / 2.0;
+            const double cy = m_iconRect.y + m_iconRect.height / 2.0;
+            if (complete && role == IslandBarRole::Download) {
+                ui::Path check;
+                check.moveTo(cx - 4.4, cy + 0.2);
+                check.lineTo(cx - 1.2, cy + 3.4);
+                check.lineTo(cx + 4.6, cy - 3.2);
+                painter.strokePath(check, semantic, 2.0, ui::LineCap::Round,
+                                   ui::LineJoin::Round);
+            } else if (failed
+                       && !(role == IslandBarRole::FileTransfer
+                            && islandFileOpDeletes(m_activity))) {
+                // Warning triangle for a failed non-delete operation.
+                ui::Path tri;
+                tri.moveTo(cx, cy - 5.0);
+                tri.lineTo(cx + 5.2, cy + 4.0);
+                tri.lineTo(cx - 5.2, cy + 4.0);
+                tri.close();
+                painter.strokePath(tri, semantic, 1.8, ui::LineCap::Round,
+                                   ui::LineJoin::Round);
+                ui::Path mark;
+                mark.moveTo(cx, cy - 1.4);
+                mark.lineTo(cx, cy + 1.4);
+                painter.strokePath(mark, semantic, 1.8, ui::LineCap::Round,
+                                   ui::LineJoin::Round);
+                painter.fillEllipse(ui::RectF{cx - 1.0, cy + 2.2, 2.0, 2.0}, semantic);
+            } else {
+                const double glyphScale = role == IslandBarRole::Download ? 1.7 : 1.5;
+                paintTaskIcon(painter, IslandBarItem{role, &m_activity}, m_iconRect,
+                              semantic, glyphScale);
+            }
+            painter.restore();
         } else if (mediaCard) {
             // The media art fallback while the cover is absent or still
             // loading: a rounded glass tile carrying a music-note icon. It
@@ -634,10 +684,11 @@ void IslandView::paint(ui::Painter &painter)
     if (m_activity.kind == IslandActivity::Kind::Progress && m_progressRect.width > 0 && m_morphProgress > 0.05) {
         painter.save();
         painter.multiplyOpacity(m_morphProgress);
-        const double r = IslandMetrics::kProgressHeight / 2.0;
+        const double r = m_progressRect.height / 2.0;
         // The track follows the theme's surface ink so it stays visible in
-        // both light and dark themes; the media card uses islandTrack (0.15).
-        const ui::Color track = islandSurfaceInk(mediaCard ? 0.15 : 0.18);
+        // both light and dark themes: media uses 0.15, transfer cards a subtle
+        // whiteA08, others 0.18.
+        const ui::Color track = islandSurfaceInk(mediaCard ? 0.15 : (transferCard ? 0.08 : 0.18));
         painter.drawRoundedRect(m_progressRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, track);
         const double fill = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
         const ui::RectF fillRect{m_progressRect.x, m_progressRect.y, m_progressRect.width * fill,
@@ -654,7 +705,8 @@ void IslandView::paint(ui::Painter &painter)
             painter.fillRoundedRect(fillRect, r, grad);
         } else {
             painter.drawRoundedRect(fillRect, ui::RoundedShape{r, 0, ui::Corners::Circular},
-                                    islandActivitySemantic(m_activity));
+                                    transferCard ? islandTransferAccent(m_activity)
+                                                 : islandActivitySemantic(m_activity));
         }
         painter.restore();
     }

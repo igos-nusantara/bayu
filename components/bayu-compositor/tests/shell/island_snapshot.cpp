@@ -275,6 +275,20 @@ int main(int argc, char **argv)
     fileOpsError.accent = shell::kErrorColor;
     fileOpsError.actions = {{"Tutup", "", "close"}};
 
+    shell::IslandActivity downloadCard = progressActivity(
+            "download-bayu", "folder-download", "bayu-os-1.2-desktop-amd64.iso",
+            "12,4 MB / 29,5 MB · 8,2 MB/dtk · 00:42 tersisa", 42.0);
+    downloadCard.actions = {{"Jeda", "", "pause"}, {"Batal", "", "cancel"}};
+    shell::IslandActivity fileOpsCard = progressActivity(
+            "n-copy-card", "edit-copy",
+            "Menyalin \xE2\x80\x9C" "Laporan Q4.pdf" "\xE2\x80\x9D ke \xE2\x80\x9C" "Arsip" "\xE2\x80\x9D",
+            "812,6 MB / 1,3 GB · 24,5 MB/dtk · 00:18 tersisa", 68.0);
+    fileOpsCard.actions = {{"Jeda", "", "pause"}, {"Batal", "", "cancel"}};
+    shell::IslandActivity downloadComplete = progressActivity(
+            "download-bayu", "folder-download", "bayu-os-1.2.iso",
+            "29,5 MB · Tersimpan di Unduhan", 100.0);
+    downloadComplete.actions = {{"Buka Folder", "", "open-folder"}};
+
     std::vector<Scene> scenes;
 
     // 01-02: density.0, the idle pill with and without unread notifications.
@@ -449,9 +463,9 @@ int main(int argc, char **argv)
         view.setClockText(clock);
         shell::IslandSlots slots;
         slots.primary = &media;
-        slots.secondary = &download;
+        slots.secondary = &downloadCard;
         view.setSlots(slots);
-        view.setActivity(download, false);
+        view.setActivity(downloadCard, false);
         view.setExpansion(shell::IslandExpansion::Card);
         view.setExpanded(true, false);
     }});
@@ -468,6 +482,26 @@ int main(int argc, char **argv)
 
     // 20: the Ringkasan tab with Now Playing and the live-task strip.
     hubScene("20_idle_hub_ringkasan_live_tasks.png", shell::IdleHubTab::Ringkasan, true);
+
+    // 21-22: the violet file-operation card and the completed download card.
+    scenes.push_back({"21_card_fileops.png", [&](SnapshotView &view) {
+        view.setClockText(clock);
+        shell::IslandSlots slots;
+        slots.primary = &fileOpsCard;
+        view.setSlots(slots);
+        view.setActivity(fileOpsCard, false);
+        view.setExpansion(shell::IslandExpansion::Card);
+        view.setExpanded(true, false);
+    }});
+    scenes.push_back({"22_card_download_complete.png", [&](SnapshotView &view) {
+        view.setClockText(clock);
+        shell::IslandSlots slots;
+        slots.primary = &downloadComplete;
+        view.setSlots(slots);
+        view.setActivity(downloadComplete, false);
+        view.setExpansion(shell::IslandExpansion::Card);
+        view.setExpanded(true, false);
+    }});
 
     for (const Scene &scene : scenes)
         renderScene(scene);

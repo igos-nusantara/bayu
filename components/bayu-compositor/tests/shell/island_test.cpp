@@ -1507,8 +1507,8 @@ TEST(IslandPointerTest, ClockChipStaysWithRunningTask)
     clock.category = IslandActivity::Category::Idle;
     clock.priority = 5;
     IslandActivity task;
-    task.id = "file-op-copy";
-    task.title = "Menyalin berkas";
+    task.id = "task-1";
+    task.title = "Menjalankan tugas";
     task.category = IslandActivity::Category::LiveProgress;
     task.priority = 22;
     task.progress = 62.0;
@@ -2785,6 +2785,212 @@ TEST(IslandHubTabTest, kalenderTabAgendaFocusTimerAndBoundsRespondToRealPointerC
     clickRect(view, hub.calNextButton()->geometry());
     EXPECT_EQ(view.idleHubData().calMonth, 1);
     EXPECT_EQ(view.idleHubData().calYear, 2027);
+}
+
+TEST(IslandPointerTest, DownloadAndFileOpsCardsPolishLayoutAndRouteRealClicks)
+{
+    testApplication();
+
+    const auto verifyCard = [](IslandActivity activity, const std::string &expectedMeta,
+                               const std::vector<std::pair<std::string, std::string>> &expected,
+                               bool expectProgress) {
+        struct Root final : ui::View
+        {
+            PointerIslandView *island = nullptr;
+            Root() { island = addChild<PointerIslandView>(); }
+        };
+        const IslandGeometry geo = islandGeometryFor(activity, true, 0);
+        EXPECT_DOUBLE_EQ(geo.width, IslandMetrics::kExpandedWidth);
+        // Live Activity shell: 14*2 + 40 = 68 px on error; active/complete add
+        // the 12 px gap + 3 px track = 83 px.
+        const double expectedHeight = 2 * IslandMetrics::kTransferCardPadV
+                + IslandMetrics::kTransferCardBadge
+                + (expectProgress ? IslandMetrics::kTransferCardGap
+                                        + IslandMetrics::kTransferCardProgressHeight
+                                  : 0.0);
+        EXPECT_DOUBLE_EQ(geo.height, expectedHeight);
+        EXPECT_DOUBLE_EQ(geo.height, expectProgress ? 83.0 : 68.0);
+        EXPECT_DOUBLE_EQ(geo.radius, 18.0);
+
+        ui::Window window;
+        auto root = std::make_unique<Root>();
+        PointerIslandView *view = root->island;
+        window.setContentView(std::move(root));
+        window.resize({geo.width, geo.height});
+        view->setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+        IslandSlots slots;
+        slots.primary = &activity;
+        view->setSlots(slots);
+        view->setActivity(activity, false);
+        view->setExpansion(IslandExpansion::Card);
+        view->setExpanded(true, false);
+        view->setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+        view->layoutNow();
+        window.grab();
+        view->layoutNow();
+
+        std::vector<const IslandActionView *> buttons;
+        for (const auto *action : actionViews(view)) {
+            if (action->isVisible() && action->isEnabled() && action->geometry().width > 0)
+                buttons.push_back(action);
+        }
+        ASSERT_EQ(buttons.size(), expected.size());
+        const bool active = expectProgress && !islandTransferComplete(activity);
+        for (size_t i = 0; i < expected.size(); ++i) {
+            const IslandActionView *button = nullptr;
+            for (const auto *candidate : buttons) {
+                if (candidate->labelText() == expected[i].first)
+                    button = candidate;
+            }
+            ASSERT_NE(button, nullptr) << expected[i].first;
+            EXPECT_EQ(button->pillBorder(), 0u);
+            // Every transfer control — pause/resume, cancel, open-folder, close
+            // — is a 32 px borderless circular icon button.
+            EXPECT_DOUBLE_EQ(button->geometry().width, IslandMetrics::kTransferCardButton);
+            EXPECT_DOUBLE_EQ(button->geometry().height, IslandMetrics::kTransferCardButton);
+            if (expected[i].second == "open-folder" || expected[i].second == "close") {
+                // Explicit contract for the two standalone icon circles: no
+                // text pill fallback, exactly 32 x 32 px.
+                EXPECT_DOUBLE_EQ(button->geometry().width, 32.0);
+                EXPECT_DOUBLE_EQ(button->geometry().height, 32.0);
+            }
+            if (!active) {
+                const bool primaryAction = expected[i].second == "open-folder";
+                EXPECT_EQ(button->fill(), primaryAction ? kMediaColor : 0xFFFFFFu);
+            }
+        }
+
+        // Single 40 px row: circular ring badge | dense two-line title/meta |
+        // right controls; the 3 px track sits 12 px below on active/complete,
+        // and is omitted on error. No close button, clock, hero or footer.
+        const ui::RectF card{0, 0, geo.width, geo.height};
+        const ui::RectF icon = view->iconRect();
+        const ui::RectF title = view->titleRect();
+        const ui::RectF subtitle = view->subtitleRect();
+        const ui::RectF progress = view->scrubberRect();
+        // Horizontal padding is measured from the inner body rect, inside the
+        // 12 px shoulder inset on each side: 12 + 18 = 30 px from the card edge.
+        const double inset = IslandMetrics::kExpandedShoulderRadius
+                           + IslandMetrics::kTransferCardPadH;
+        EXPECT_DOUBLE_EQ(inset, 30.0);
+        EXPECT_DOUBLE_EQ(icon.width, IslandMetrics::kTransferCardBadge);
+        EXPECT_DOUBLE_EQ(icon.height, IslandMetrics::kTransferCardBadge);
+        EXPECT_DOUBLE_EQ(icon.x, inset);
+        EXPECT_DOUBLE_EQ(icon.y, IslandMetrics::kTransferCardPadV);
+        EXPECT_DOUBLE_EQ(view->clockRect().width, 0.0);
+        EXPECT_DOUBLE_EQ(view->closeRect().width, 0.0);
+        EXPECT_TRUE(view->heroMetricText().empty());
+        EXPECT_TRUE(view->footerInfoText().empty());
+        EXPECT_DOUBLE_EQ(view->percentRect().width, 0.0);
+        EXPECT_DOUBLE_EQ(view->footerInfoRect().width, 0.0);
+        EXPECT_EQ(view->subtitleText(), expectedMeta);
+        EXPECT_GT(title.width, 0.0);
+        EXPECT_GT(subtitle.width, 0.0);
+        EXPECT_NEAR(title.x, icon.x + icon.width + 12.0, 0.01);
+        EXPECT_NEAR(subtitle.x, title.x, 0.01);
+        EXPECT_NEAR(subtitle.width, title.width, 0.01);
+        EXPECT_LE(title.y + title.height, subtitle.y);
+        EXPECT_GE(subtitle.y + subtitle.height, icon.y);
+        EXPECT_LE(subtitle.y + subtitle.height, icon.y + icon.height);
+        double rightmost = 0.0;
+        for (const auto *button : buttons)
+            rightmost = std::max(rightmost,
+                                 button->geometry().x + button->geometry().width);
+        EXPECT_NEAR(card.width - rightmost, inset, 0.01);
+        for (const auto *button : buttons) {
+            const ui::RectF r = button->geometry();
+            EXPECT_NEAR(r.y + r.height / 2.0, icon.y + icon.height / 2.0, 0.01);
+            EXPECT_GE(r.x, title.x + title.width);
+        }
+        if (expectProgress) {
+            EXPECT_DOUBLE_EQ(progress.height, IslandMetrics::kTransferCardProgressHeight);
+            EXPECT_DOUBLE_EQ(progress.width, geo.width - 2 * inset);
+            EXPECT_DOUBLE_EQ(progress.x, inset);
+            EXPECT_NEAR(progress.y, icon.y + icon.height + IslandMetrics::kTransferCardGap,
+                        0.01);
+            const double bottomPad = card.height - (progress.y + progress.height);
+            EXPECT_GE(bottomPad, 14.0);
+            EXPECT_LE(bottomPad, 16.0);
+        } else {
+            EXPECT_DOUBLE_EQ(progress.width, 0.0);
+            EXPECT_DOUBLE_EQ(progress.height, 0.0);
+        }
+        std::vector<std::pair<std::string, ui::RectF>> regions = {
+            {"icon", icon}, {"title", title}, {"subtitle", subtitle},
+        };
+        if (expectProgress)
+            regions.emplace_back("progress", progress);
+        for (const auto *button : buttons)
+            regions.emplace_back(button->labelText(), button->geometry());
+        for (size_t i = 0; i < regions.size(); ++i) {
+            const ui::RectF &r = regions[i].second;
+            ASSERT_GT(r.width, 0.0) << regions[i].first;
+            ASSERT_GT(r.height, 0.0) << regions[i].first;
+            EXPECT_TRUE(rectInside(r, card)) << regions[i].first;
+            for (size_t j = i + 1; j < regions.size(); ++j) {
+                EXPECT_TRUE(rectsDisjoint(r, regions[j].second))
+                        << regions[i].first << " overlaps " << regions[j].first;
+            }
+        }
+
+        // Real pointer clicks at each control's centre route through the
+        // Window hit test and deliver the exact action id to the callback.
+        std::vector<std::string> clicked;
+        view->onActionTaken = [&](const std::string &id) { clicked.push_back(id); };
+        for (size_t i = 0; i < expected.size(); ++i) {
+            const IslandActionView *button = nullptr;
+            for (const auto *candidate : buttons) {
+                if (candidate->labelText() == expected[i].first)
+                    button = candidate;
+            }
+            ASSERT_NE(button, nullptr);
+            ui::TestInput::click(window, rectCenter(button->geometry()));
+            ASSERT_EQ(clicked.size(), i + 1) << expected[i].first;
+            EXPECT_EQ(clicked.back(), expected[i].second);
+        }
+    };
+
+    IslandActivity download;
+    download.id = "download-bayu";
+    download.kind = IslandActivity::Kind::Progress;
+    download.category = IslandActivity::Category::LiveProgress;
+    download.icon = "folder-download";
+    download.title = "bayu-os-1.2-desktop-amd64-long-name.iso";
+    download.subtitle = "12,4 MB / 29,5 MB · 8,2 MB/dtk · 00:42 tersisa";
+    download.progress = 42.0;
+    download.actions = {{"Jeda", "", "pause"}, {"Batal", "", "cancel"}};
+    verifyCard(download, "42% · 12,4 MB / 29,5 MB · 00:42",
+               {{"Jeda", "pause"}, {"Batal", "cancel"}}, true);
+
+    IslandActivity fileOps;
+    fileOps.id = "file-op-copy";
+    fileOps.kind = IslandActivity::Kind::Progress;
+    fileOps.category = IslandActivity::Category::LiveProgress;
+    fileOps.icon = "edit-copy";
+    fileOps.title = "Menyalin \xE2\x80\x9C" "Laporan Q4.pdf" "\xE2\x80\x9D ke \xE2\x80\x9C" "Arsip" "\xE2\x80\x9D";
+    fileOps.subtitle = "812,6 MB / 1,3 GB · 24,5 MB/dtk · 00:18 tersisa";
+    fileOps.progress = 68.0;
+    fileOps.actions = {{"Lanjutkan", "", "resume"}, {"Batal", "", "cancel"}};
+    verifyCard(fileOps, "68% · 812,6 MB / 1,3 GB · 00:18",
+               {{"Lanjutkan", "resume"}, {"Batal", "cancel"}}, true);
+
+    IslandActivity error = fileOps;
+    error.id = "file-op-error";
+    error.icon = "edit-delete";
+    error.title = "Menghapus \xE2\x80\x9C" "Berkas Lama" "\xE2\x80\x9D";
+    error.subtitle = "Gagal: izin ditolak";
+    error.progress = 55.0;
+    error.accent = kErrorColor;
+    error.actions = {{"Tutup", "", "close"}};
+    verifyCard(error, "Gagal: izin ditolak", {{"Tutup", "close"}}, false);
+
+    IslandActivity complete = download;
+    complete.title = "bayu-os-1.2.iso";
+    complete.subtitle = "29,5 MB · Tersimpan di Unduhan";
+    complete.progress = 100.0;
+    complete.actions = {{"Buka Folder", "", "open-folder"}};
+    verifyCard(complete, "29,5 MB · Tersimpan di Unduhan",
+               {{"Buka Folder", "open-folder"}}, true);
 }
 
 } // namespace

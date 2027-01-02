@@ -45,10 +45,20 @@ std::string IslandActionView::labelText() const
 void IslandActionView::setFill(uint32_t rgb)
 {
     m_fill = rgb;
+    m_pillAlpha = 1.0;
     // The pill always sits on the obsidian notch, in both themes: its ink is
     // the island's light-on-obsidian token (the fill itself is now also
     // dark-on-dark, so the contrast rule agrees with it), unless the caller
     // set the spec's own ink.
+    m_label->setColor(ui::ColorRecipe(m_pillInk ? ui::Color::rgb(m_pillInk) : islandText()));
+    requestPaint();
+}
+
+void IslandActionView::setPillSurface(uint32_t rgb, double alpha)
+{
+    m_fill = rgb;
+    m_pillAlpha = std::clamp(alpha, 0.0, 1.0);
+    m_label->setWeight(600);
     m_label->setColor(ui::ColorRecipe(m_pillInk ? ui::Color::rgb(m_pillInk) : islandText()));
     requestPaint();
 }
@@ -61,9 +71,10 @@ void IslandActionView::setPillInk(uint32_t rgb)
     requestPaint();
 }
 
-void IslandActionView::setPillBorder(uint32_t rgb)
+void IslandActionView::setPillBorder(uint32_t rgb, double alpha)
 {
     m_border = rgb;
+    m_borderAlpha = std::clamp(alpha, 0.0, 1.0);
     requestPaint();
 }
 
@@ -71,7 +82,32 @@ void IslandActionView::setCircular(bool circular, double diameter)
 {
     m_circular = circular;
     m_diameter = diameter;
+    if (m_style == Style::Toggle && m_toggleIcon != ToggleIcon::None)
+        m_label->setVisible(!m_circular);
     requestLayout();
+    requestPaint();
+}
+
+void IslandActionView::setPillHeight(double height)
+{
+    m_pillHeight = height;
+    requestLayout();
+    requestPaint();
+}
+
+void IslandActionView::setCircleSurface(uint32_t rgb, double alpha, double hoverAlpha,
+                                        uint32_t hoverRgb)
+{
+    m_circleFill = rgb;
+    m_circleAlpha = std::clamp(alpha, 0.0, 1.0);
+    m_circleHoverAlpha = std::clamp(hoverAlpha, 0.0, 1.0);
+    m_circleHoverFill = hoverRgb;
+    requestPaint();
+}
+
+void IslandActionView::setCircleOutline(bool outline)
+{
+    m_circleOutline = outline;
     requestPaint();
 }
 
@@ -142,7 +178,8 @@ void IslandActionView::setStyle(Style style)
     default:
         break;
     }
-    if (style != Style::TinyIcon && m_iconFile.empty())
+    if (style != Style::TinyIcon && m_iconFile.empty()
+        && !(m_circular && style == Style::Toggle && m_toggleIcon != ToggleIcon::None))
         m_label->setVisible(true);
     requestLayout();
     requestPaint();
@@ -168,6 +205,8 @@ void IslandActionView::setAccent(uint32_t rgb)
 void IslandActionView::setToggleIcon(ToggleIcon icon)
 {
     m_toggleIcon = icon;
+    if (m_style == Style::Toggle && icon != ToggleIcon::None)
+        m_label->setVisible(!m_circular);
     requestPaint();
 }
 
@@ -298,6 +337,19 @@ void IslandActionView::paintToggleIcon(ui::Painter &painter, double cx, double c
         painter.fillPath(cross.stroked(kStroke, ui::LineCap::Round, ui::LineJoin::Round), ink);
         break;
     }
+    case ToggleIcon::Folder: {
+        ui::Path folder;
+        folder.moveTo(cx - 6.0, cy - 3.8);
+        folder.lineTo(cx - 2.2, cy - 3.8);
+        folder.lineTo(cx - 0.8, cy - 2.2);
+        folder.lineTo(cx + 6.0, cy - 2.2);
+        folder.lineTo(cx + 6.0, cy + 4.4);
+        folder.lineTo(cx - 6.0, cy + 4.4);
+        folder.close();
+        painter.fillPath(folder, ink);
+        painter.strokePath(folder, ink, 1.5, ui::LineCap::Round, ui::LineJoin::Round);
+        break;
+    }
     case ToggleIcon::None:
     default:
         break;
@@ -317,7 +369,7 @@ ui::SizeF IslandActionView::sizeHint() const
     if (m_circular)
         return {m_diameter, m_diameter};
     const ui::SizeF label = m_label->preferredSize();
-    return {label.width + 2 * kActionPadding, IslandMetrics::kActionHeight};
+    return {label.width + 2 * kActionPadding, m_pillHeight};
 }
 
 void IslandActionView::layout()
@@ -420,12 +472,21 @@ void IslandActionView::paint(ui::Painter &painter)
         }
         case Style::Pill:
         default: {
-            // The label-sized pill: a solid fill, the label's ink over it by
-            // the island's contrast rule, plus the mini pills' hairline.
-            const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
+            // The label-sized pill: a solid or translucent fill, the label's
+            // ink over it, plus the mini pills' hairline.
+            double alpha = m_pillAlpha;
+            if (alpha >= 0.999) {
+                if (m_pressed)
+                    alpha = 0.7;
+            } else {
+                alpha = std::clamp(alpha + (m_pressed ? 0.12 : (isHovered() ? 0.08 : 0.0)),
+                                   0.0, 1.0);
+            }
+            const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(alpha);
             const ui::RoundedShape capsule{rect.height / 2.0, 0, ui::Corners::Circular};
             if (m_border)
-                painter.drawRoundedRect(rect, capsule, fill, 1, ui::Color::rgb(m_border));
+                painter.drawRoundedRect(rect, capsule, fill, 1,
+                                        ui::Color::rgb(m_border).withAlpha(m_borderAlpha));
             else
                 painter.drawRoundedRect(rect, capsule, fill);
             break;
@@ -464,13 +525,20 @@ void IslandActionView::paint(ui::Painter &painter)
         // lights with the accent when active, centred vector glyph.
         const bool lit = isHovered() || m_pressed;
         const ui::Color accent = m_accent ? ui::Color::rgb(m_accent) : islandAccent();
-        const ui::Color fill = m_active
-            ? accent.withAlpha(lit ? 0.28 : 0.20)
-            : islandSurfaceInk(m_pressed ? 0.16 : (lit ? 0.12 : 0.055));
+        const ui::Color fill = m_circleFill
+                ? ui::Color::rgb((lit && m_circleHoverFill) ? m_circleHoverFill : m_circleFill)
+                          .withAlpha(lit ? m_circleHoverAlpha : m_circleAlpha)
+                : (m_active
+                           ? accent.withAlpha(lit ? 0.28 : 0.20)
+                           : islandSurfaceInk(m_pressed ? 0.16 : (lit ? 0.12 : 0.055)));
         const ui::Color border = m_active ? accent.withAlpha(m_accent ? 0.45 : 0.65)
                                           : islandSurfaceInk(0.07);
-        painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2.0, 0, ui::Corners::Circular},
-                                fill, 1, border);
+        if (m_circleOutline)
+            painter.drawRoundedRect(rect,
+                                    ui::RoundedShape{rect.height / 2.0, 0, ui::Corners::Circular},
+                                    fill, 1, border);
+        else
+            painter.fillEllipse(rect, fill);
         paintToggleIcon(painter, rect.x + rect.width / 2.0, rect.y + rect.height / 2.0,
                         m_active ? (m_accent ? accent : islandText())
                                  : (lit ? islandText() : islandTheme().textSecondary));

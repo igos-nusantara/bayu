@@ -336,8 +336,10 @@ void IslandView::computeGeometry()
         m_expandedGeometry = islandGeometryFor(compact, true, titleWidth);
     } else {
         m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth, expandedTaskCount());
-        // single.media width: min(440px, 94vw).
-        if (m_activity.category == IslandActivity::Category::Media && m_availableWidth > 0)
+        // single.media width: min(440px, 94vw) for media and transfer cards.
+        if ((m_activity.category == IslandActivity::Category::Media
+             || islandIsTransferActivity(m_activity))
+            && m_availableWidth > 0)
             m_expandedGeometry.width = std::min(m_expandedGeometry.width,
                                                 m_availableWidth * 0.94);
     }
@@ -345,18 +347,23 @@ void IslandView::computeGeometry()
 
 void IslandView::updateGeometry(bool animate)
 {
-    // Collapsed titles use the 13 px medium notch type; the expanded media
-    // card uses 14.5 px semibold (single.media), other cards 15 px.
+    // Collapsed titles use the 13 px medium notch type; the expanded media and
+    // transfer cards use 14.5 px semibold, other cards 15 px.
     const bool compactTitle = !m_expanded;
     const bool mediaExpanded = m_activity.category == IslandActivity::Category::Media
                                && m_expansion == IslandExpansion::Card;
+    const bool transferExpanded = islandIsTransferActivity(m_activity)
+                                  && m_expansion != IslandExpansion::Drawer
+                                  && m_expansion != IslandExpansion::IdleHub;
+    const bool headerTitleStyle = mediaExpanded || transferExpanded;
+    const double headerTitleSize = mediaExpanded ? IslandMetrics::kMediaCardTitleSize
+                                : (transferExpanded ? 14.0 : IslandMetrics::kExpandedTitleSize);
     if (compactTitle != m_titleCompact) {
         m_titleCompact = compactTitle;
-        m_title->setFontSize(compactTitle ? 13 : IslandMetrics::kExpandedTitleSize);
+        m_title->setFontSize(compactTitle ? 13 : headerTitleSize);
         m_title->setWeight(600);
     }
-    m_title->setFontSize(compactTitle ? 13 : (mediaExpanded ? IslandMetrics::kMediaCardTitleSize
-                                                              : IslandMetrics::kExpandedTitleSize));
+    m_title->setFontSize(compactTitle ? 13 : headerTitleSize);
     m_title->setWeight(compactTitle ? 600 : (mediaExpanded ? 650 : 600));
     refreshBarPlan();
     computeGeometry();
@@ -604,7 +611,8 @@ void IslandView::layout()
     const bool hud = m_activity.levelHud;
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion == IslandExpansion::Card;
-    const bool showEyebrow = hasEyebrow && !mediaCard && !privacyCard;
+    const bool transferCard = islandIsTransferActivity(m_activity) && !drawer && !idleHub && !hud;
+    const bool showEyebrow = hasEyebrow && !mediaCard && !privacyCard && !transferCard;
 
     // The expanded arrangement's rectangles, computed per layout below and
     // crossfaded in with the morph.
@@ -716,6 +724,61 @@ void IslandView::layout()
                 rowY += IslandMetrics::kMediaTaskRowHeight + IslandMetrics::kMediaTaskRowGap;
             }
         }
+    } else if (transferCard) {
+        // Download / file-operation card, iOS Live Activity anatomy: a single
+        // 40 px row (circular ring badge | two-line title/meta | circular icon
+        // controls), followed by a 12 px gap and a 3 px full-width track on
+        // active and completed cards only.
+        const double padH = IslandMetrics::kExpandedShoulderRadius
+                          + IslandMetrics::kTransferCardPadH;
+        const double padV = IslandMetrics::kTransferCardPadV;
+        const double contentW = rect.width - 2 * padH;
+        const double rowH = IslandMetrics::kTransferCardRow;
+        const double rowY = padV;
+        const double badge = IslandMetrics::kTransferCardBadge;
+        eIconRect = {padH, rowY, badge, badge};
+
+        double actionsTotal = 0.0;
+        int actionCount = 0;
+        for (size_t i = 0; i < m_actions.size(); ++i) {
+            if (m_actionWidths[i] > 0) {
+                actionsTotal += m_actionWidths[i];
+                ++actionCount;
+            }
+        }
+        if (actionCount > 1)
+            actionsTotal += kActionGap * double(actionCount - 1);
+        const double actionsStart = rect.width - padH - actionsTotal;
+        double x = actionsStart;
+        for (size_t i = 0; i < m_actions.size(); ++i) {
+            if (m_actionWidths[i] > 0) {
+                const double h = m_actionHeights[i] > 0 ? m_actionHeights[i]
+                                                        : IslandMetrics::kActionHeight;
+                eActionRects.push_back({x, rowY + (rowH - h) / 2.0, m_actionWidths[i], h});
+                x += m_actionWidths[i] + kActionGap;
+            }
+        }
+        const double controlsLeft = actionCount > 0 ? actionsStart : rect.width - padH;
+        constexpr double kBadgeTextGap = 12;
+        constexpr double kControlsTextGap = 12;
+        const double textX = padH + badge + kBadgeTextGap;
+        const double textW = std::max(0.0, controlsLeft - kControlsTextGap - textX);
+        const double subH = hasSubtitle ? kSubtitleHeight : 0.0;
+        const double subGap = hasSubtitle ? 2.0 : 0.0;
+        const double stackH = titleHeight + subGap + subH;
+        const double stackTop = rowY + (rowH - stackH) / 2.0;
+        eTitleRect = {textX, stackTop, textW, titleHeight};
+        if (hasSubtitle)
+            eSubtitleRect = {textX, stackTop + titleHeight + subGap, textW, subH};
+        else
+            eSubtitleRect = ui::RectF{};
+        eEyebrowRect = ui::RectF{};
+        const bool showTransferProgress = hasProgress && !islandTransferFailed(m_activity);
+        if (showTransferProgress) {
+            const double barTop = rowY + rowH + IslandMetrics::kTransferCardGap;
+            eProgressRect = {padH, barTop, contentW,
+                             IslandMetrics::kTransferCardProgressHeight};
+        }
     } else if (privacyCard) {
         // Purpose-built privacy card: a compact header plus one rounded row
         // per active sensor, each with its semantic colour and app list.
@@ -818,16 +881,18 @@ void IslandView::layout()
         m_artFrame->setOpacity(mediaCard ? p : 0);
     }
     const bool mediaExpanded = mediaCard && m_expanded;
-    m_title->setElide(mediaExpanded ? ui::Label::Elide::Right
-                                    : (m_barTitleElide ? ui::Label::Elide::Right
-                                                       : ui::Label::Elide::None));
+    const bool transferExpanded = transferCard && m_expanded;
+    const bool elideExpandedTitle = mediaExpanded || transferExpanded;
+    m_title->setElide(elideExpandedTitle ? ui::Label::Elide::Right
+                                         : (m_barTitleElide ? ui::Label::Elide::Right
+                                                            : ui::Label::Elide::None));
     m_titleClip->setVisible(showTitle);
     m_titleClip->setOpacity(showTitle ? (titleFadeOut ? 1 - p : 1) : 0);
     m_titleClip->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
     // The title scrolls only when its visible slot is narrower than the text.
     // The drawer, the idle hub, the idle pill (two-tier clock labels) and the
-    // expanded media card (single.media ellipsizes) hide the card's marquee.
-    if (drawer || idleHub || !showTitle || m_barTitleElide || mediaExpanded
+    // expanded media / transfer cards (clean ellipsis) hide the marquee.
+    if (drawer || idleHub || !showTitle || m_barTitleElide || elideExpandedTitle
         || (!m_expanded && hasTasks && !hasMediaChip)) {
         if (m_marqueeActive) {
             m_marqueeActive = false;
@@ -839,9 +904,9 @@ void IslandView::layout()
         updateMarquee(m_expanded ? eTitleRect.width : collapsedTitleW);
     }
     const double activeTitleHeight = m_titleCompact ? barTitleHeight : titleHeight;
-    // The elided dense chip and the expanded media card give the label their
+    // The elided dense chip and the expanded header cards give the label their
     // viewport width; otherwise it lays out at its full title width.
-    const double laidTitleWidth = mediaExpanded ? eTitleRect.width
+    const double laidTitleWidth = elideExpandedTitle ? eTitleRect.width
             : ((!m_expanded && m_barTitleElide) ? collapsedTitleW : titleWidth);
     m_title->setGeometry({-m_marqueeOffset, 0, laidTitleWidth, activeTitleHeight});
     // The edge fade lives inside the label now: armed only while the marquee
@@ -876,23 +941,27 @@ void IslandView::layout()
     m_subtitle->setOpacity(hasSubtitle ? cardFade : 0);
     m_subtitle->setGeometry(eSubtitleRect);
 
-    m_progress->setVisible(hasProgress);
-    m_progress->setOpacity(hasProgress ? cardFade : 0);
-    m_progress->setGeometry(eElapsedRect);
-    // On the media card, the remaining-time timestamp sits right of elapsed;
-    // the visualizer's clip zone is column 2.
+    const bool progressLabelShown = hasProgress && !transferCard;
+    m_progress->setVisible(progressLabelShown);
+    m_progress->setOpacity(progressLabelShown ? cardFade : 0);
+    m_progress->setGeometry(progressLabelShown ? eElapsedRect : ui::RectF{});
+    // The media card's remaining-time timestamp sits right of elapsed.
     const bool showRemaining = hasProgress && mediaCard;
     m_progressRemaining->setVisible(showRemaining);
     m_progressRemaining->setOpacity(showRemaining ? cardFade : 0);
-    m_progressRemaining->setGeometry(eRemainingRect);
+    m_progressRemaining->setGeometry(showRemaining ? eRemainingRect : ui::RectF{});
     m_progressRect = hasProgress ? eProgressRect : ui::RectF{};
     // The expanded media card is now an editorial horizontal stack: the old
     // 3-column sine visualizer and utility speaker icon are removed.
     m_visualizerRect = ui::RectF{};
-    m_clock->setVisible(showClockChip);
-    m_clock->setOpacity(showClockChip ? 1.0 : 0.0);
-    m_clock->setGeometry(showClockChip ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
-    m_clockRect = showClockChip ? m_clock->geometry() : ui::RectF{};
+    // Transfer cards drop the persistent clock: it fades out with the morph.
+    const bool transferClockHidden = transferCard && p > 0.5;
+    const bool clockShown = showClockChip && !transferClockHidden;
+    m_clock->setVisible(clockShown);
+    m_clock->setOpacity(showClockChip ? (transferCard ? std::max(0.0, 1.0 - p * 2.0) : 1.0)
+                                      : 0.0);
+    m_clock->setGeometry(clockShown ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
+    m_clockRect = clockShown ? m_clock->geometry() : ui::RectF{};
     // Compact active-task row labels inside the expanded media card.
     for (size_t i = 0; i < m_taskTitles.size(); ++i) {
         const bool shown = mediaCard && i < m_expandedTaskRings.size();
@@ -926,7 +995,7 @@ void IslandView::layout()
     // The close button belongs to the card only: hidden and inert in the
     // drawer, the idle hub and the level HUD, so no invisible hit target sits
     // at their corner.
-    const bool closeable = !drawer && !idleHub && !hud;
+    const bool closeable = !drawer && !idleHub && !hud && !transferCard;
     m_close->setVisible(closeable);
     m_close->setOpacity(closeable ? cardFade : 0);
     m_close->setEnabled(closeable && p > 0.5);
@@ -1011,10 +1080,6 @@ void IslandView::layout()
         m_idleHub.hideAll();
     }
 
-    m_clock->setVisible(showClockChip);
-    m_clock->setOpacity(showClockChip ? 1.0 : 0.0);
-    m_clock->setGeometry(showClockChip ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
-    m_clockRect = showClockChip ? m_clock->geometry() : ui::RectF{};
     // The privacy dot is drawn in paint() at this rect.
     m_privacyRect = m_slots.privacy ? cPrivacyRect : ui::RectF{};
 }

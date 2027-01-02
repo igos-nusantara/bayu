@@ -38,11 +38,22 @@ public:
     // hairline (packed 0xRRGGBB; 0 removes it). The mini action pills — the Now
     // Playing CTA and the live-task Stop/Batal — use this for their spec ink.
     void setPillInk(uint32_t rgb);
-    void setPillBorder(uint32_t rgb);
+    // default 1.0; mini action pills may pass a translucent fill/hairline.
+    void setPillBorder(uint32_t rgb, double alpha = 1.0);
+    void setPillSurface(uint32_t rgb, double alpha);
     uint32_t pillBorder() const { return m_border; }
     // A round icon button (the media controls): a circle of `diameter` with
     // the glyph centred and a luminous ring, instead of the label-sized pill.
     void setCircular(bool circular, double diameter = 36);
+    // A compact pill's height (the transfer cards' 30 px pills); defaults to
+    // kActionHeight.
+    void setPillHeight(double height);
+    // Overrides a circular Toggle's fill (rgb + rest/hover alpha and optional
+    // hover rgb) and lets a transfer control drop its hairline outline for the
+    // iOS soft-disc look.
+    void setCircleSurface(uint32_t rgb, double alpha, double hoverAlpha,
+                          uint32_t hoverRgb = 0);
+    void setCircleOutline(bool outline);
     // The primary control (play/pause): a dark glass disc with a luminous
     // gradient ring. The secondary controls (skip) are transparent with a
     // subtle hover disc. Defaults to false.
@@ -86,6 +97,7 @@ public:
         Next,
         Open,
         Clear,
+        Folder,
     };
     void setToggleIcon(ToggleIcon icon);
     // The label's natural (single-line) size, so the island can size a tile to
@@ -120,11 +132,19 @@ private:
 
     ui::Label *m_label = nullptr;
     uint32_t m_fill = 0x1A1A1A;
+    double m_pillAlpha = 1.0;
     uint32_t m_pillInk = 0;
     uint32_t m_border = 0;
+    double m_borderAlpha = 1.0;
     uint32_t m_accent = 0;
     bool m_circular = false;
     double m_diameter = 36;
+    double m_pillHeight = 26;
+    uint32_t m_circleFill = 0;
+    double m_circleAlpha = 0;
+    double m_circleHoverAlpha = 0;
+    uint32_t m_circleHoverFill = 0;
+    bool m_circleOutline = true;
     bool m_primary = false;
     bool m_mediaControl = false;
     std::string m_iconFile;

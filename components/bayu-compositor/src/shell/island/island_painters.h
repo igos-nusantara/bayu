@@ -38,6 +38,9 @@ ui::Color islandPrivacySensorColor(bool camera);
 // The semantic accent a drawer row or progress card uses for this activity:
 // recording coral, privacy green/amber, download cyan, error red, else accent.
 ui::Color islandActivitySemantic(const IslandActivity &activity);
+// The transfer card accent: error red for a failed transfer, emerald for a
+// completed one, else the activity's semantic cyan/violet.
+ui::Color islandTransferAccent(const IslandActivity &activity);
 double privacyWidth(const IslandActivity &activity);
 void paintPrivacyIcons(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
                        double side, double alpha);
@@ -49,15 +52,21 @@ IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, do
 
 void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progress,
                        const IslandTheme &theme, double alpha,
-                       const ui::Color *semantic = nullptr);
-void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
-void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
-void paintMoveIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
-void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink);
+                       const ui::Color *semantic = nullptr,
+                       double stroke = IslandMetrics::kBarRingStroke);
+void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                       double scale = 1.0);
+
+void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                   double scale = 1.0);
+void paintMoveIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                   double scale = 1.0);
+void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                     double scale = 1.0);
 // The collapsed task ring's glyph by operation: download arrow, move arrow,
 // trash for delete, copy frames otherwise.
 void paintTaskIcon(ui::Painter &painter, const IslandBarItem &item, const ui::RectF &rect,
-                   const ui::Color &ink);
+                   const ui::Color &ink, double scale = 1.0);
 // The collapsed bar's privacy micro-bubble: a translucent surface with one
 // 7 px semantic dot per active sensor.
 void paintPrivacyBubble(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,

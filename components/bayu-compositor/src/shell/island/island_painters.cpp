@@ -107,6 +107,15 @@ ui::Color islandActivitySemantic(const IslandActivity &activity)
     return islandAccent();
 }
 
+ui::Color islandTransferAccent(const IslandActivity &activity)
+{
+    if (islandTransferFailed(activity))
+        return ui::Color::rgb(kErrorColor);
+    if (islandTransferComplete(activity))
+        return ui::Color::rgb(0x4ADE80u);
+    return islandActivitySemantic(activity);
+}
+
 double privacyWidth(const IslandActivity &activity)
 {
     const int count = std::max(1, (privacyHasSensor(activity, "camera") ? 1 : 0)
@@ -171,10 +180,9 @@ IslandGeometry lerpGeometry(const IslandGeometry &a, const IslandGeometry &b, do
 // accent arc (the theme accent when no semantic colour is given).
 void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progress,
                         const IslandTheme &theme, double alpha,
-                        const ui::Color *semantic)
+                        const ui::Color *semantic, double stroke)
 {
     const ui::Color &arc = semantic ? *semantic : theme.accent;
-    const double stroke = IslandMetrics::kBarRingStroke;
     const ui::RectF ring{rect.x + stroke / 2.0, rect.y + stroke / 2.0,
                           rect.width - stroke, rect.height - stroke};
     ui::Path track;
@@ -190,77 +198,88 @@ void paintProgressRing(ui::Painter &painter, const ui::RectF &rect, double progr
     }
 }
 
-void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+void paintDownloadIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                       double scale)
 {
     const double cx = rect.x + rect.width / 2.0;
     const double cy = rect.y + rect.height / 2.0;
+    const double s = scale;
     ui::Path arrow;
-    arrow.moveTo(cx, cy - 3.6);
-    arrow.lineTo(cx, cy + 3.6);
-    arrow.moveTo(cx - 3.0, cy + 0.6);
-    arrow.lineTo(cx, cy + 3.6);
-    arrow.lineTo(cx + 3.0, cy + 0.6);
+    arrow.moveTo(cx, cy - 3.6 * s);
+    arrow.lineTo(cx, cy + 3.6 * s);
+    arrow.moveTo(cx - 3.0 * s, cy + 0.6 * s);
+    arrow.lineTo(cx, cy + 3.6 * s);
+    arrow.lineTo(cx + 3.0 * s, cy + 0.6 * s);
     painter.strokePath(arrow, ink, 1.6, ui::LineCap::Round, ui::LineJoin::Round);
 }
 
-void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+void paintCopyIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                   double scale)
 {
     const double cx = rect.x + rect.width / 2.0;
     const double cy = rect.y + rect.height / 2.0;
+    const double s = scale;
     ui::Path back;
-    back.addRoundedRect(ui::RectF{cx - 2.4, cy - 4.4, 6.4, 7.4}, 1.6, 1.6);
+    back.addRoundedRect(ui::RectF{cx - 2.4 * s, cy - 4.4 * s, 6.4 * s, 7.4 * s}, 1.6 * s,
+                        1.6 * s);
     ui::Path front;
-    front.addRoundedRect(ui::RectF{cx - 4.0, cy - 2.0, 6.4, 7.4}, 1.6, 1.6);
-    painter.strokePath(back, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
-    painter.strokePath(front, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
+    front.addRoundedRect(ui::RectF{cx - 4.0 * s, cy - 2.0 * s, 6.4 * s, 7.4 * s}, 1.6 * s,
+                         1.6 * s);
+    const double stroke = 1.4 + 0.2 * std::max(0.0, s - 1.0);
+    painter.strokePath(back, ink, stroke, ui::LineCap::Round, ui::LineJoin::Round);
+    painter.strokePath(front, ink, stroke, ui::LineCap::Round, ui::LineJoin::Round);
 }
 
-void paintMoveIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+void paintMoveIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                   double scale)
 {
     // A short right arrow: the "move to" operation.
     const double cx = rect.x + rect.width / 2.0;
     const double cy = rect.y + rect.height / 2.0;
+    const double s = scale;
     ui::Path arrow;
-    arrow.moveTo(cx - 3.8, cy);
-    arrow.lineTo(cx + 3.8, cy);
-    arrow.moveTo(cx + 0.8, cy - 3.0);
-    arrow.lineTo(cx + 3.8, cy);
-    arrow.lineTo(cx + 0.8, cy + 3.0);
+    arrow.moveTo(cx - 3.8 * s, cy);
+    arrow.lineTo(cx + 3.8 * s, cy);
+    arrow.moveTo(cx + 0.8 * s, cy - 3.0 * s);
+    arrow.lineTo(cx + 3.8 * s, cy);
+    arrow.lineTo(cx + 0.8 * s, cy + 3.0 * s);
     painter.strokePath(arrow, ink, 1.6, ui::LineCap::Round, ui::LineJoin::Round);
 }
 
-void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink)
+void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Color &ink,
+                     double scale)
 {
     // A trash can: lid, body and a single rib.
     const double cx = rect.x + rect.width / 2.0;
     const double cy = rect.y + rect.height / 2.0;
+    const double s = scale;
     ui::Path lid;
-    lid.moveTo(cx - 4.4, cy - 3.4);
-    lid.lineTo(cx + 4.4, cy - 3.4);
-    lid.moveTo(cx - 1.6, cy - 5.0);
-    lid.lineTo(cx + 1.6, cy - 5.0);
+    lid.moveTo(cx - 4.4 * s, cy - 3.4 * s);
+    lid.lineTo(cx + 4.4 * s, cy - 3.4 * s);
+    lid.moveTo(cx - 1.6 * s, cy - 5.0 * s);
+    lid.lineTo(cx + 1.6 * s, cy - 5.0 * s);
     painter.strokePath(lid, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
     ui::Path body;
-    body.moveTo(cx - 3.2, cy - 3.4);
-    body.lineTo(cx - 2.6, cy + 4.6);
-    body.lineTo(cx + 2.6, cy + 4.6);
-    body.lineTo(cx + 3.2, cy - 3.4);
+    body.moveTo(cx - 3.2 * s, cy - 3.4 * s);
+    body.lineTo(cx - 2.6 * s, cy + 4.6 * s);
+    body.lineTo(cx + 2.6 * s, cy + 4.6 * s);
+    body.lineTo(cx + 3.2 * s, cy - 3.4 * s);
     painter.strokePath(body, ink, 1.4, ui::LineCap::Round, ui::LineJoin::Round);
 }
 
 void paintTaskIcon(ui::Painter &painter, const IslandBarItem &item, const ui::RectF &rect,
-                   const ui::Color &ink)
+                   const ui::Color &ink, double scale)
 {
     if (!item.activity)
         return;
     if (item.role == IslandBarRole::Download) {
-        paintDownloadIcon(painter, rect, ink);
+        paintDownloadIcon(painter, rect, ink, scale);
     } else if (item.role == IslandBarRole::FileTransfer && islandFileOpDeletes(*item.activity)) {
-        paintDeleteIcon(painter, rect, ink);
+        paintDeleteIcon(painter, rect, ink, scale);
     } else if (item.role == IslandBarRole::FileTransfer && islandFileOpMoves(*item.activity)) {
-        paintMoveIcon(painter, rect, ink);
+        paintMoveIcon(painter, rect, ink, scale);
     } else {
-        paintCopyIcon(painter, rect, ink);
+        paintCopyIcon(painter, rect, ink, scale);
     }
 }
 

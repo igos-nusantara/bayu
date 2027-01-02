@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/region.h"
@@ -155,6 +156,18 @@ struct IslandMetrics
     // The expanded card's album art is the hero: a 48 px rounded square.
     static constexpr double kExpandedIconSize = 48;
     static constexpr double kActionHeight = 26;
+    // Transfer cards (download / file operations), iOS Live Activity anatomy:
+    // 18 px inner-body side padding (measured from the shell wall after the
+    // 12 px shoulder inset), 14 px vertical padding, a 40 px circular ring
+    // badge, 32 px circular controls, a 12 px gap and a 3 px full-width
+    // semantic track (hidden on error).
+    static constexpr double kTransferCardPadH = 18;
+    static constexpr double kTransferCardPadV = 14;
+    static constexpr double kTransferCardRow = 40;
+    static constexpr double kTransferCardBadge = 40;
+    static constexpr double kTransferCardButton = 32;
+    static constexpr double kTransferCardGap = 12;
+    static constexpr double kTransferCardProgressHeight = 3;
     // The media card's controls: 26 px skip buttons flanking a 28 px
     // play/pause disc, 6 px apart, with 12 px vector glyphs.
     static constexpr double kMediaActionHeight = 28;
@@ -254,6 +267,71 @@ inline IslandBarRole islandBarRoleFor(const IslandActivity &activity)
         || activity.icon.rfind("package-x-generic", 0) == 0)
         return IslandBarRole::FileTransfer;
     return IslandBarRole::Task;
+}
+
+inline bool islandIsTransferActivity(const IslandActivity &activity)
+{
+    const IslandBarRole role = islandBarRoleFor(activity);
+    return role == IslandBarRole::Download || role == IslandBarRole::FileTransfer;
+}
+
+// Transfer card states and the subtitle split: the first " · " segment is the
+// primary subtitle beside the badge, the rest feeds the footer info line.
+inline bool islandTransferFailed(const IslandActivity &activity)
+{
+    return activity.accent && *activity.accent == 0xEF4444u;
+}
+
+inline bool islandTransferComplete(const IslandActivity &activity)
+{
+    return activity.progress >= 99.5
+        || (activity.accent && *activity.accent == 0x2FB457u);
+}
+
+inline std::string islandTransferMainSubtitle(const std::string &subtitle)
+{
+    static constexpr std::string_view kSep = " \xC2\xB7 ";
+    const size_t sep = subtitle.find(kSep);
+    return sep == std::string::npos ? subtitle : subtitle.substr(0, sep);
+}
+
+inline std::string islandTransferFooterInfo(const std::string &subtitle)
+{
+    static constexpr std::string_view kSep = " \xC2\xB7 ";
+    const size_t sep = subtitle.find(kSep);
+    return sep == std::string::npos ? std::string() : subtitle.substr(sep + kSep.size());
+}
+
+// The compact Live Activity metadata line of a transfer card: the error shows
+// only the reason, a completed transfer shows its saved summary, and a running
+// transfer prepends the percentage while dropping the rate segment.
+inline std::string islandTransferMeta(const IslandActivity &activity)
+{
+    if (islandTransferFailed(activity))
+        return activity.subtitle.empty() ? std::string("Gagal") : activity.subtitle;
+    if (islandTransferComplete(activity))
+        return activity.subtitle;
+    if (activity.kind != IslandActivity::Kind::Progress)
+        return activity.subtitle;
+    char percent[8];
+    std::snprintf(percent, sizeof percent, "%d%%",
+                  int(std::lround(std::clamp(activity.progress, 0.0, 100.0))));
+    std::string meta = percent;
+    const std::string head = islandTransferMainSubtitle(activity.subtitle);
+    if (!head.empty())
+        meta += " · " + head;
+    const std::string rest = islandTransferFooterInfo(activity.subtitle);
+    if (!rest.empty()) {
+        static constexpr std::string_view kSep = " \xC2\xB7 ";
+        const size_t sep = rest.rfind(kSep);
+        std::string tail = sep == std::string::npos ? rest : rest.substr(sep + kSep.size());
+        const size_t suffix = tail.find(" tersisa");
+        if (suffix != std::string::npos)
+            tail.resize(suffix);
+        if (!tail.empty())
+            meta += " · " + tail;
+    }
+    return meta;
 }
 
 struct IslandBarItem
@@ -446,6 +524,13 @@ inline double islandExpandedHeight(const IslandActivity &activity, size_t taskRo
         return 2 * IslandMetrics::kPadding + 20.0 + 8.0
              + rows * kPrivacyCardRowHeight + (rows - 1) * 8.0;
     }
+    if (islandIsTransferActivity(activity)) {
+        double height = 2 * IslandMetrics::kTransferCardPadV + IslandMetrics::kTransferCardRow;
+        if (activity.kind == IslandActivity::Kind::Progress && !islandTransferFailed(activity))
+            height += IslandMetrics::kTransferCardGap
+                    + IslandMetrics::kTransferCardProgressHeight;
+        return std::min(height, IslandMetrics::kExpandedMaxHeight);
+    }
     double height = 2 * IslandMetrics::kPadding + IslandMetrics::kExpandedIconSize;
     if (!activity.subtitle.empty())
         height += IslandMetrics::kRowSpacing + 16;
@@ -570,9 +655,10 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
     const double height = expanded ? islandExpandedHeight(activity, taskRows) : IslandMetrics::kCollapsedHeight;
     // The morph's single radius is the bottom radius; the shoulders are fixed
     // in buildDockedIslandPath. Both states share the docked notch silhouette;
-    // the expanded media card uses the spec's 18 px bottom corners.
+    // the expanded media and transfer cards use the spec's 18 px bottom corners.
     const double radius = expanded
-            ? (activity.category == IslandActivity::Category::Media
+            ? ((activity.category == IslandActivity::Category::Media
+                || islandIsTransferActivity(activity))
                        ? IslandMetrics::kMediaCardBottomRadius
                        : IslandMetrics::kExpandedBottomRadius)
             : IslandMetrics::kCollapsedBottomRadius;

@@ -488,6 +488,9 @@ void IslandView::rebuildContent()
     m_art->setSource(art);
     const bool mediaCardStyle = m_activity.category == IslandActivity::Category::Media
                                 && m_expansion == IslandExpansion::Card;
+    const bool transferCardStyle = m_expansion != IslandExpansion::Drawer
+                                   && m_expansion != IslandExpansion::IdleHub
+                                   && islandIsTransferActivity(m_activity);
     // The eyebrow: a small tracked uppercase line naming the activity's kind.
     std::string eyebrow;
     switch (m_activity.category) {
@@ -507,6 +510,8 @@ void IslandView::rebuildContent()
     case IslandActivity::Category::Idle:
         break;
     }
+    if (transferCardStyle)
+        eyebrow.clear();
     for (char &c : eyebrow)
         c = char(std::toupper(static_cast<unsigned char>(c)));
     m_eyebrow->setText(eyebrow);
@@ -518,10 +523,16 @@ void IslandView::rebuildContent()
         m_subtitle->setText(line);
         m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(kRecordingColor)));
     } else {
-        m_subtitle->setText(m_activity.subtitle);
-        m_subtitle->setColor(ui::ColorRecipe(mediaCardStyle ? islandTheme().textSecondary
-                                                             : islandMutedText()));
+        m_subtitle->setText(transferCardStyle ? islandTransferMeta(m_activity)
+                                              : m_activity.subtitle);
+        m_subtitle->setColor(ui::ColorRecipe(
+                transferCardStyle && islandTransferFailed(m_activity)
+                        ? islandTransferAccent(m_activity)
+                        : (mediaCardStyle || transferCardStyle) ? islandTheme().textSecondary
+                                                                : islandMutedText()));
     }
+    m_subtitle->setFontSize(transferCardStyle ? 12.0 : IslandMetrics::kExpandedArtistSize);
+    m_subtitle->setWeight(transferCardStyle ? 500 : 400);
     if (m_privacyNames.size() == 2 && m_activity.id.rfind("privacy", 0) == 0) {
         const auto detail = [](const std::vector<std::string> &users) {
             std::string line = "Digunakan oleh ";
@@ -548,10 +559,14 @@ void IslandView::rebuildContent()
     // percent.
     if (m_activity.category == IslandActivity::Category::Media) {
         m_progress->setFontSize(mediaCardStyle ? IslandMetrics::kMediaCardTimeSize : 11);
+        m_progress->setWeight(400);
         m_progressRemaining->setFontSize(mediaCardStyle ? IslandMetrics::kMediaCardTimeSize : 11);
+        m_progressRemaining->setWeight(400);
         m_progress->setText(islandFormatTime(m_activity.position));
         m_progress->setTextAlignment(ui::Label::TextAlignment::Left);
         m_progress->setColor(ui::ColorRecipe(islandMutedText()));
+        m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Right);
+        m_progressRemaining->setColor(ui::ColorRecipe(islandMutedText()));
         if (m_activity.length > 0) {
             m_progressRemaining->setText(islandFormatTime(m_activity.length));
             m_progressRemaining->setVisible(true);
@@ -559,19 +574,45 @@ void IslandView::rebuildContent()
             m_progressRemaining->setVisible(false);
         }
     } else if (m_activity.kind == IslandActivity::Kind::Progress) {
-        m_progress->setFontSize(11);
-        m_progressRemaining->setFontSize(11);
-        char percent[8];
-        std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
-        m_progress->setText(percent);
-        m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
-        m_progress->setColor(ui::ColorRecipe(islandText()));
+        if (transferCardStyle) {
+            // The Live Activity card folds the percentage into the single
+            // metadata line; no separate hero metric or footer remains.
+            m_progress->setFontSize(12.0);
+            m_progress->setWeight(600);
+            m_progress->setText({});
+            m_progress->setColor(ui::ColorRecipe(islandTransferAccent(m_activity)));
+            m_progressSize = {};
+            m_progressRemaining->setFontSize(11.0);
+            m_progressRemaining->setWeight(400);
+            m_progressRemaining->setText({});
+            m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Left);
+            m_progressRemaining->setColor(ui::ColorRecipe(islandMutedText()));
+        } else {
+            m_progress->setFontSize(11);
+            m_progress->setWeight(400);
+            m_progressRemaining->setFontSize(11.0);
+            m_progressRemaining->setWeight(400);
+            char percent[8];
+            std::snprintf(percent, sizeof percent, "%d%%",
+                          int(std::lround(m_activity.progress)));
+            m_progress->setText(percent);
+            m_progress->setTextAlignment(ui::Label::TextAlignment::Right);
+            m_progress->setColor(ui::ColorRecipe(islandText()));
+            m_progressSize = {};
+            m_progressRemaining->setText({});
+            m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Right);
+            m_progressRemaining->setColor(ui::ColorRecipe(islandMutedText()));
+        }
         m_progressRemaining->setVisible(false);
     } else {
         m_progress->setFontSize(11);
+        m_progress->setWeight(400);
         m_progressRemaining->setFontSize(11);
+        m_progressRemaining->setWeight(400);
         m_progress->setText({});
         m_progress->setColor(ui::ColorRecipe(islandMutedText()));
+        m_progressSize = {};
+        m_progressRemaining->setText({});
         m_progressRemaining->setVisible(false);
     }
     // Every pill inside the obsidian notch is dark-on-dark in both themes:
@@ -579,41 +620,105 @@ void IslandView::rebuildContent()
     // plate over the obsidian shell.
     constexpr uint32_t kPillFill = 0x1B1E28u; // ~7% white over the obsidian shell
     m_overflow->setFill(kPillFill);
-    m_close->setStyle(mediaCardStyle ? IslandActionView::Style::TinyIcon
-                                     : IslandActionView::Style::Pill);
+    m_close->setStyle((mediaCardStyle || transferCardStyle) ? IslandActionView::Style::TinyIcon
+                                                            : IslandActionView::Style::Pill);
+    m_close->setPillBorder(0);
     m_close->setFill(kPillFill);
+    const uint32_t transferSemantic = islandTransferAccent(m_activity).argb() & 0xFFFFFFu;
+    const bool transferActive = transferCardStyle && !islandTransferFailed(m_activity)
+                                && !islandTransferComplete(m_activity);
     m_actionWidths.clear();
     m_actionHeights.clear();
     for (size_t i = 0; i < m_actions.size(); ++i) {
         if (i < m_activity.actions.size()) {
             const IslandActivity::Action &action = m_activity.actions[i];
-            m_actions[i]->setLabel(action.label);
-            m_actions[i]->setFill(m_activity.id == "recording" ? kRecordingColor : kPillFill);
+            IslandActionView *view = m_actions[i];
+            view->setLabel(action.label);
+            // Reset recycled action views to the default pill before applying
+            // this activity's own style.
+            view->setStyle(IslandActionView::Style::Pill);
+            view->setCircular(false);
+            view->setMediaControl(false, false);
+            view->setPrimary(false);
+            view->setActive(false);
+            view->setAccent(0);
+            view->setToggleIcon(IslandActionView::ToggleIcon::None);
+            view->setCircleOutline(true);
+            view->setCircleSurface(0, 0.0, 0.0, 0);
+            view->setPillHeight(IslandMetrics::kActionHeight);
+            view->setFill(m_activity.id == "recording" ? kRecordingColor : kPillFill);
+            view->setPillBorder(0);
+            view->setPillInk(0);
+            view->setIconFile({});
             if (m_activity.category == IslandActivity::Category::Media
                 && m_expansion != IslandExpansion::Compact) {
                 // The media controls follow single.media: the 28 px
                 // play/pause disc in tokMedia, flanked by 26 px whiteA08
                 // skips.
                 const bool primary = m_activity.actions.size() == 3 && i == 1;
-                m_actions[i]->setCircular(true, primary ? IslandMetrics::kMediaActionHeight
-                                                        : IslandMetrics::kMediaActionSmall);
-                m_actions[i]->setMediaControl(true, primary);
-            } else {
-                m_actions[i]->setCircular(false);
-                m_actions[i]->setMediaControl(false);
-                m_actions[i]->setPrimary(false);
+                view->setCircular(true, primary ? IslandMetrics::kMediaActionHeight
+                                                : IslandMetrics::kMediaActionSmall);
+                view->setMediaControl(true, primary);
+            }
+            if (transferCardStyle) {
+                const bool secondaryAction = action.id == "cancel" || action.id == "close"
+                                          || action.id == "dismiss";
+                const bool primaryAction = !secondaryAction
+                        && (action.id == "open-folder" || action.id == "open"
+                            || action.label.rfind("Buka", 0) == 0);
+                if (primaryAction) {
+                    // Buka Folder: one 32 px solid tokMedia circle with a crisp
+                    // white folder glyph, no outline.
+                    view->setStyle(IslandActionView::Style::Toggle);
+                    view->setCircular(true, IslandMetrics::kTransferCardButton);
+                    view->setCircleOutline(false);
+                    view->setActive(true);
+                    view->setAccent(0xFFFFFFu);
+                    view->setToggleIcon(IslandActionView::ToggleIcon::Folder);
+                    view->setCircleSurface(kMediaColor, 1.0, 1.0, kMediaHoverColor);
+                    view->setFill(kMediaColor);
+                } else if (transferActive) {
+                    // Active controls: two 32 px borderless circular buttons.
+                    view->setStyle(IslandActionView::Style::Toggle);
+                    view->setCircular(true, IslandMetrics::kTransferCardButton);
+                    view->setCircleOutline(false);
+                    view->setActive(true);
+                    if (secondaryAction) {
+                        view->setAccent(islandTheme().textPrimary.argb() & 0xFFFFFFu);
+                        view->setToggleIcon(IslandActionView::ToggleIcon::Clear);
+                        view->setCircleSurface(0xFFFFFFu, 0.10, 0.18);
+                    } else {
+                        const bool paused = action.id == "resume" || action.id == "play"
+                                            || action.label.rfind("Lanjut", 0) == 0;
+                        view->setAccent(transferSemantic);
+                        view->setToggleIcon(paused ? IslandActionView::ToggleIcon::Play
+                                                   : IslandActionView::ToggleIcon::Pause);
+                        view->setCircleSurface(transferSemantic, 0.20, 0.28);
+                    }
+                } else {
+                    // Error close: one 32 px whiteA10 (hover A18) circle with
+                    // the textPrimary vector x, no outline.
+                    view->setStyle(IslandActionView::Style::Toggle);
+                    view->setCircular(true, IslandMetrics::kTransferCardButton);
+                    view->setCircleOutline(false);
+                    view->setActive(true);
+                    view->setAccent(islandTheme().textPrimary.argb() & 0xFFFFFFu);
+                    view->setToggleIcon(IslandActionView::ToggleIcon::Clear);
+                    view->setCircleSurface(0xFFFFFFu, 0.10, 0.18);
+                    view->setFill(0xFFFFFFu);
+                }
             }
             // The shell's symbolic icons rather than font glyphs, whose
             // coverage varies by font (the play/pause/skip glyphs are missing
             // from many); the icon stands in for the label.
-            m_actions[i]->setIconFile(action.icon.empty() ? std::string()
-                                        : panel::artwork(action.icon, islandDark()));
-            m_actions[i]->onTaken = [this, id = action.id] {
+            if (!transferCardStyle && !action.icon.empty())
+                view->setIconFile(panel::artwork(action.icon, islandDark()));
+            view->onTaken = [this, id = action.id] {
                 if (onActionTaken)
                     onActionTaken(id);
             };
-            m_actionWidths.push_back(m_actions[i]->preferredSize().width);
-            m_actionHeights.push_back(m_actions[i]->preferredSize().height);
+            m_actionWidths.push_back(view->preferredSize().width);
+            m_actionHeights.push_back(view->preferredSize().height);
         } else {
             m_actions[i]->onTaken = nullptr;
             m_actionWidths.push_back(0);
@@ -625,7 +730,8 @@ void IslandView::rebuildContent()
     // expanded title (14.5 px semibold for the media card, 15 px otherwise),
     // then restore the live state.
     const double expandedTitleSize = mediaCardStyle ? IslandMetrics::kMediaCardTitleSize
-                                                    : IslandMetrics::kExpandedTitleSize;
+                                     : (transferCardStyle ? 14.0
+                                                          : IslandMetrics::kExpandedTitleSize);
     const int expandedTitleWeight = mediaCardStyle ? 650 : 600;
     m_title->setFontSize(13);
     m_title->setWeight(600);
