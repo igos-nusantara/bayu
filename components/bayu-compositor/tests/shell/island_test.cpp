@@ -523,15 +523,22 @@ TEST(IslandStyleTest, drawerGeometryScalesWithOverflow)
         slots.overflow.push_back(&acts[i]);
     const IslandGeometry geo = islandDrawerGeometry(slots);
     EXPECT_DOUBLE_EQ(geo.width, IslandMetrics::kDrawerWidth);
-    // Two paddings plus one 40 px row and 8 px gap per overflow task.
-    EXPECT_DOUBLE_EQ(geo.height, 2 * IslandMetrics::kPadding + 3 * 40 + 2 * 8);
-    EXPECT_DOUBLE_EQ(geo.radius, IslandMetrics::kExpandedBottomRadius);
+    // 13/15 inner padding, 20 px header, 8 px gap, then three 40 px rows
+    // 8 px apart; the bottom corners are the spec's 18 px.
+    EXPECT_DOUBLE_EQ(geo.height, 2 * kDrawerPadV + kDrawerHeaderHeight + kDrawerRowGap
+                                        + 3 * kDrawerRowHeight + 2 * kDrawerRowGap);
+    EXPECT_DOUBLE_EQ(geo.radius, 18.0);
+    // Narrow displays cap the width at 94 vw.
+    EXPECT_DOUBLE_EQ(islandDrawerGeometry(slots, 300.0).width, 282.0);
+    EXPECT_DOUBLE_EQ(islandDrawerGeometry(slots, 1440.0).width, 360.0);
 }
 
 TEST(IslandStyleTest, drawerHasAMinimumHeight)
 {
-    const IslandSlots slots; // no overflow tasks
+    const IslandSlots slots; // no activities: the empty-state line shows
     const IslandGeometry geo = islandDrawerGeometry(slots);
+    EXPECT_DOUBLE_EQ(geo.height, 2 * kDrawerPadV + kDrawerHeaderHeight + kDrawerRowGap
+                                        + kDrawerEmptyHeight);
     EXPECT_GE(geo.height, 80.0);
     EXPECT_DOUBLE_EQ(geo.width, IslandMetrics::kDrawerWidth);
 }
@@ -2399,13 +2406,15 @@ TEST(IslandPointerTest, DrawerRowPressFocusesAndInlineActionCancelsOnlyThatTask)
     EXPECT_EQ(opened.back(), "file-op-copy");
     EXPECT_TRUE(actions.empty());
 
-    // Clicking the inline action pill cancels that activity without opening
-    // its card; the dismiss fallback uses the close action.
+    // Clicking the row's 20 px close button dismisses that activity alone
+    // without opening its card.
     const ui::RectF cancel = view.drawerActionRects()[0];
+    EXPECT_DOUBLE_EQ(cancel.width, 20.0);
+    EXPECT_DOUBLE_EQ(cancel.height, 20.0);
     view.pressAt({cancel.x + cancel.width / 2.0, cancel.y + cancel.height / 2.0});
     ASSERT_EQ(actions.size(), 1u);
     EXPECT_EQ(actions.back().first, "download-1");
-    EXPECT_EQ(actions.back().second, "cancel");
+    EXPECT_EQ(actions.back().second, "close");
     const ui::RectF dismiss = view.drawerActionRects()[1];
     view.pressAt({dismiss.x + dismiss.width / 2.0, dismiss.y + dismiss.height / 2.0});
     ASSERT_EQ(actions.size(), 2u);
@@ -3217,6 +3226,181 @@ TEST(IslandPointerTest, PrivacyCardMatchesSpecLayoutAndRoutesRealCloseClick)
     micOnly.icon = "microphone";
     micOnly.cameraUsers.clear();
     EXPECT_DOUBLE_EQ(islandGeometryFor(micOnly, true, 0).height, 104.0);
+}
+
+TEST(IslandPointerTest, DrawerMatchesSpecLayoutAndRoutesRealPointerClicks)
+{
+    testApplication();
+    struct Root final : ui::View
+    {
+        PointerIslandView *island = nullptr;
+        Root() { island = addChild<PointerIslandView>(); }
+    };
+    IslandActivity recording;
+    recording.id = "recording";
+    recording.kind = IslandActivity::Kind::Status;
+    recording.title = "Merekam layar";
+    recording.position = 42.0;
+    recording.accent = kRecordingColor;
+    IslandActivity media = testMediaActivity(true);
+    media.artUrl.clear();
+    media.title = "Lampu Kuning";
+    media.subtitle = "Ellis Sekar";
+    IslandActivity download;
+    download.id = "download-1";
+    download.kind = IslandActivity::Kind::Progress;
+    download.title = "bayu.iso";
+    download.progress = 68.0;
+    download.actions = {{"Batal", "", "cancel"}};
+    IslandActivity copy;
+    copy.id = "file-op-copy";
+    copy.kind = IslandActivity::Kind::Progress;
+    copy.icon = "edit-copy";
+    copy.title = "Menyalin berkas";
+    copy.progress = 42.0;
+    IslandActivity privacy;
+    privacy.id = "privacy";
+    privacy.kind = IslandActivity::Kind::Status;
+    privacy.category = IslandActivity::Category::CriticalAlert;
+    privacy.title = "Privasi";
+    privacy.icon = "camera,microphone";
+    privacy.cameraUsers = {"Chrome"};
+    privacy.microphoneUsers = {"Telepon"};
+
+    // Scrambled slots: the drawer still lists all five in row_order.
+    IslandSlots slots;
+    slots.primary = &download;
+    slots.secondary = &copy;
+    slots.overflow = {&privacy, &media, &recording};
+    slots.privacy = &privacy;
+    const IslandGeometry geo = islandDrawerGeometry(slots);
+    EXPECT_DOUBLE_EQ(geo.width, 360.0);
+    EXPECT_DOUBLE_EQ(geo.height, 2 * kDrawerPadV + kDrawerHeaderHeight + kDrawerRowGap
+                                        + 5 * kDrawerRowHeight + 4 * kDrawerRowGap);
+    EXPECT_DOUBLE_EQ(geo.radius, 18.0);
+
+    ui::Window window;
+    auto root = std::make_unique<Root>();
+    PointerIslandView *view = root->island;
+    window.setContentView(std::move(root));
+    window.resize({geo.width, geo.height});
+    view->setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    view->setSlots(slots);
+    view->setActivity(media, false);
+    view->setExpansion(IslandExpansion::Drawer);
+    view->setExpanded(true, false);
+    view->setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view->layoutNow();
+    window.grab();
+    view->layoutNow();
+
+    const std::vector<std::string> ids = view->drawerRowIds();
+    ASSERT_EQ(ids.size(), 5u);
+    EXPECT_EQ(ids[0], "recording");
+    EXPECT_EQ(ids[1], "media");
+    EXPECT_EQ(ids[2], "download-1");
+    EXPECT_EQ(ids[3], "file-op-copy");
+    EXPECT_EQ(ids[4], "privacy");
+    EXPECT_EQ(view->drawerTitleText(), "AKTIVITAS BERJALAN (5)");
+
+    ASSERT_EQ(view->drawerRowRects().size(), 5u);
+    ASSERT_EQ(view->drawerActionRects().size(), 5u);
+    ASSERT_EQ(view->drawerRowColors().size(), 5u);
+    EXPECT_EQ(view->drawerRowColors()[0], ui::Color::rgb(kRecordingColor));
+    EXPECT_EQ(view->drawerRowColors()[1], ui::Color::rgb(kMediaColor));
+    EXPECT_EQ(view->drawerRowColors()[2], ui::Color::rgb(kDownloadColor));
+    EXPECT_EQ(view->drawerRowColors()[3], ui::Color::rgb(kFileCopyColor));
+    EXPECT_EQ(view->drawerRowColors()[4], ui::Color::rgb(kPrivacyCameraColor));
+
+    const ui::RectF card{0, 0, geo.width, geo.height};
+    const double padH = IslandMetrics::kExpandedShoulderRadius + kDrawerPadH;
+    EXPECT_DOUBLE_EQ(padH, 27.0);
+    const ui::RectF headerTitle = view->drawerTitleRect();
+    const ui::RectF headerClose = view->drawerCloseRect();
+    EXPECT_DOUBLE_EQ(headerTitle.x, padH);
+    EXPECT_DOUBLE_EQ(headerTitle.y, kDrawerPadV);
+    EXPECT_DOUBLE_EQ(headerTitle.height, kDrawerHeaderHeight);
+    EXPECT_DOUBLE_EQ(headerClose.width, 20.0);
+    EXPECT_DOUBLE_EQ(headerClose.height, 20.0);
+    EXPECT_DOUBLE_EQ(headerClose.x, geo.width - padH - 20.0);
+    EXPECT_DOUBLE_EQ(headerClose.y, kDrawerPadV);
+    EXPECT_TRUE(rectInside(headerTitle, card));
+    EXPECT_TRUE(rectInside(headerClose, card));
+    EXPECT_TRUE(rectsDisjoint(headerTitle, headerClose));
+
+    std::vector<ui::RectF> rows;
+    for (size_t i = 0; i < 5; ++i) {
+        const ui::RectF row = view->drawerRowRects()[i];
+        const ui::RectF action = view->drawerActionRects()[i];
+        rows.push_back(row);
+        EXPECT_DOUBLE_EQ(row.x, padH);
+        EXPECT_DOUBLE_EQ(row.width, geo.width - 2 * padH);
+        EXPECT_DOUBLE_EQ(row.height, kDrawerRowHeight);
+        EXPECT_DOUBLE_EQ(row.y, kDrawerPadV + kDrawerHeaderHeight + kDrawerRowGap
+                                       + double(i) * (kDrawerRowHeight + kDrawerRowGap));
+        EXPECT_TRUE(rectInside(row, card));
+        EXPECT_LE(headerTitle.y + headerTitle.height, row.y);
+        EXPECT_DOUBLE_EQ(action.width, kDrawerClose);
+        EXPECT_DOUBLE_EQ(action.height, kDrawerClose);
+        EXPECT_DOUBLE_EQ(action.x, row.x + row.width - kDrawerRowPadH - kDrawerClose);
+        EXPECT_DOUBLE_EQ(action.y, row.y + (row.height - kDrawerClose) / 2.0);
+        EXPECT_TRUE(rectInside(action, row));
+        // Two-line meta and the 8 px dot sit left of the close button with
+        // the 9 px left gap, and never overlap each other or the button.
+        const double titleX = row.x + kDrawerRowPadH + kDrawerDotSize + kDrawerRowLeftGap;
+        const double titleW = action.x - 8.0 - titleX;
+        const ui::RectF dot{row.x + kDrawerRowPadH,
+                            row.y + (row.height - kDrawerDotSize) / 2.0,
+                            kDrawerDotSize, kDrawerDotSize};
+        const ui::RectF title{titleX, row.y + 5.0, titleW, 15.0};
+        const ui::RectF subtitle{titleX, row.y + 21.0, titleW, 14.0};
+        EXPECT_DOUBLE_EQ(dot.width, 8.0);
+        EXPECT_DOUBLE_EQ(dot.height, 8.0);
+        ASSERT_GT(titleW, 0.0);
+        for (const ui::RectF &part : {dot, title, subtitle, action})
+            EXPECT_TRUE(rectInside(part, row));
+        EXPECT_TRUE(rectsDisjoint(dot, title));
+        EXPECT_TRUE(rectsDisjoint(dot, subtitle));
+        EXPECT_TRUE(rectsDisjoint(dot, action));
+        EXPECT_TRUE(rectsDisjoint(title, subtitle));
+        EXPECT_TRUE(rectsDisjoint(title, action));
+        EXPECT_TRUE(rectsDisjoint(subtitle, action));
+        for (size_t j = 0; j < i; ++j) {
+            EXPECT_TRUE(rectsDisjoint(row, rows[j]));
+            EXPECT_TRUE(rectsDisjoint(action, view->drawerActionRects()[j]));
+        }
+    }
+    EXPECT_LE(rows.back().y + rows.back().height, geo.height - kDrawerPadV + kRectEps);
+    EXPECT_DOUBLE_EQ(geo.height - (rows.back().y + rows.back().height), kDrawerPadV);
+
+    // Real pointer clicks: a row body focuses that card; a row's 20 px ×
+    // closes only that activity without opening the card; the header ×
+    // collapses the drawer.
+    std::vector<std::string> opened;
+    std::vector<std::pair<std::string, std::string>> actions;
+    view->onDrawerRowTaken = [&](const std::string &id) { opened.push_back(id); };
+    view->onDrawerRowActionTaken = [&](const std::string &id, const std::string &actionId) {
+        actions.emplace_back(id, actionId);
+    };
+    const ui::RectF downloadRow = view->drawerRowRects()[2];
+    ui::TestInput::click(window, {downloadRow.x + 60.0,
+                                  downloadRow.y + downloadRow.height / 2.0});
+    ASSERT_EQ(opened.size(), 1u);
+    EXPECT_EQ(opened.back(), "download-1");
+    EXPECT_TRUE(actions.empty());
+
+    ui::TestInput::click(window, rectCenter(view->drawerActionRects()[0]));
+    ASSERT_EQ(actions.size(), 1u);
+    EXPECT_EQ(actions.back().first, "recording");
+    EXPECT_EQ(actions.back().second, "close");
+    EXPECT_EQ(opened.size(), 1u);
+
+    int dismissed = 0;
+    view->onDismiss = [&] { ++dismissed; };
+    ui::TestInput::click(window, rectCenter(view->drawerCloseRect()));
+    EXPECT_EQ(dismissed, 1);
+    EXPECT_EQ(opened.size(), 1u);
+    EXPECT_EQ(actions.size(), 1u);
 }
 
 } // namespace

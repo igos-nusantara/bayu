@@ -391,25 +391,21 @@ void IslandView::paint(ui::Painter &painter)
         }
     }
 
-    // The Quick Status Drawer's interactive rows: rounded row surfaces,
-    // semantic category dots and the inline action pill behind their labels.
+    // The Overflow Drawer's rows surface/dots (the 20 px close buttons paint
+    // themselves as child views).
     if (m_expansion == IslandExpansion::Drawer && m_morphProgress > 0.05) {
         painter.save();
         painter.multiplyOpacity(m_morphProgress);
         for (size_t i = 0; i < m_drawerRowRects.size(); ++i) {
             const ui::RectF &row = m_drawerRowRects[i];
             painter.drawRoundedRect(row, ui::RoundedShape{kDrawerRowRadius, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.05), 1, islandSurfaceInk(0.08));
+                                    islandSurfaceInk(0.048), 1, islandSurfaceInk(0.07));
             if (i < m_drawerRowColors.size()) {
-                const ui::RectF dot{row.x + 12, row.y + (row.height - 8) / 2.0, 8, 8};
+                const ui::RectF dot{row.x + kDrawerRowPadH,
+                                    row.y + (row.height - kDrawerDotSize) / 2.0,
+                                    kDrawerDotSize, kDrawerDotSize};
                 painter.fillEllipse(dot, m_drawerRowColors[i]);
             }
-        }
-        for (size_t i = 0; i < m_drawerActionRects.size(); ++i) {
-            const ui::RectF &action = m_drawerActionRects[i];
-            painter.drawRoundedRect(action,
-                                    ui::RoundedShape{action.height / 2.0, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.10), 1, islandSurfaceInk(0.14));
         }
         painter.restore();
     }

@@ -205,8 +205,24 @@ IslandView::IslandView()
     m_idleTime->setElide(ui::Label::Elide::None);
     m_idleTime->setColor(ui::ColorRecipe(islandText().withAlpha(0.94)));
     m_idleTime->setVisible(false);
-    // The Quick Status Drawer's rows: semantic dot, title, subtitle/percent
-    // and an inline action per overflow task.
+    // The Overflow Drawer: a section-title header with a 20 px collapse
+    // button, the empty-state line, and one title/subtitle row plus a 20 px
+    // individual close button per running activity.
+    m_drawerTitle = addChild<ui::Label>();
+    m_drawerTitle->setFontSize(kDrawerTitleSize);
+    m_drawerTitle->setWeight(650);
+    m_drawerTitle->setLetterSpacing(0.63);
+    m_drawerTitle->setVerticallyCentered(true);
+    m_drawerTitle->setElide(ui::Label::Elide::Right);
+    m_drawerTitle->setColor(ui::ColorRecipe(islandMutedText()));
+    m_drawerTitle->setVisible(false);
+    m_drawerEmpty = addChild<ui::Label>();
+    m_drawerEmpty->setFontSize(12);
+    m_drawerEmpty->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_drawerEmpty->setVerticallyCentered(true);
+    m_drawerEmpty->setColor(ui::ColorRecipe(islandMutedText()));
+    m_drawerEmpty->setText(tr("Tidak ada aktivitas aktif"));
+    m_drawerEmpty->setVisible(false);
     for (int i = 0; i < 6; ++i) {
         ui::Label *row = addChild<ui::Label>();
         row->setFontSize(12);
@@ -216,21 +232,27 @@ IslandView::IslandView()
         row->setVisible(false);
         m_drawerRows.push_back(row);
         ui::Label *sub = addChild<ui::Label>();
-        sub->setFontSize(11);
+        sub->setFontSize(kDrawerSubtitleSize);
         sub->setElide(ui::Label::Elide::Right);
         sub->setColor(ui::ColorRecipe(islandMutedText()));
         sub->setVisible(false);
         m_drawerSubtitles.push_back(sub);
-        ui::Label *act = addChild<ui::Label>();
-        act->setFontSize(11);
-        act->setWeight(600);
-        act->setTextAlignment(ui::Label::TextAlignment::Center);
-        act->setVerticallyCentered(true);
-        act->setElide(ui::Label::Elide::Right);
-        act->setColor(ui::ColorRecipe(islandText()));
-        act->setVisible(false);
-        m_drawerActionLabels.push_back(act);
     }
+    for (int i = 0; i < 6; ++i) {
+        IslandActionView *close = addChild<IslandActionView>();
+        close->setStyle(IslandActionView::Style::TinyIcon);
+        close->setVisible(false);
+        close->setEnabled(false);
+        m_drawerCloseButtons.push_back(close);
+    }
+    m_drawerClose = addChild<IslandActionView>();
+    m_drawerClose->setStyle(IslandActionView::Style::TinyIcon);
+    m_drawerClose->onTaken = [this] {
+        if (onDismiss)
+            onDismiss();
+    };
+    m_drawerClose->setVisible(false);
+    m_drawerClose->setEnabled(false);
     // The privacy card's two sensor rows (camera, microphone).
     for (int i = 0; i < 2; ++i) {
         ui::Label *name = addChild<ui::Label>();
@@ -375,34 +397,70 @@ void IslandView::setSlots(const IslandSlots &slots)
     m_overflow->setLabel(m_barPlan.overflowCount > 0
                                   ? "+" + std::to_string(m_barPlan.overflowCount)
                                   : std::string());
-    // The Quick Status Drawer's rows: one per overflow task, with a concise
-    // subtitle/percentage and the activity's inline cancel/dismiss action.
+    // The Overflow Drawer's rows: every running activity in the spec's
+    // row_order (recording, media, download, filecopy, privacy), with a
+    // concise subtitle and an individual 20 px close button.
+    m_drawerActivities = islandDrawerItems(m_slots);
     m_drawerIds.clear();
-    m_drawerActionIds.clear();
-    m_drawerActionWidths.clear();
+    std::string drawerTitle = tr("Aktivitas Berjalan");
+    for (char &c : drawerTitle)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    drawerTitle += " (" + std::to_string(m_drawerActivities.size()) + ")";
+    m_drawerTitle->setText(drawerTitle);
     for (size_t i = 0; i < m_drawerRows.size(); ++i) {
-        if (i < m_slots.overflow.size()) {
-            const IslandActivity &a = *m_slots.overflow[i];
+        if (i < m_drawerActivities.size()) {
+            const IslandActivity &a = *m_drawerActivities[i];
             m_drawerRows[i]->setText(a.title.empty() ? a.id : a.title);
             std::string sub;
-            if (a.id == "recording" && a.position > 0)
+            const int rank = islandDrawerRowRank(a);
+            if (rank == 0) {
                 sub = islandFormatTime(a.position);
-            if (a.kind == IslandActivity::Kind::Progress)
-                sub = percentText(a.progress);
-            if (!a.subtitle.empty())
-                sub = sub.empty() ? a.subtitle : sub + " · " + a.subtitle;
+            } else if (rank == 1) {
+                sub = a.subtitle;
+                if (sub.find("Sedang diputar") == std::string::npos)
+                    sub = sub.empty() ? std::string(tr("Sedang diputar"))
+                                      : sub + " \xC2\xB7 " + tr("Sedang diputar");
+            } else if (rank == 2) {
+                sub = a.kind == IslandActivity::Kind::Progress
+                        ? std::string(tr("Mengunduh")) + " \xC2\xB7 " + percentText(a.progress)
+                        : a.subtitle;
+            } else if (rank == 3) {
+                sub = a.kind == IslandActivity::Kind::Progress
+                        ? percentText(a.progress) + " " + tr("selesai")
+                        : a.subtitle;
+            } else if (rank == 4) {
+                std::vector<std::string> apps;
+                auto appendApp = [&apps](const std::string &app) {
+                    if (!app.empty() && std::find(apps.begin(), apps.end(), app) == apps.end())
+                        apps.push_back(app);
+                };
+                for (const std::string &app : a.cameraUsers)
+                    appendApp(app);
+                for (const std::string &app : a.microphoneUsers)
+                    appendApp(app);
+                for (const std::string &app : apps) {
+                    if (!sub.empty())
+                        sub += ", ";
+                    sub += app;
+                }
+                if (sub.empty())
+                    sub = a.subtitle;
+            } else {
+                if (a.kind == IslandActivity::Kind::Progress)
+                    sub = percentText(a.progress);
+                if (!a.subtitle.empty())
+                    sub = sub.empty() ? a.subtitle : sub + " \xC2\xB7 " + a.subtitle;
+            }
             m_drawerSubtitles[i]->setText(sub);
-            const std::string actionId = a.actions.empty() ? "close" : a.actions.front().id;
-            const std::string actionLabel = a.actions.empty() ? "×" : a.actions.front().label;
-            m_drawerActionLabels[i]->setText(actionLabel);
             m_drawerIds.push_back(a.id);
-            m_drawerActionIds.push_back(actionId);
-            m_drawerActionWidths.push_back(
-                    std::clamp(m_drawerActionLabels[i]->preferredSize().width + 12.0, 20.0, 84.0));
+            m_drawerCloseButtons[i]->onTaken = [this, id = a.id] {
+                if (onDrawerRowActionTaken)
+                    onDrawerRowActionTaken(id, "close");
+            };
         } else {
             m_drawerRows[i]->setText({});
             m_drawerSubtitles[i]->setText({});
-            m_drawerActionLabels[i]->setText({});
+            m_drawerCloseButtons[i]->onTaken = nullptr;
         }
     }
     // Kick the elastic gap when the bar's composition changes: a task joins
@@ -910,8 +968,8 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
     } else if (m_expansion == IslandExpansion::Drawer && m_morphProgress >= 0.5) {
         for (size_t i = 0; i < m_drawerActionRects.size(); ++i) {
             if (inRect(m_drawerActionRects[i], event.position)) {
-                if (onDrawerRowActionTaken && i < m_drawerIds.size() && i < m_drawerActionIds.size())
-                    onDrawerRowActionTaken(m_drawerIds[i], m_drawerActionIds[i]);
+                if (onDrawerRowActionTaken && i < m_drawerIds.size())
+                    onDrawerRowActionTaken(m_drawerIds[i], "close");
                 return;
             }
         }

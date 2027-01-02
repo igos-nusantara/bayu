@@ -327,7 +327,7 @@ void IslandView::computeGeometry()
                                           collapsedHeight, IslandMetrics::kCollapsedBottomRadius};
     // Expanded: the focused card, the idle hub, or the Quick Status Drawer.
     if (m_expansion == IslandExpansion::Drawer) {
-        m_expandedGeometry = islandDrawerGeometry(m_slots);
+        m_expandedGeometry = islandDrawerGeometry(m_slots, m_availableWidth);
     } else if (m_expansion == IslandExpansion::IdleHub) {
         // The idle hub: the spec's 740 × 310 card with its top utility bar,
         // clamped to the output so a narrow or short display never overflows.
@@ -1107,37 +1107,61 @@ void IslandView::layout()
         }
     }
 
-    // The Quick Status Drawer: an interactive stacked list of the overflow
-    // tasks, each row with a semantic dot, title/subtitle and inline action.
+    // The Overflow Drawer: 13/15 inner-body padding inside the 12 px
+    // shoulder, a 20 px header (section title + 20 px close), an 8 px gap,
+    // then 40 px rows (10 px radius, 0/10 padding) 8 px apart. Each row holds
+    // an 8 px semantic dot, 9 px gap, 12/10.5 two-line meta and a 20 px close.
+    const bool drawerActive = drawer && p > 0.0;
     m_drawerRowRects.clear();
     m_drawerActionRects.clear();
     m_drawerRowColors.clear();
-    double ry = IslandMetrics::kPadding;
+    const double drawerPadH = IslandMetrics::kExpandedShoulderRadius + kDrawerPadH;
+    const double drawerPadV = kDrawerPadV;
+    const double drawerContentW = std::max(0.0, rect.width - 2 * drawerPadH);
+    const ui::RectF drawerTitleRect{drawerPadH, drawerPadV,
+                                    std::max(0.0, drawerContentW - kDrawerClose - kDrawerRowGap),
+                                    kDrawerHeaderHeight};
+    const ui::RectF drawerCloseRect{rect.width - drawerPadH - kDrawerClose, drawerPadV,
+                                    kDrawerClose, kDrawerClose};
+    m_drawerTitle->setVisible(drawerActive);
+    m_drawerTitle->setOpacity(drawerActive ? p : 0);
+    m_drawerTitle->setGeometry(drawerTitleRect);
+    m_drawerClose->setVisible(drawerActive);
+    m_drawerClose->setEnabled(drawerActive && p > 0.5);
+    m_drawerClose->setOpacity(drawerActive ? p : 0);
+    m_drawerClose->setGeometry(drawerCloseRect);
+    const bool drawerHasRows = !m_drawerActivities.empty();
+    const ui::RectF drawerEmptyRect{drawerPadH,
+                                    drawerPadV + kDrawerHeaderHeight + kDrawerRowGap + 12,
+                                    drawerContentW, 15};
+    m_drawerEmpty->setVisible(drawerActive && !drawerHasRows);
+    m_drawerEmpty->setOpacity(drawerActive && !drawerHasRows ? p : 0);
+    m_drawerEmpty->setGeometry(drawerEmptyRect);
+    double ry = drawerPadV + kDrawerHeaderHeight + kDrawerRowGap;
     for (size_t i = 0; i < m_drawerRows.size(); ++i) {
-        const bool active = drawer && i < m_drawerIds.size() && !m_drawerRows[i]->text().empty();
+        const bool active = drawerActive && i < m_drawerActivities.size();
+        const bool rowVisible = drawerActive && i < m_drawerActivities.size();
         m_drawerRows[i]->setVisible(active);
         m_drawerRows[i]->setOpacity(active ? p : 0);
         m_drawerSubtitles[i]->setVisible(active);
         m_drawerSubtitles[i]->setOpacity(active ? p : 0);
-        m_drawerActionLabels[i]->setVisible(active);
-        m_drawerActionLabels[i]->setOpacity(active ? p : 0);
+        m_drawerCloseButtons[i]->setVisible(rowVisible);
+        m_drawerCloseButtons[i]->setEnabled(active && p > 0.5);
+        m_drawerCloseButtons[i]->setOpacity(active ? p : 0);
         if (!active)
             continue;
-        const ui::RectF row{IslandMetrics::kPadding, ry,
-                            rect.width - 2 * IslandMetrics::kPadding, kDrawerRowHeight};
+        const ui::RectF row{drawerPadH, ry, drawerContentW, kDrawerRowHeight};
         m_drawerRowRects.push_back(row);
-        m_drawerRowColors.push_back(i < m_slots.overflow.size()
-                                            ? islandActivitySemantic(*m_slots.overflow[i])
-                                            : islandAccent());
-        const double actionW = i < m_drawerActionWidths.size() ? m_drawerActionWidths[i] : 20.0;
-        const ui::RectF action{row.x + row.width - 10 - actionW,
-                               row.y + (row.height - 24) / 2.0, actionW, 24};
+        m_drawerRowColors.push_back(islandActivitySemantic(*m_drawerActivities[i]));
+        const ui::RectF action{row.x + row.width - kDrawerRowPadH - kDrawerClose,
+                               row.y + (row.height - kDrawerClose) / 2.0,
+                               kDrawerClose, kDrawerClose};
         m_drawerActionRects.push_back(action);
-        const double titleX = row.x + 12 + 8 + 9;
+        m_drawerCloseButtons[i]->setGeometry(action);
+        const double titleX = row.x + kDrawerRowPadH + kDrawerDotSize + kDrawerRowLeftGap;
         const double titleW = std::max(0.0, action.x - 8 - titleX);
         m_drawerRows[i]->setGeometry({titleX, row.y + 5, titleW, 15});
         m_drawerSubtitles[i]->setGeometry({titleX, row.y + 21, titleW, 14});
-        m_drawerActionLabels[i]->setGeometry(action);
         ry += kDrawerRowHeight + kDrawerRowGap;
     }
 

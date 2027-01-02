@@ -175,6 +175,19 @@ public:
     const std::vector<ui::RectF> &drawerRowRects() const { return m_drawerRowRects; }
     const std::vector<ui::RectF> &drawerActionRects() const { return m_drawerActionRects; }
     const std::vector<ui::Color> &drawerRowColors() const { return m_drawerRowColors; }
+    ui::RectF drawerTitleRect() const
+    {
+        return m_drawerTitle ? m_drawerTitle->geometry() : ui::RectF{};
+    }
+    ui::RectF drawerCloseRect() const
+    {
+        return m_drawerClose ? m_drawerClose->geometry() : ui::RectF{};
+    }
+    std::string drawerTitleText() const
+    {
+        return m_drawerTitle ? m_drawerTitle->text() : std::string();
+    }
+    std::vector<std::string> drawerRowIds() const { return m_drawerIds; }
     const std::vector<ui::RectF> &privacyRowRects() const { return m_privacyRowRects; }
     const std::vector<ui::Color> &privacyRowColors() const { return m_privacyRowColors; }
     std::string privacyDetailText(bool camera) const;
@@ -359,14 +372,16 @@ private:
     ui::SizeF m_idleTimeSize;
     ui::RectF m_secondaryRect;
     ui::RectF m_privacyRect;
-    // The Quick Status Drawer's stacked rows, one title/subtitle/action per
-    // overflow task, with their laid-out hit rects and semantic dot colours.
+    // The Overflow Drawer's header, empty state and per-row 20 px close
+    // buttons, plus the ordered activity rows (title/subtitle labels).
+    ui::Label *m_drawerTitle = nullptr;
+    IslandActionView *m_drawerClose = nullptr;
+    ui::Label *m_drawerEmpty = nullptr;
+    std::vector<const IslandActivity *> m_drawerActivities;
     std::vector<ui::Label *> m_drawerRows;
     std::vector<ui::Label *> m_drawerSubtitles;
-    std::vector<ui::Label *> m_drawerActionLabels;
+    std::vector<IslandActionView *> m_drawerCloseButtons;
     std::vector<std::string> m_drawerIds;
-    std::vector<std::string> m_drawerActionIds;
-    std::vector<double> m_drawerActionWidths;
     std::vector<ui::RectF> m_drawerRowRects;
     std::vector<ui::RectF> m_drawerActionRects;
     std::vector<ui::Color> m_drawerRowColors;

@@ -398,13 +398,14 @@ int main(int argc, char **argv)
         view.setExpanded(true, false);
     }});
 
-    // 13: the overflow drawer with three folded tasks.
+    // 13: the overflow drawer with all five activity rows in spec order.
     scenes.push_back({"13_drawer.png", [&](SnapshotView &view) {
         view.setClockText(clock);
         shell::IslandSlots slots;
-        slots.primary = &media;
-        slots.secondary = &download;
-        slots.overflow = {&copy, &move, &remove};
+        slots.primary = &recording;
+        slots.secondary = &media;
+        slots.overflow = {&download, &copy};
+        slots.privacy = &privacy;
         view.setSlots(slots);
         view.setActivity(media, false);
         view.setExpansion(shell::IslandExpansion::Drawer);

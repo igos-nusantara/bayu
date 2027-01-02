@@ -60,10 +60,24 @@ inline constexpr double kPrivacyDotGap = 5;
 inline constexpr double kClockChipPadH = 10;
 // The idle pill's date · time gaps (the same value either side of the dot).
 inline constexpr double kIdleClockGap = 6;
-// Quick Status Drawer rows and the privacy card's sensor rows.
+// Overflow Drawer rows and the privacy card's sensor rows. The drawer
+// follows focused_cards_drawer.json#overflow_drawer: inner-body padding
+// 13/15 (inside the 12 px shoulder), 8 px gaps, a 20 px header, 40 px rows
+// (10 px radius, 0/10 padding) and 20 px tiny close buttons.
 inline constexpr double kDrawerRowHeight = 40;
 inline constexpr double kDrawerRowGap = 8;
 inline constexpr double kDrawerRowRadius = 10;
+inline constexpr double kDrawerPadH = 15;
+inline constexpr double kDrawerPadV = 13;
+inline constexpr double kDrawerHeaderHeight = 20;
+inline constexpr double kDrawerEmptyHeight = 39;
+inline constexpr double kDrawerRowPadH = 10;
+inline constexpr double kDrawerDotSize = 8;
+inline constexpr double kDrawerRowLeftGap = 9;
+inline constexpr double kDrawerClose = 20;
+inline constexpr double kDrawerTitleSize = 10.5;
+inline constexpr double kDrawerSubtitleSize = 10.5;
+inline constexpr double kDrawerRadius = 18;
 inline constexpr double kPrivacyCardRowHeight = 46;
 
 // single.recording / single.privacy cards (focused_cards_drawer.json): the
@@ -697,18 +711,65 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
     return IslandGeometry{width, height, radius};
 }
 
-// The Quick Status Drawer's geometry: a narrow panel dropping out of the top
-// panel, a stacked list one row per overflow task. Pure, so a test can check
-// it without a view.
-inline IslandGeometry islandDrawerGeometry(const IslandSlots &slots)
+// The Overflow Drawer's row order: recording, media, download, filecopy,
+// privacy, then any other task. Pure, so tests can check ordering directly.
+inline int islandDrawerRowRank(const IslandActivity &activity)
 {
-    const double pad = IslandMetrics::kPadding;
-    const size_t rows = slots.overflow.size();
+    if (activity.id.rfind("privacy", 0) == 0)
+        return 4;
+    switch (islandBarRoleFor(activity)) {
+    case IslandBarRole::Recording:
+        return 0;
+    case IslandBarRole::Media:
+        return 1;
+    case IslandBarRole::Download:
+        return 2;
+    case IslandBarRole::FileTransfer:
+        return 3;
+    case IslandBarRole::Task:
+        break;
+    }
+    return 5;
+}
+
+// Every running activity the drawer lists (the clock baseline and the level
+// HUD are not activities), ordered by the spec's row_order.
+inline std::vector<const IslandActivity *> islandDrawerItems(const IslandSlots &slots)
+{
+    std::vector<const IslandActivity *> items;
+    auto add = [&](const IslandActivity *activity) {
+        if (!activity || activity->id == "clock" || activity->levelHud)
+            return;
+        if (std::find(items.begin(), items.end(), activity) == items.end())
+            items.push_back(activity);
+    };
+    add(slots.primary);
+    add(slots.secondary);
+    add(slots.privacy);
+    for (const IslandActivity *activity : slots.overflow)
+        add(activity);
+    std::stable_sort(items.begin(), items.end(),
+                      [](const IslandActivity *a, const IslandActivity *b) {
+                          return islandDrawerRowRank(*a) < islandDrawerRowRank(*b);
+                      });
+    return items;
+}
+
+// The Overflow Drawer's geometry: min(360 px, 94 vw) wide, 18 px bottom
+// corners, 13/15 inner-body padding, a 20 px header, 8 px gaps and 40 px
+// rows (or the 39 px empty state). Pure, so a test can check it without a
+// view.
+inline IslandGeometry islandDrawerGeometry(const IslandSlots &slots, double availableWidth = 0)
+{
+    const size_t rows = islandDrawerItems(slots).size();
+    const double width = availableWidth > 0
+            ? std::min(IslandMetrics::kDrawerWidth, availableWidth * 0.94)
+            : IslandMetrics::kDrawerWidth;
     const double rowsHeight = rows > 0
-            ? rows * kDrawerRowHeight + (rows - 1) * kDrawerRowGap
-            : 0.0;
-    const double height = std::max(2 * pad + rowsHeight, 80.0);
-    return IslandGeometry{IslandMetrics::kDrawerWidth, height, IslandMetrics::kExpandedBottomRadius};
+            ? double(rows) * kDrawerRowHeight + double(rows - 1) * kDrawerRowGap
+            : kDrawerEmptyHeight;
+    const double height = 2 * kDrawerPadV + kDrawerHeaderHeight + kDrawerRowGap + rowsHeight;
+    return IslandGeometry{width, height, kDrawerRadius};
 }
 
 // Fits the idle hub's three columns into the width available on screen. On a

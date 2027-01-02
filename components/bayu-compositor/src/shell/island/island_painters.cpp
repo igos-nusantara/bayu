@@ -93,6 +93,8 @@ ui::Color islandActivitySemantic(const IslandActivity &activity)
         return ui::Color::rgb(kErrorColor);
     if (activity.id == "recording" || activity.category == IslandActivity::Category::ActiveCallRecording)
         return ui::Color::rgb(kRecordingColor);
+    if (activity.id == "media" || activity.category == IslandActivity::Category::Media)
+        return ui::Color::rgb(kMediaColor);
     if (activity.id.rfind("privacy", 0) == 0) {
         const bool camera = privacyHasSensor(activity, "camera");
         const bool microphone = privacyHasSensor(activity, "microphone");
