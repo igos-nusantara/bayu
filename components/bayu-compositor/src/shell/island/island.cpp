@@ -238,6 +238,10 @@ Island::Island(Shell *shell, std::string settingsPath)
     m_view->onDrawerRowActionTaken = [this](const std::string &id, const std::string &actionId) {
         actionTakenFor(id, actionId);
     };
+    // The Ringkasan tab's live-task pills cancel through the same dispatcher.
+    m_view->onHubTaskAction = [this](const std::string &id, const std::string &actionId) {
+        actionTakenFor(id, actionId);
+    };
 
     // Escape collapses the expanded island, as the shell's other overlays.
     m_window->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { setExpanded(false); });

@@ -34,6 +34,12 @@ public:
     // The fill's packed 0xRRGGBB; the label's ink follows it.
     void setFill(uint32_t rgb);
     uint32_t fill() const { return m_fill; }
+    // Overrides a Pill-style capsule's ink and gives it an optional 1 px
+    // hairline (packed 0xRRGGBB; 0 removes it). The mini action pills — the Now
+    // Playing CTA and the live-task Stop/Batal — use this for their spec ink.
+    void setPillInk(uint32_t rgb);
+    void setPillBorder(uint32_t rgb);
+    uint32_t pillBorder() const { return m_border; }
     // A round icon button (the media controls): a circle of `diameter` with
     // the glyph centred and a luminous ring, instead of the label-sized pill.
     void setCircular(bool circular, double diameter = 36);
@@ -108,6 +114,8 @@ private:
 
     ui::Label *m_label = nullptr;
     uint32_t m_fill = 0x1A1A1A;
+    uint32_t m_pillInk = 0;
+    uint32_t m_border = 0;
     uint32_t m_accent = 0;
     bool m_circular = false;
     double m_diameter = 36;

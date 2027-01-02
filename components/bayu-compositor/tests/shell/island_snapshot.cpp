@@ -180,7 +180,7 @@ shell::IslandIdleHubData hubData(shell::IdleHubTab tab, bool withMedia)
         data.mediaLength = 214.0;
         data.liveTasks = {
             {"download-bayu", "bayu-os-1.2.iso", 42.0, false},
-            {"recording", "Merekam layar · 00:42", 100.0, true},
+            {"recording", "Merekam layar", 100.0, true, 42.0},
         };
     }
     return data;

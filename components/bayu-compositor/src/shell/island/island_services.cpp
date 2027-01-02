@@ -558,6 +558,11 @@ void Island::refreshHubData()
         task.title = activity.title.empty() ? activity.id : activity.title;
         task.progress = std::clamp(activity.progress, 0.0, 100.0);
         task.recording = activity.id == "recording";
+        task.position = activity.position;
+        if (!activity.actions.empty()) {
+            task.actionId = activity.actions.front().id;
+            task.actionLabel = activity.actions.front().label;
+        }
         data.liveTasks.push_back(std::move(task));
     }
     if (m_services) {

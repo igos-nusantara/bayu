@@ -216,8 +216,8 @@ void IslandView::paint(ui::Painter &painter)
         // Now Playing bento card.
         const ui::RectF np = m_idleHub.nowPlayingRect();
         if (np.width > 0) {
-            painter.drawRoundedRect(np, ui::RoundedShape{14, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.045 * hubFade), 1, islandSurfaceInk(0.075 * hubFade));
+            painter.drawRoundedRect(np, ui::RoundedShape{13, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.048 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
             const ui::RectF art = m_idleHub.mediaArtRect();
             if (art.width > 0 && m_idleHub.mediaArt() && !m_idleHub.mediaArt()->source().empty()) {
                 painter.drawRoundedRect(art, ui::RoundedShape{10, 0, ui::Corners::Circular},
@@ -234,6 +234,22 @@ void IslandView::paint(ui::Painter &painter)
                 painter.fillRect(ui::RectF{cx - 4, cy - 9, 1.8, 13}, ink);
                 painter.fillRect(ui::RectF{cx + 7, cy - 12, 1.8, 13}, ink);
                 painter.fillRect(ui::RectF{cx - 4, cy - 9, 12.8, 2.4}, ink);
+            }
+            // The 20x13 equalizer: four 3 px bars over the card's top right,
+            // the spec's blue gradient from the top of each bar down.
+            const ui::RectF eq = m_idleHub.mediaEqRect();
+            if (eq.width > 0) {
+                static constexpr double kEqBars[4] = {5, 12, 7, 10};
+                ui::LinearGradient eqGradient;
+                eqGradient.start = {0, eq.y};
+                eqGradient.end = {0, eq.y + eq.height};
+                eqGradient.stops = {{0.0, ui::Color::rgb(0x60A5FAu).withAlpha(hubFade)},
+                                    {1.0, ui::Color::rgb(0x3584E4u).withAlpha(hubFade)}};
+                for (int bar = 0; bar < 4; ++bar) {
+                    const double h = kEqBars[bar];
+                    painter.fillRoundedRect(ui::RectF{eq.x + bar * 5, eq.y + eq.height - h, 3, h}, 1.5,
+                                            eqGradient);
+                }
             }
             // The scrubber rail and its accent fill.
             const ui::RectF track = m_idleHub.scrubberRect();
@@ -264,19 +280,33 @@ void IslandView::paint(ui::Painter &painter)
             }
         }
 
-        // Live-task rows with a thin progress bar underneath.
+        // Live-task rows: a 34 px surface with the type's semantic glyph at the
+        // left — a coral dot for a recording, the progress ring with its
+        // operation glyph otherwise — and the content centred in the row.
         const auto &taskRects = m_idleHub.liveTaskRects();
         for (size_t i = 0; i < taskRects.size() && i < m_idleHub.data().liveTasks.size(); ++i) {
             const ui::RectF r = taskRects[i];
             const IslandHubLiveTask &task = m_idleHub.data().liveTasks[i];
             painter.drawRoundedRect(r, ui::RoundedShape{10, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.05 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
-            const ui::RectF bar{r.x + 10, r.y + r.height - 8, std::max(0.0, r.width - 20), 3};
-            painter.fillRoundedRect(bar, 1.5, islandSurfaceInk(0.14 * hubFade));
-            const double frac = task.recording ? 1.0 : std::clamp(task.progress / 100.0, 0.0, 1.0);
-            const ui::Color fill = task.recording ? ui::Color::rgb(0xFF5C6Du) : islandAccent();
-            painter.fillRoundedRect(ui::RectF{bar.x, bar.y, bar.width * frac, bar.height},
-                                    1.5, fill.withAlpha(hubFade));
+                                    islandSurfaceInk(0.048 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+            const ui::Color accent = ui::Color::rgb(islandLiveTaskAccent(task));
+            const double glyphSide = 16;
+            const ui::RectF glyph{r.x + 10, r.y + (r.height - glyphSide) / 2.0, glyphSide, glyphSide};
+            if (task.recording) {
+                const double dot = 7;
+                painter.fillEllipse(ui::RectF{glyph.x + (glyphSide - dot) / 2.0,
+                                              glyph.y + (glyphSide - dot) / 2.0, dot, dot},
+                                    accent.withAlpha(hubFade));
+            } else {
+                paintProgressRing(painter, glyph, task.progress, islandTheme(), hubFade, &accent);
+                // The operation's glyph inside the ring, as the collapsed bar
+                // draws it: a down arrow for a download, copy frames otherwise.
+                const ui::Color ink = accent.withAlpha(hubFade);
+                if (task.id.find("download") != std::string::npos)
+                    paintDownloadIcon(painter, glyph, ink);
+                else
+                    paintCopyIcon(painter, glyph, ink);
+            }
         }
 
         // Calendar bento card (mini or roomy) and the Kalender summary card.

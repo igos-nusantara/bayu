@@ -55,12 +55,14 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
                              std::function<void()> &onCalendarPrev,
                              std::function<void()> &onCalendarNext,
                              std::function<void(const std::string &)> &onHubToggle,
-                             std::function<void(const std::string &)> &onNotificationTaken)
+                             std::function<void(const std::string &)> &onNotificationTaken,
+                             std::function<void(const std::string &, const std::string &)> &onLiveTaskAction)
     : m_parent(parent)
     , m_onCalendarPrev(onCalendarPrev)
     , m_onCalendarNext(onCalendarNext)
     , m_onHubToggle(onHubToggle)
     , m_onNotificationTaken(onNotificationTaken)
+    , m_onLiveTaskAction(onLiveTaskAction)
 {
     // The collapsed pill's badge count (child of the parent view; position is
     // owned by IslandView::layout, not the hub).
@@ -195,15 +197,47 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
         if (m_onHubToggle)
             m_onHubToggle("media-next");
     };
+    // The empty state's CTA: resume the last track (the session's media play).
+    m_mediaPlayLast = parent->addChild<IslandActionView>();
+    m_mediaPlayLast->setStyle(IslandActionView::Style::Pill);
+    m_mediaPlayLast->setLabel(tr("Putar Terakhir"));
+    m_mediaPlayLast->setFill(0x293B50u);
+    // The spec's mini CTA: accent-soft ink over the blue wash, 1 px mediaA40.
+    m_mediaPlayLast->setPillInk(0x93C5FDu);
+    m_mediaPlayLast->setPillBorder(0x2C4C72u);
+    m_mediaPlayLast->setVisible(false);
+    m_mediaPlayLast->onTaken = [this] {
+        if (m_onHubToggle)
+            m_onHubToggle("media-play");
+    };
 
     // --- Ringkasan zone 1: live-task strip (max 2 rows).
     for (size_t i = 0; i < kLiveTaskRows; ++i) {
-        ui::Label *label = parent->addChild<ui::Label>();
-        label->setFontSize(hubFont(11.5));
-        label->setElide(ui::Label::Elide::Right);
-        label->setColor(ui::ColorRecipe(islandText()));
-        label->setVisible(false);
-        m_liveTaskLabels.push_back(label);
+        ui::Label *title = parent->addChild<ui::Label>();
+        title->setFontSize(hubFont(11.5));
+        title->setWeight(600);
+        title->setElide(ui::Label::Elide::Right);
+        title->setColor(ui::ColorRecipe(islandText()));
+        title->setVisible(false);
+        m_liveTaskTitles.push_back(title);
+        ui::Label *percent = parent->addChild<ui::Label>();
+        percent->setFontSize(hubFont(11));
+        percent->setWeight(600);
+        percent->setFontFeatures({{"tnum", 1}});
+        percent->setTextAlignment(ui::Label::TextAlignment::Right);
+        percent->setColor(ui::ColorRecipe(islandMutedText()));
+        percent->setVisible(false);
+        m_liveTaskPercents.push_back(percent);
+        IslandActionView *cancel = parent->addChild<IslandActionView>();
+        cancel->setStyle(IslandActionView::Style::Pill);
+        cancel->setVisible(false);
+        cancel->onTaken = [this, i] {
+            if (i >= m_hubData.liveTasks.size() || !m_onLiveTaskAction)
+                return;
+            const IslandHubLiveTask &task = m_hubData.liveTasks[i];
+            m_onLiveTaskAction(task.id, task.actionId.empty() ? "close" : task.actionId);
+        };
+        m_liveTaskCancels.push_back(cancel);
     }
 
     // --- Ringkasan zone 3 / Kalender: month calendar.
@@ -492,6 +526,23 @@ void IslandIdleHub::setData(const IslandIdleHubData &data)
     m_mediaPlay->setToggleIcon(m_hubData.mediaPlaying ? IslandActionView::ToggleIcon::Pause
                                                       : IslandActionView::ToggleIcon::Play);
     m_mediaPlay->setActive(m_hubData.mediaPlaying);
+    m_mediaPlayLast->setLabel(tr("Putar Terakhir"));
+    for (size_t i = 0; i < kLiveTaskRows; ++i) {
+        if (i >= m_hubData.liveTasks.size())
+            continue;
+        const IslandHubLiveTask &task = m_hubData.liveTasks[i];
+        m_liveTaskTitles[i]->setText(task.title.empty() ? task.id : task.title);
+        m_liveTaskTitles[i]->setWeight(task.recording ? 600 : 500);
+        m_liveTaskPercents[i]->setText(task.recording ? islandFormatTime(task.position)
+                                                      : std::to_string(int(std::lround(task.progress))) + "%");
+        m_liveTaskPercents[i]->setColor(ui::ColorRecipe(ui::Color::rgb(islandLiveTaskAccent(task))));
+        m_liveTaskCancels[i]->setLabel(
+                !task.actionLabel.empty() ? task.actionLabel : (task.recording ? tr("Stop") : tr("Batal")));
+        // The recording's stop pill is the danger coral with white ink; a
+        // transfer's cancel is the quiet glass pill with secondary ink.
+        m_liveTaskCancels[i]->setFill(task.recording ? kRecordingColor : 0x35353Cu);
+        m_liveTaskCancels[i]->setPillInk(task.recording ? 0xFFFFFFu : 0xC4C9D4u);
+    }
     const std::string art = resolveLocalIcon(m_hubData.mediaArtUrl);
     m_mediaArt->setSource(art);
     m_mediaArt->setVisible(hasMedia && !art.empty());
@@ -531,6 +582,7 @@ void IslandIdleHub::hideAll()
                          static_cast<ui::View *>(m_hubCalNext), static_cast<ui::View *>(m_hubFocusBtn),
                          static_cast<ui::View *>(m_hubClearAll)})
         v->setVisible(false);
+    m_mediaPlayLast->setVisible(false);
     for (IslandActionView *v : m_tabButtons)
         v->setVisible(false);
     for (IslandActionView *v : m_quickButtons)
@@ -541,7 +593,11 @@ void IslandIdleHub::hideAll()
         v->setVisible(false);
     for (ui::Label *v : m_hubDates)
         v->setVisible(false);
-    for (ui::Label *v : m_liveTaskLabels)
+    for (ui::Label *v : m_liveTaskTitles)
+        v->setVisible(false);
+    for (ui::Label *v : m_liveTaskPercents)
+        v->setVisible(false);
+    for (IslandActionView *v : m_liveTaskCancels)
         v->setVisible(false);
     for (ui::Label *v : m_hubNotifTitles)
         v->setVisible(false);
@@ -570,10 +626,12 @@ void IslandIdleHub::hideAll()
     m_groupItemRects.clear();
     m_notifFilterRects.clear();
     m_liveTaskRects.clear();
+    m_liveTaskCancelRects.clear();
     m_notifBadgeRect = {};
     m_nowPlayingRect = {};
     m_mediaArtRect = {};
     m_mediaEmptyIconRect = {};
+    m_mediaEqRect = {};
     m_scrubberRect = {};
     m_calendarCardRect = {};
     m_summaryCardRect = {};
@@ -895,7 +953,7 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
         const size_t liveCount = std::min(kLiveTaskRows, m_hubData.liveTasks.size());
         const double taskH = 34;
         const double taskGap = 6;
-        const double tasksTotal = liveCount > 0 ? liveCount * taskH + (liveCount - 1) * taskGap + 8 : 0;
+        const double tasksTotal = liveCount > 0 ? liveCount * taskH + (liveCount - 1) * taskGap + 6 : 0;
         const double cardH = std::max(80.0, bodyH - tasksTotal);
         m_nowPlayingRect = {leftX, bodyY, colL, cardH};
         const bool hasMedia = !m_hubData.mediaTitle.empty();
@@ -905,8 +963,11 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
                 m_mediaArt->setVisible(true);
                 m_mediaArt->setGeometry(m_mediaArtRect);
             }
+            // The 20x13 equalizer sits at the card's top right, centred on the
+            // cover art.
+            m_mediaEqRect = {leftX + colL - 12 - 20, m_mediaArtRect.y + (52 - 13) / 2.0, 20, 13};
             const double metaX = m_mediaArtRect.x + 52 + 10;
-            const double metaW = std::max(0.0, leftX + colL - 12 - metaX);
+            const double metaW = std::max(0.0, leftX + colL - 12 - 28 - metaX);
             m_mediaTitle->setVisible(true);
             m_mediaTitle->setGeometry({metaX, bodyY + 13, metaW, 18});
             m_mediaArtist->setVisible(true);
@@ -934,18 +995,33 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
             m_mediaEmptyTitle->setGeometry({leftX + 10, bodyY + cardH / 2.0 - 2, colL - 20, 18});
             m_mediaEmptySubtitle->setVisible(true);
             m_mediaEmptySubtitle->setGeometry({leftX + 16, bodyY + cardH / 2.0 + 18, colL - 32, 32});
+            // The CTA under the copy, kept inside the card's 11 px bottom pad.
+            const double ctaH = 21;
+            const double ctaW = std::max(70.0, m_mediaPlayLast->labelSize().width + 16);
+            const double ctaY = std::min(bodyY + cardH / 2.0 + 56, bodyY + cardH - 11 - ctaH);
+            m_mediaPlayLast->setVisible(true);
+            m_mediaPlayLast->setGeometry({leftX + (colL - ctaW) / 2.0, ctaY, ctaW, ctaH});
         }
         for (size_t i = 0; i < liveCount; ++i) {
-            const double ty = bodyY + cardH + 8 + i * (taskH + taskGap);
+            const double ty = bodyY + cardH + 6 + i * (taskH + taskGap);
             m_liveTaskRects.push_back({leftX, ty, colL, taskH});
-            const IslandHubLiveTask &task = m_hubData.liveTasks[i];
-            std::string text = task.recording
-                    ? (task.title.empty() ? tr("Merekam") : task.title)
-                    : task.title + "  " + std::to_string(int(std::lround(task.progress))) + "%";
-            m_liveTaskLabels[i]->setVisible(true);
-            m_liveTaskLabels[i]->setText(text);
-            m_liveTaskLabels[i]->setGeometry({leftX + 10, ty + (taskH - 16) / 2.0 - 2,
-                                              std::max(0.0, colL - 20), 16});
+            // The 21 px action pill at the right of the row, then the
+            // status/percentage and the title before it; the whole row centres
+            // its content vertically (no progress bar under the text).
+            const double pillH = 21;
+            const double pillW = std::max(34.0, m_liveTaskCancels[i]->labelSize().width + 16);
+            const ui::RectF pill{leftX + colL - 8 - pillW, ty + (taskH - pillH) / 2.0, pillW, pillH};
+            m_liveTaskCancels[i]->setVisible(true);
+            m_liveTaskCancels[i]->setGeometry(pill);
+            m_liveTaskCancelRects.push_back(pill);
+            const double statusW = 34;
+            const double textY = ty + (taskH - 16) / 2.0;
+            m_liveTaskPercents[i]->setVisible(true);
+            m_liveTaskPercents[i]->setGeometry({pill.x - 6 - statusW, textY, statusW, 16});
+            const double titleX = leftX + 10 + 16 + 7;
+            m_liveTaskTitles[i]->setVisible(true);
+            m_liveTaskTitles[i]->setGeometry(
+                    {titleX, textY, std::max(0.0, pill.x - 6 - statusW - 6 - titleX), 16});
         }
 
         // --- Zone 2: grouped notifications.

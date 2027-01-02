@@ -52,7 +52,7 @@ constexpr double kPrivacyIconGap = 2;
 // --- IslandView ---
 
 IslandView::IslandView()
-    : m_idleHub(this, onCalendarPrev, onCalendarNext, onHubToggle, onNotificationTaken)
+    : m_idleHub(this, onCalendarPrev, onCalendarNext, onHubToggle, onNotificationTaken, onHubTaskAction)
 {
 
     setTracksHover(true);

@@ -47,8 +47,23 @@ void IslandActionView::setFill(uint32_t rgb)
     m_fill = rgb;
     // The pill always sits on the obsidian notch, in both themes: its ink is
     // the island's light-on-obsidian token (the fill itself is now also
-    // dark-on-dark, so the contrast rule agrees with it).
-    m_label->setColor(ui::ColorRecipe(islandText()));
+    // dark-on-dark, so the contrast rule agrees with it), unless the caller
+    // set the spec's own ink.
+    m_label->setColor(ui::ColorRecipe(m_pillInk ? ui::Color::rgb(m_pillInk) : islandText()));
+    requestPaint();
+}
+
+void IslandActionView::setPillInk(uint32_t rgb)
+{
+    m_pillInk = rgb;
+    if (m_style == Style::Pill)
+        m_label->setColor(ui::ColorRecipe(rgb ? ui::Color::rgb(rgb) : islandText()));
+    requestPaint();
+}
+
+void IslandActionView::setPillBorder(uint32_t rgb)
+{
+    m_border = rgb;
     requestPaint();
 }
 
@@ -368,9 +383,13 @@ void IslandActionView::paint(ui::Painter &painter)
         case Style::Pill:
         default: {
             // The label-sized pill: a solid fill, the label's ink over it by
-            // the island's contrast rule.
+            // the island's contrast rule, plus the mini pills' hairline.
             const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(m_pressed ? 0.7 : 1.0);
-            painter.drawRoundedRect(rect, ui::RoundedShape{rect.height / 2, 0, ui::Corners::Circular}, fill);
+            const ui::RoundedShape capsule{rect.height / 2.0, 0, ui::Corners::Circular};
+            if (m_border)
+                painter.drawRoundedRect(rect, capsule, fill, 1, ui::Color::rgb(m_border));
+            else
+                painter.drawRoundedRect(rect, capsule, fill);
             break;
         }
         }

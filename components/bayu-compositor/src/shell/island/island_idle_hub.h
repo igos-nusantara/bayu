@@ -13,6 +13,7 @@
 
 #include "shell/island/island_action_view.h"
 #include "shell/island/island_style.h"
+#include "shell/island/island_theme.h"
 #include "ui/image_view.h"
 #include "ui/label.h"
 #include "ui/view.h"
@@ -43,7 +44,22 @@ struct IslandHubLiveTask
     std::string title;
     double progress = 0; // 0..100
     bool recording = false;
+    // The recording's elapsed seconds, drawn as the row's "MM:SS" timer.
+    double position = 0;
+    // The activity's own first action ("stop", "close", ...), so the row's pill
+    // cancels the task through the island's existing action dispatcher.
+    std::string actionId;
+    std::string actionLabel;
 };
+
+// The row's semantic ink from the mockup palette: recording coral, download
+// cyan, every other transfer violet.
+inline uint32_t islandLiveTaskAccent(const IslandHubLiveTask &task)
+{
+    if (task.recording)
+        return kRecordingColor;
+    return task.id.find("download") != std::string::npos ? kDownloadColor : kFileCopyColor;
+}
 
 // One notification group: the flat stack folded by app, preserving first-seen
 // order. Pure data for tests and the grouped layout.
@@ -212,7 +228,8 @@ public:
                   std::function<void()> &onCalendarPrev,
                   std::function<void()> &onCalendarNext,
                   std::function<void(const std::string &)> &onHubToggle,
-                  std::function<void(const std::string &)> &onNotificationTaken);
+                  std::function<void(const std::string &)> &onNotificationTaken,
+                  std::function<void(const std::string &, const std::string &)> &onLiveTaskAction);
 
     // The output width the hub must fit inside (0 = unknown/wide).
     void setAvailableWidth(double width) { m_availableWidth = width; }
@@ -253,10 +270,18 @@ public:
     ui::RectF nowPlayingRect() const { return m_nowPlayingRect; }
     ui::RectF mediaArtRect() const { return m_mediaArtRect; }
     ui::RectF mediaEmptyIconRect() const { return m_mediaEmptyIconRect; }
+    // The active card's 20x13 equalizer, top right over the cover art.
+    ui::RectF mediaEqRect() const { return m_mediaEqRect; }
+    // The empty state's "Putar Terakhir" pill.
+    IslandActionView *mediaPlayLast() const { return m_mediaPlayLast; }
     ui::RectF scrubberRect() const { return m_scrubberRect; }
     ui::RectF calendarCardRect() const { return m_calendarCardRect; }
     ui::RectF summaryCardRect() const { return m_summaryCardRect; }
     const std::vector<ui::RectF> &liveTaskRects() const { return m_liveTaskRects; }
+    // The live-task rows' title, percentage and cancel pill, in the same order.
+    ui::Label *liveTaskTitle(size_t i) const { return m_liveTaskTitles[i]; }
+    const std::vector<ui::RectF> &liveTaskCancelRects() const { return m_liveTaskCancelRects; }
+    IslandActionView *liveTaskCancel(size_t i) const { return m_liveTaskCancels[i]; }
 
     // The top utility bar's segmented-tab hit rects (view coordinates), so
     // pointer routing can target them without exposing the views.
@@ -320,6 +345,7 @@ private:
     std::function<void()> &m_onCalendarNext;
     std::function<void(const std::string &)> &m_onHubToggle;
     std::function<void(const std::string &)> &m_onNotificationTaken;
+    std::function<void(const std::string &, const std::string &)> &m_onLiveTaskAction;
     // The top utility bar's views: the clock group, the three segmented tabs
     // and the quick-icon strip (DND / night / timer / audio / battery).
     ui::Label *m_topTime = nullptr;
@@ -339,8 +365,12 @@ private:
     IslandActionView *m_mediaPrev = nullptr;
     IslandActionView *m_mediaPlay = nullptr;
     IslandActionView *m_mediaNext = nullptr;
-    // The live-task strip (max 2 rows).
-    std::vector<ui::Label *> m_liveTaskLabels;
+    IslandActionView *m_mediaPlayLast = nullptr;
+    // The live-task strip (max 2 rows): title, status/percentage and the
+    // cancel/stop pill.
+    std::vector<ui::Label *> m_liveTaskTitles;
+    std::vector<ui::Label *> m_liveTaskPercents;
+    std::vector<IslandActionView *> m_liveTaskCancels;
     // Hit rects (view coordinates) laid out each frame for pointer routing
     // and tests.
     std::vector<ui::RectF> m_tabRects;
@@ -349,10 +379,12 @@ private:
     std::vector<ui::RectF> m_groupItemRects;
     std::vector<ui::RectF> m_notifFilterRects;
     std::vector<ui::RectF> m_liveTaskRects;
+    std::vector<ui::RectF> m_liveTaskCancelRects;
     ui::RectF m_notifBadgeRect;
     ui::RectF m_nowPlayingRect;
     ui::RectF m_mediaArtRect;
     ui::RectF m_mediaEmptyIconRect;
+    ui::RectF m_mediaEqRect;
     ui::RectF m_scrubberRect;
     ui::RectF m_calendarCardRect;
     ui::RectF m_summaryCardRect;

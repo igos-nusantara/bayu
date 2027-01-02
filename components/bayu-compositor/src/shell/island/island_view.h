@@ -180,6 +180,8 @@ public:
     std::function<void()> onCalendarNext;   // ">" — the next month
     std::function<void(const std::string &)> onHubToggle; // dnd/nightlight/timer/audio/tab:*/media-*
     std::function<void(const std::string &)> onNotificationTaken; // "open:N", "clear:N", "cleargroup:N" or "clear"
+    // A live-task row's cancel/stop: the activity id and its own action id.
+    std::function<void(const std::string &, const std::string &)> onHubTaskAction;
     // The hub's media scrubber: fraction (0..1) of the track.
     std::function<void(double)> onHubSeek;
 

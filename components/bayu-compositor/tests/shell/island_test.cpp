@@ -2027,6 +2027,95 @@ TEST(IslandHubTabTest, notificationTextStopsBeforeTheRowActionButtons)
     EXPECT_LE(title.x + title.width, open.x + 0.001);
 }
 
+TEST(IslandHubTabTest, ringkasanLiveTasksKeepTheRowSlots)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity clock;
+    clock.id = "clock";
+    view.setActivity(clock, false);
+    view.setAvailableWidth(1440);
+    view.setExpansion(IslandExpansion::IdleHub);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 740, 310});
+
+    IslandIdleHubData data;
+    data.clockTime = "12:34";
+    data.clockDate = "Jum 1 Jan";
+    data.tab = IdleHubTab::Ringkasan;
+    data.mediaTitle = "Lampu Kuning";
+    data.mediaArtist = "Ellis Sekar";
+    data.mediaLength = 214.0;
+    data.mediaPosition = 84.0;
+    data.liveTasks = {{"download-bayu", "bayu-os-1.2.iso", 42.0, false},
+                      {"recording", "Merekam layar", 100.0, true, 42.0}};
+    view.setIdleHubData(data);
+    view.layoutNow();
+
+    const IslandIdleHub &hub = view.idleHub();
+    const ui::RectF card = hub.nowPlayingRect();
+    const ui::RectF art = hub.mediaArtRect();
+    const ui::RectF eq = hub.mediaEqRect();
+    EXPECT_DOUBLE_EQ(art.width, 52.0);
+    EXPECT_DOUBLE_EQ(art.height, 52.0);
+    EXPECT_DOUBLE_EQ(eq.width, 20.0);
+    EXPECT_DOUBLE_EQ(eq.height, 13.0);
+    EXPECT_LE(eq.x + eq.width, card.x + card.width + 0.001);
+    EXPECT_FALSE(hub.mediaPlayLast()->isVisible());
+
+    // Each 34 px live-task row keeps its title clear of the status text, and
+    // the cancel pill clear of both, centred vertically in the row.
+    ASSERT_EQ(hub.liveTaskRects().size(), 2u);
+    ASSERT_EQ(hub.liveTaskCancelRects().size(), 2u);
+    for (size_t i = 0; i < hub.liveTaskRects().size(); ++i) {
+        const ui::RectF row = hub.liveTaskRects()[i];
+        const ui::RectF pill = hub.liveTaskCancelRects()[i];
+        const ui::RectF title = hub.liveTaskTitle(i)->geometry();
+        EXPECT_DOUBLE_EQ(row.height, 34.0);
+        EXPECT_TRUE(hub.liveTaskCancel(i)->isVisible());
+        EXPECT_GT(title.width, 0.0);
+        EXPECT_LE(title.x + title.width, pill.x + 0.001);
+        EXPECT_LE(pill.x + pill.width, row.x + row.width + 0.001);
+        EXPECT_DOUBLE_EQ(pill.y + pill.height / 2.0, row.y + row.height / 2.0);
+    }
+    // The strip's last row ends on the column's own bottom edge, level with
+    // the calendar card's.
+    const ui::RectF lastRow = hub.liveTaskRects()[1];
+    const ui::RectF calendar = hub.calendarCardRect();
+    EXPECT_DOUBLE_EQ(lastRow.y + lastRow.height, calendar.y + calendar.height);
+
+    // The pill cancels through the island's activity dispatcher.
+    data.liveTasks[0].actionId = "cancel";
+    view.setIdleHubData(data);
+    view.layoutNow();
+    std::string takenId, takenAction;
+    view.onHubTaskAction = [&](const std::string &id, const std::string &actionId) {
+        takenId = id;
+        takenAction = actionId;
+    };
+    hub.liveTaskCancel(0)->onTaken();
+    EXPECT_EQ(takenId, "download-bayu");
+    EXPECT_EQ(takenAction, "cancel");
+
+    // The empty state's CTA sits under the copy, inside the card, and the
+    // active card's equalizer is gone.
+    IslandIdleHubData empty = data;
+    empty.mediaTitle.clear();
+    empty.liveTasks.clear();
+    view.setIdleHubData(empty);
+    view.layoutNow();
+    const ui::RectF emptyCard = hub.nowPlayingRect();
+    const ui::RectF cta = hub.mediaPlayLast()->geometry();
+    EXPECT_TRUE(hub.mediaPlayLast()->isVisible());
+    EXPECT_FALSE(hub.mediaPlayLast()->labelText().empty());
+    EXPECT_DOUBLE_EQ(cta.height, 21.0);
+    EXPECT_EQ(hub.mediaPlayLast()->pillBorder(), 0x2C4C72u);
+    EXPECT_GE(cta.y, emptyCard.y);
+    EXPECT_LE(cta.y + cta.height, emptyCard.y + emptyCard.height + 0.001);
+    EXPECT_DOUBLE_EQ(hub.mediaEqRect().width, 0.0);
+    EXPECT_TRUE(hub.liveTaskRects().empty());
+}
+
 TEST(IslandHubTabTest, notifTabFilterPillsFilterTheGroupedList)
 {
     testApplication();
