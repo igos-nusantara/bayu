@@ -81,6 +81,17 @@ void IslandActionView::setPrimary(bool primary)
     requestPaint();
 }
 
+void IslandActionView::setMediaControl(bool media, bool primary)
+{
+    m_mediaControl = media;
+    if (media) {
+        m_primary = primary;
+        m_label->setColor(ui::ColorRecipe(primary ? ui::Color::rgb(0xFFFFFFu)
+                                                   : islandTheme().textPrimary));
+    }
+    requestPaint();
+}
+
 void IslandActionView::setIconFile(std::string file)
 {
     m_iconFile = std::move(file);
@@ -123,10 +134,16 @@ void IslandActionView::setStyle(Style style)
         m_label->setVerticallyCentered(true);
         m_label->setColor(ui::ColorRecipe(m_active ? islandText() : islandMutedText()));
         break;
+    case Style::TinyIcon:
+        // The close button paints its own 11 px vector x, so the label hides.
+        m_label->setVisible(false);
+        break;
     case Style::Pill:
     default:
         break;
     }
+    if (style != Style::TinyIcon && m_iconFile.empty())
+        m_label->setVisible(true);
     requestLayout();
     requestPaint();
 }
@@ -380,6 +397,27 @@ void IslandActionView::paint(ui::Painter &painter)
                                         islandSurfaceInk(fill));
             break;
         }
+        case Style::TinyIcon: {
+            // The close button: 1 px islandHairlineSoft ring, textSecondary
+            // 11 px x; whiteA16 fill and white ink on hover/press.
+            const bool lit = isHovered() || m_pressed;
+            const ui::RoundedShape circle{rect.height / 2.0, 0, ui::Corners::Circular};
+            if (lit)
+                painter.drawRoundedRect(rect, circle, islandSurfaceInk(0.16), 1,
+                                        islandSurfaceInk(0.16));
+            else
+                painter.strokeRoundedRect(rect, rect.height / 2.0, islandSurfaceInk(0.07), 1);
+            const double cx = rect.x + rect.width / 2.0;
+            const double cy = rect.y + rect.height / 2.0;
+            ui::Path cross;
+            cross.moveTo(cx - 3.0, cy - 3.0);
+            cross.lineTo(cx + 3.0, cy + 3.0);
+            cross.moveTo(cx + 3.0, cy - 3.0);
+            cross.lineTo(cx - 3.0, cy + 3.0);
+            painter.fillPath(cross.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round),
+                             lit ? ui::Color::rgb(0xFFFFFFu) : islandTheme().textSecondary);
+            break;
+        }
         case Style::Pill:
         default: {
             // The label-sized pill: a solid fill, the label's ink over it by
@@ -410,7 +448,18 @@ void IslandActionView::paint(ui::Painter &painter)
     }
 
     // The round media control, theme glass.
-    if (m_style == Style::Toggle && m_toggleIcon != ToggleIcon::None) {
+    if (m_mediaControl) {
+        // The expanded media card's controls (single.media): the 28 px
+        // play/pause disc in tokMedia (mediaHover on hover) with a white
+        // glyph, and the 26 px skips as whiteA08 discs (whiteA16 on hover)
+        // with textPrimary glyphs.
+        const bool lit = isHovered() || m_pressed;
+        if (m_primary) {
+            painter.fillEllipse(rect, ui::Color::rgb(lit ? kMediaHoverColor : kMediaColor));
+        } else {
+            painter.fillEllipse(rect, islandSurfaceInk(lit ? 0.16 : 0.08));
+        }
+    } else if (m_style == Style::Toggle && m_toggleIcon != ToggleIcon::None) {
         // Circular quick-strip and inline action buttons: a compact disc that
         // lights with the accent when active, centred vector glyph.
         const bool lit = isHovered() || m_pressed;
@@ -449,12 +498,17 @@ void IslandActionView::paint(ui::Painter &painter)
         painter.fillEllipse(rect, islandSurfaceInk(m_pressed ? 0.14 : 0.10));
     }
     if (!m_iconFile.empty()) {
-        const double side = std::min(rect.width, rect.height) * 0.56;
+        const double side = (m_circular && m_mediaControl)
+                ? IslandMetrics::kMediaActionIcon
+                : std::min(rect.width, rect.height) * 0.56;
+        const ui::Color ink = (m_circular && m_mediaControl)
+                ? (m_primary ? ui::Color::rgb(0xFFFFFFu) : islandTheme().textPrimary)
+                : islandText();
         painter.drawSvg(m_iconFile,
                         ui::RectF{rect.x + (rect.width - side) / 2.0,
                                   rect.y + (rect.height - side) / 2.0,
                                   side, side},
-                        islandText());
+                        ink);
     }
     // The hub's month navigation chevrons: crisp round-capped strokes, bright
     // on hover/press so the 24 px target reads as a button.

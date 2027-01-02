@@ -47,6 +47,17 @@ constexpr double kPercentWidth = 44;
 // The collapsed privacy indicators: one 14 px icon per active sensor.
 constexpr double kPrivacyIconSize = 14;
 constexpr double kPrivacyIconGap = 2;
+
+// The expanded media card's 1 px cover-art hairline: added after the artwork
+// ImageView so it paints over the decoded pixels.
+class IslandArtFrame final : public ui::View
+{
+protected:
+    void paint(ui::Painter &painter) override
+    {
+        painter.strokeRoundedRect(localRect(), 10, ui::Color::rgb(0xFFFFFFu).withAlpha(0.12), 1);
+    }
+};
 } // namespace
 
 // --- IslandView ---
@@ -67,6 +78,8 @@ IslandView::IslandView()
     m_art = addChild<ui::ImageView>();
     m_art->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
     m_art->setCornerRadius(10);
+    m_artFrame = addChild<IslandArtFrame>();
+    m_artFrame->setVisible(false);
     // The eyebrow: a small tracked uppercase line above the title (e.g.
     // "NOW PLAYING"), giving the card its typographic hierarchy.
     m_eyebrow = addChild<ui::Label>();
@@ -473,6 +486,8 @@ void IslandView::rebuildContent()
     else if (m_activity.artUrl.starts_with("/"))
         art = m_activity.artUrl;
     m_art->setSource(art);
+    const bool mediaCardStyle = m_activity.category == IslandActivity::Category::Media
+                                && m_expansion == IslandExpansion::Card;
     // The eyebrow: a small tracked uppercase line naming the activity's kind.
     std::string eyebrow;
     switch (m_activity.category) {
@@ -504,7 +519,8 @@ void IslandView::rebuildContent()
         m_subtitle->setColor(ui::ColorRecipe(ui::Color::rgb(kRecordingColor)));
     } else {
         m_subtitle->setText(m_activity.subtitle);
-        m_subtitle->setColor(ui::ColorRecipe(islandMutedText()));
+        m_subtitle->setColor(ui::ColorRecipe(mediaCardStyle ? islandTheme().textSecondary
+                                                             : islandMutedText()));
     }
     if (m_privacyNames.size() == 2 && m_activity.id.rfind("privacy", 0) == 0) {
         const auto detail = [](const std::vector<std::string> &users) {
@@ -531,6 +547,8 @@ void IslandView::rebuildContent()
     // its track length, remaining) timestamps; the other activities show a
     // percent.
     if (m_activity.category == IslandActivity::Category::Media) {
+        m_progress->setFontSize(mediaCardStyle ? IslandMetrics::kMediaCardTimeSize : 11);
+        m_progressRemaining->setFontSize(mediaCardStyle ? IslandMetrics::kMediaCardTimeSize : 11);
         m_progress->setText(islandFormatTime(m_activity.position));
         m_progress->setTextAlignment(ui::Label::TextAlignment::Left);
         m_progress->setColor(ui::ColorRecipe(islandMutedText()));
@@ -541,6 +559,8 @@ void IslandView::rebuildContent()
             m_progressRemaining->setVisible(false);
         }
     } else if (m_activity.kind == IslandActivity::Kind::Progress) {
+        m_progress->setFontSize(11);
+        m_progressRemaining->setFontSize(11);
         char percent[8];
         std::snprintf(percent, sizeof percent, "%d%%", int(std::lround(m_activity.progress)));
         m_progress->setText(percent);
@@ -548,6 +568,8 @@ void IslandView::rebuildContent()
         m_progress->setColor(ui::ColorRecipe(islandText()));
         m_progressRemaining->setVisible(false);
     } else {
+        m_progress->setFontSize(11);
+        m_progressRemaining->setFontSize(11);
         m_progress->setText({});
         m_progress->setColor(ui::ColorRecipe(islandMutedText()));
         m_progressRemaining->setVisible(false);
@@ -557,6 +579,8 @@ void IslandView::rebuildContent()
     // plate over the obsidian shell.
     constexpr uint32_t kPillFill = 0x1B1E28u; // ~7% white over the obsidian shell
     m_overflow->setFill(kPillFill);
+    m_close->setStyle(mediaCardStyle ? IslandActionView::Style::TinyIcon
+                                     : IslandActionView::Style::Pill);
     m_close->setFill(kPillFill);
     m_actionWidths.clear();
     m_actionHeights.clear();
@@ -567,15 +591,16 @@ void IslandView::rebuildContent()
             m_actions[i]->setFill(m_activity.id == "recording" ? kRecordingColor : kPillFill);
             if (m_activity.category == IslandActivity::Category::Media
                 && m_expansion != IslandExpansion::Compact) {
-                // The media controls are round dark glass: the middle one
-                // (play/pause) is the primary with the luminous ring, the
-                // skips flank it, transparent.
+                // The media controls follow single.media: the 28 px
+                // play/pause disc in tokMedia, flanked by 26 px whiteA08
+                // skips.
                 const bool primary = m_activity.actions.size() == 3 && i == 1;
                 m_actions[i]->setCircular(true, primary ? IslandMetrics::kMediaActionHeight
                                                         : IslandMetrics::kMediaActionSmall);
-                m_actions[i]->setPrimary(primary);
+                m_actions[i]->setMediaControl(true, primary);
             } else {
                 m_actions[i]->setCircular(false);
+                m_actions[i]->setMediaControl(false);
                 m_actions[i]->setPrimary(false);
             }
             // The shell's symbolic icons rather than font glyphs, whose
@@ -597,15 +622,19 @@ void IslandView::rebuildContent()
     }
     // Cache the measurements layout() needs every morph tick, so a morph
     // costs no text measuring. Measure the notch title (13 px medium) and the
-    // expanded title (16 px bold) separately, then restore the live state.
+    // expanded title (14.5 px semibold for the media card, 15 px otherwise),
+    // then restore the live state.
+    const double expandedTitleSize = mediaCardStyle ? IslandMetrics::kMediaCardTitleSize
+                                                    : IslandMetrics::kExpandedTitleSize;
+    const int expandedTitleWeight = mediaCardStyle ? 650 : 600;
     m_title->setFontSize(13);
     m_title->setWeight(600);
     m_barTitleSize = m_title->preferredSize();
-    m_title->setFontSize(IslandMetrics::kExpandedTitleSize);
-    m_title->setWeight(600);
+    m_title->setFontSize(expandedTitleSize);
+    m_title->setWeight(expandedTitleWeight);
     m_titleSize = m_title->preferredSize();
-    m_title->setFontSize(m_titleCompact ? 13 : IslandMetrics::kExpandedTitleSize);
-    m_title->setWeight(600);
+    m_title->setFontSize(m_titleCompact ? 13 : expandedTitleSize);
+    m_title->setWeight(m_titleCompact ? 600 : expandedTitleWeight);
     m_eyebrowSize = m_eyebrow->preferredSize();
     resetMarquee();
     // The media visualizer pulses while the activity wants continuous frames

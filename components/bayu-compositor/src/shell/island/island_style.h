@@ -84,13 +84,24 @@ struct IslandMetrics
     // it reads as a physical Dynamic Island, not flat tray stats.
     static constexpr double kCollapsedDip = 5;
     static constexpr double kCollapsedHeight = kDockPanelHeight + kCollapsedDip; // 37
-    // The expanded media card: a sleek horizontal docked notch (aspect
-    // ratio >= 2.2x, content width 380–440 px, height 136–168 px for media
-    // only) that grows vertically for compact active-task rows, capped at
-    // kExpandedMaxHeight.
+    // The expanded media card: the single.media spec card — 440 px wide and
+    // 133 px tall (padding 15/18, header 52, gap 11, scrubber 5 + gap 7 +
+    // control row 28), growing by 34 px task rows (gap 6) after an 11 px shell
+    // gap, capped at kExpandedMaxHeight.
     static constexpr double kExpandedWidth = 440;
-    static constexpr double kExpandedHeight = 144;
+    static constexpr double kExpandedHeight = 133;
     static constexpr double kExpandedMaxHeight = 260;
+    static constexpr double kMediaCardPadH = 18;
+    static constexpr double kMediaCardPadV = 15;
+    static constexpr double kMediaCardGap = 11;
+    static constexpr double kMediaCardBottomRadius = 18;
+    static constexpr double kMediaCardArt = 52;
+    static constexpr double kMediaCardClose = 20;
+    static constexpr double kMediaCardProgressHeight = 5;
+    static constexpr double kMediaCardTitleSize = 14.5;
+    static constexpr double kMediaCardTimeSize = 10.5;
+    static constexpr double kMediaTaskRowHeight = 34;
+    static constexpr double kMediaTaskRowGap = 6;
     // Concave shoulder fillets curving inward from y = 0 (10–12 px) and large
     // convex bottom corners (14–16 px, harmonized with Pitaloka's radius
     // tokens). Shared by the collapsed notch and the expanded card.
@@ -144,9 +155,12 @@ struct IslandMetrics
     // The expanded card's album art is the hero: a 48 px rounded square.
     static constexpr double kExpandedIconSize = 48;
     static constexpr double kActionHeight = 26;
-    // The media card's controls: 32 px round hit targets, 18 px vector glyphs.
-    static constexpr double kMediaActionHeight = 32;
-    static constexpr double kMediaActionSmall = 32;
+    // The media card's controls: 26 px skip buttons flanking a 28 px
+    // play/pause disc, 6 px apart, with 12 px vector glyphs.
+    static constexpr double kMediaActionHeight = 28;
+    static constexpr double kMediaActionSmall = 26;
+    static constexpr double kMediaActionGap = 6;
+    static constexpr double kMediaActionIcon = 12;
     // The expanded media title/artist type sizes and compact task rows.
     static constexpr double kExpandedTitleSize = 15;
     static constexpr double kExpandedArtistSize = 12;
@@ -409,11 +423,10 @@ inline double islandExpandedMediaHeight(size_t taskRows)
     const size_t rows = std::min(taskRows, size_t(IslandMetrics::kMaxExpandedTaskRows));
     if (rows == 0)
         return IslandMetrics::kExpandedHeight;
-    // The divider plus one 36 px row with its 4 px gap needs 55 px below the
-    // media-only card; every further row adds its own 40 px step.
-    const double height = IslandMetrics::kExpandedHeight + 55.0
-                         + double(rows - 1) * (IslandMetrics::kExpandedTaskRowHeight
-                                                + IslandMetrics::kExpandedTaskRowGap);
+    // The shell gap (11) then 34 px task rows 6 px apart.
+    const double height = IslandMetrics::kExpandedHeight + IslandMetrics::kMediaCardGap
+                         + double(rows) * IslandMetrics::kMediaTaskRowHeight
+                         + double(rows - 1) * IslandMetrics::kMediaTaskRowGap;
     return std::min(height, IslandMetrics::kExpandedMaxHeight);
 }
 
@@ -556,8 +569,13 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
                              IslandMetrics::kMinCollapsedWidth, IslandMetrics::kMaxCollapsedWidth);
     const double height = expanded ? islandExpandedHeight(activity, taskRows) : IslandMetrics::kCollapsedHeight;
     // The morph's single radius is the bottom radius; the shoulders are fixed
-    // in buildDockedIslandPath. Both states share the docked notch silhouette.
-    const double radius = expanded ? IslandMetrics::kExpandedBottomRadius : IslandMetrics::kCollapsedBottomRadius;
+    // in buildDockedIslandPath. Both states share the docked notch silhouette;
+    // the expanded media card uses the spec's 18 px bottom corners.
+    const double radius = expanded
+            ? (activity.category == IslandActivity::Category::Media
+                       ? IslandMetrics::kMediaCardBottomRadius
+                       : IslandMetrics::kExpandedBottomRadius)
+            : IslandMetrics::kCollapsedBottomRadius;
     return IslandGeometry{width, height, radius};
 }
 

@@ -29,6 +29,8 @@ inline constexpr uint32_t kFileCopyColor = 0xA78BFAu;         // violet
 inline constexpr uint32_t kDndColor = 0x818CF8u;              // DND indigo (tokDnd)
 inline constexpr uint32_t kWarningColor = 0xF59E0Bu;          // amber
 inline constexpr uint32_t kErrorColor = 0xEF4444u;            // red
+inline constexpr uint32_t kMediaColor = 0x3584E4u;            // tokMedia
+inline constexpr uint32_t kMediaHoverColor = 0x4A94EEu;       // mediaHover
 
 struct IslandTheme
 {

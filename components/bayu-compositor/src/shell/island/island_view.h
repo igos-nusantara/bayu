@@ -60,6 +60,10 @@ public:
     // The current scrubber track rect in view coordinates (empty when the
     // activity has no scrubber). Lets tests and automation target the bar.
     ui::RectF scrubberRect() const { return m_progressRect; }
+    // The expanded media card's 20x13 equalizer rect (empty when not media).
+    ui::RectF mediaEqRect() const { return m_mediaEqRect; }
+    // The title label's laid-out slot (the media card ellipsis viewport).
+    ui::RectF titleRect() const { return m_titleClip ? m_titleClip->geometry() : ui::RectF{}; }
     // The expanded media card has no sine-wave visualizer; kept empty for
     // the existing hit-zone query so callers can assert it is inert.
     ui::RectF visualizerRect() const { return m_visualizerRect; }
@@ -260,6 +264,8 @@ private:
 
     // The content's views and what paint() needs from layout().
     ui::ImageView *m_art = nullptr;
+    // The expanded media card's 1 px artwork hairline, drawn over the ImageView.
+    ui::View *m_artFrame = nullptr;
     ui::Label *m_eyebrow = nullptr;
     // The title's clipping viewport: the label inside is full title width and
     // slides horizontally as the marquee; the viewport itself is positioned by
@@ -300,7 +306,9 @@ private:
     std::vector<IslandBarItem> m_expandedTaskItems;
     std::vector<ui::RectF> m_expandedTaskRings;
     std::vector<ui::RectF> m_expandedTaskBars;
+    std::vector<ui::RectF> m_expandedTaskRows;
     ui::RectF m_expandedTaskDivider;
+    ui::RectF m_mediaEqRect;
     std::vector<ui::Label *> m_taskTitles;
     std::vector<ui::Label *> m_taskPercents;
     // The persistent clock+date chip beside a running task (collapsed pill,

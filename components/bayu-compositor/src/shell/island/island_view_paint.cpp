@@ -500,11 +500,15 @@ void IslandView::paint(ui::Painter &painter)
         const IslandTheme theme = islandTheme();
         painter.save();
         painter.multiplyOpacity(m_morphProgress);
-        painter.fillRect(m_expandedTaskDivider, islandSurfaceInk(0.10));
         for (size_t i = 0; i < m_expandedTaskItems.size() && i < m_expandedTaskRings.size(); ++i) {
             const IslandBarItem &item = m_expandedTaskItems[i];
             if (!item.activity)
                 continue;
+            if (i < m_expandedTaskRows.size()) {
+                painter.drawRoundedRect(m_expandedTaskRows[i],
+                                        ui::RoundedShape{10, 0, ui::Corners::Circular},
+                                        islandSurfaceInk(0.048), 1, islandSurfaceInk(0.07));
+            }
             const ui::RectF ringRect = m_expandedTaskRings[i];
             paintProgressRing(painter, ringRect, item.activity->progress, theme, 1.0);
             ui::Color semantic;
@@ -523,6 +527,27 @@ void IslandView::paint(ui::Painter &painter)
                                              bar.height / 2.0, hasSemantic ? semantic : islandAccent());
                 }
             }
+        }
+        painter.restore();
+    }
+
+    // The expanded media header's 20x13 equalizer: four 3 px bars in the
+    // token's blue gradient, right-aligned before the close/clock controls.
+    if (mediaCard && m_morphProgress > 0.05 && m_mediaEqRect.width > 0) {
+        painter.save();
+        painter.multiplyOpacity(m_morphProgress);
+        static constexpr double kEqBars[4] = {5, 12, 7, 10};
+        ui::LinearGradient eqGradient;
+        eqGradient.start = {0, m_mediaEqRect.y};
+        eqGradient.end = {0, m_mediaEqRect.y + m_mediaEqRect.height};
+        eqGradient.stops = {{0.0, ui::Color::rgb(0x60A5FAu)},
+                            {1.0, ui::Color::rgb(kMediaColor)}};
+        for (int bar = 0; bar < 4; ++bar) {
+            const double h = kEqBars[bar];
+            painter.fillRoundedRect(ui::RectF{m_mediaEqRect.x + bar * 5,
+                                              m_mediaEqRect.y + m_mediaEqRect.height - h,
+                                              3, h},
+                                    1.5, eqGradient);
         }
         painter.restore();
     }
@@ -573,15 +598,30 @@ void IslandView::paint(ui::Painter &painter)
             const ui::RectF tile = m_iconRect;
             painter.save();
             painter.multiplyOpacity(m_morphProgress);
+            // The art shadow (0 6px 16px rgba(0,0,0,0.42)) belongs to the
+            // spec's artwork box, so the fallback tile casts the same shadow.
+            painter.drawShadow(tile, 10, 5, ui::Color::rgb(0x000000u).withAlpha(0.42), {0, 6});
             const ui::Color tileFill = ui::Color::rgb(0x161A28u).withAlpha(0.92);
             painter.fillRoundedRect(tile, 10, tileFill);
-            painter.strokeRoundedRect(tile, 10, islandSurfaceInk(0.10), 1);
+            painter.strokeRoundedRect(tile, 10, islandSurfaceInk(0.12), 1);
             const std::string note = panel::artwork("media-cover", islandDark());
             if (!note.empty()) {
                 const double side = std::min(tile.width, tile.height) * 0.58;
                 const ui::RectF noteRect{tile.x + (tile.width - side) / 2.0,
                                           tile.y + (tile.height - side) / 2.0, side, side};
                 painter.drawSvg(note, noteRect, islandAccent());
+            } else {
+                // Vector fallback when the symbolic asset is missing: a pair
+                // of beamed music notes centred in the tile.
+                const double cx = tile.x + tile.width / 2.0;
+                const double cy = tile.y + tile.height / 2.0;
+                const ui::Color ink = islandAccent();
+                const double s = std::clamp(tile.width / 52.0, 0.7, 1.3);
+                painter.fillEllipse(ui::RectF{cx - 13 * s, cy + 6 * s, 7 * s, 5.2 * s}, ink);
+                painter.fillEllipse(ui::RectF{cx + 3 * s, cy + 2 * s, 7 * s, 5.2 * s}, ink);
+                painter.fillRect(ui::RectF{cx - 7 * s, cy - 12 * s, 2 * s, 20 * s}, ink);
+                painter.fillRect(ui::RectF{cx + 9 * s, cy - 16 * s, 2 * s, 20 * s}, ink);
+                painter.fillRect(ui::RectF{cx - 7 * s, cy - 12 * s, 18 * s, 3 * s}, ink);
             }
             painter.restore();
         } else if (m_art->source().empty()) {
@@ -596,13 +636,16 @@ void IslandView::paint(ui::Painter &painter)
         painter.multiplyOpacity(m_morphProgress);
         const double r = IslandMetrics::kProgressHeight / 2.0;
         // The track follows the theme's surface ink so it stays visible in
-        // both light and dark themes.
-        const ui::Color track = islandSurfaceInk(0.18);
+        // both light and dark themes; the media card uses islandTrack (0.15).
+        const ui::Color track = islandSurfaceInk(mediaCard ? 0.15 : 0.18);
         painter.drawRoundedRect(m_progressRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, track);
         const double fill = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
         const ui::RectF fillRect{m_progressRect.x, m_progressRect.y, m_progressRect.width * fill,
                                  m_progressRect.height};
-        if (mediaCard || m_activity.levelHud) {
+        if (mediaCard) {
+            // single.media scrubber fill: solid tokMedia, 5 px pill track.
+            painter.fillRoundedRect(fillRect, r, ui::Color::rgb(kMediaColor));
+        } else if (m_activity.levelHud) {
             const ui::Color accent = islandAccent();
             ui::LinearGradient grad;
             grad.start = {m_progressRect.x, 0};

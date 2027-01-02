@@ -47,6 +47,11 @@ public:
     // gradient ring. The secondary controls (skip) are transparent with a
     // subtle hover disc. Defaults to false.
     void setPrimary(bool primary);
+    // The expanded media card's circular controls (single.media spec):
+    // 26 px skip discs filled whiteA08 / whiteA16 on hover, and the 28 px
+    // play/pause disc filled tokMedia / mediaHover, white glyphs. When false
+    // the circular control keeps its existing theme-glass look.
+    void setMediaControl(bool media, bool primary = false);
     // An SVG icon file drawn in place of the label. The media controls use the
     // shell's symbolic icons rather than font glyphs, whose coverage varies by
     // font (the play/pause/skip glyphs are missing from many).
@@ -57,8 +62,9 @@ public:
     // surfaces (10 px / 12 px corners, translucent fill + hairline border);
     // Ghost is a borderless text button (a subtle pill only on hover).
     // Segmented is the hub top bar's tab: transparent until active, then a
-    // white glass pill inside the capsule drawn by the island.
-    enum class Style { Pill, Card, Toggle, Ghost, Segmented };
+    // white glass pill inside the capsule drawn by the island. TinyIcon is the
+    // expanded media card's 20 px hairline close button with an 11 px x.
+    enum class Style { Pill, Card, Toggle, Ghost, Segmented, TinyIcon };
     void setStyle(Style style);
     // Whether a Toggle-style button is on: lit with its cyan accent fill and a
     // glowing accent border instead of the resting translucent surface.
@@ -120,6 +126,7 @@ private:
     bool m_circular = false;
     double m_diameter = 36;
     bool m_primary = false;
+    bool m_mediaControl = false;
     std::string m_iconFile;
     bool m_pressed = false;
     Style m_style = Style::Pill;

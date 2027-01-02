@@ -336,19 +336,28 @@ void IslandView::computeGeometry()
         m_expandedGeometry = islandGeometryFor(compact, true, titleWidth);
     } else {
         m_expandedGeometry = islandGeometryFor(m_activity, true, titleWidth, expandedTaskCount());
+        // single.media width: min(440px, 94vw).
+        if (m_activity.category == IslandActivity::Category::Media && m_availableWidth > 0)
+            m_expandedGeometry.width = std::min(m_expandedGeometry.width,
+                                                m_availableWidth * 0.94);
     }
 }
 
 void IslandView::updateGeometry(bool animate)
 {
-    // Collapsed titles use the 13 px medium notch type; expanded cards keep
-    // the 16 px bold title.
+    // Collapsed titles use the 13 px medium notch type; the expanded media
+    // card uses 14.5 px semibold (single.media), other cards 15 px.
     const bool compactTitle = !m_expanded;
+    const bool mediaExpanded = m_activity.category == IslandActivity::Category::Media
+                               && m_expansion == IslandExpansion::Card;
     if (compactTitle != m_titleCompact) {
         m_titleCompact = compactTitle;
         m_title->setFontSize(compactTitle ? 13 : IslandMetrics::kExpandedTitleSize);
         m_title->setWeight(600);
     }
+    m_title->setFontSize(compactTitle ? 13 : (mediaExpanded ? IslandMetrics::kMediaCardTitleSize
+                                                              : IslandMetrics::kExpandedTitleSize));
+    m_title->setWeight(compactTitle ? 600 : (mediaExpanded ? 650 : 600));
     refreshBarPlan();
     computeGeometry();
     const double target = m_expanded ? 1.0 : 0.0;
@@ -605,88 +614,106 @@ void IslandView::layout()
     m_expandedTaskItems.clear();
     m_expandedTaskRings.clear();
     m_expandedTaskBars.clear();
+    m_expandedTaskRows.clear();
     m_expandedTaskDivider = {};
+    m_mediaEqRect = {};
 
     if (mediaCard) {
-        // The editorial horizontal card: album art + title/artist on the top
-        // row, a thin scrubber flanked by elapsed/total time, centered 32 px
-        // controls, and compact active-task rows stacked under a hairline.
-        const double padH = IslandMetrics::kContentPaddingH;
-        const double padV = IslandMetrics::kContentPaddingV;
+        // single.media: padding 15/18, header with a 52 px cover, 14.5 px
+        // title / 12 px secondary artist, 20 px hairline close, 20x13 EQ;
+        // 5 px full-width scrubber, then the 28 px control row with elapsed
+        // and duration at the edges and 26/28/26 controls in the middle;
+        // 34 px live-task rows (6 px gap) after an 11 px shell gap.
+        const double padH = IslandMetrics::kMediaCardPadH;
+        const double padV = IslandMetrics::kMediaCardPadV;
         const double contentW = rect.width - 2 * padH;
         const double topY = padV;
-        const double eIcon = IslandMetrics::kExpandedIconSize;
+        const double eIcon = IslandMetrics::kMediaCardArt;
 
-        // Top row: album art, title (15 px medium) + artist (12 px), with the
-        // persistent clock chip and close button anchored at the right.
         const double artistH = hasSubtitle ? kSubtitleHeight : 0;
-        const double textStack = titleHeight + (hasSubtitle ? 4 : 0) + artistH;
+        const double titleArtistGap = hasSubtitle ? 2.0 : 0.0;
+        const double textStack = titleHeight + titleArtistGap + artistH;
         const double topRowH = std::max(eIcon, textStack);
         eIconRect = {padH, topY + (topRowH - eIcon) / 2.0, eIcon, eIcon};
-        eCloseRect = {rect.width - padH - kCloseSize, topY + (topRowH - kCloseSize) / 2.0,
-                       kCloseSize, kCloseSize};
-        double rightReserved = kCloseSize + kTitleCloseGap;
+
+        const double closeSide = IslandMetrics::kMediaCardClose;
+        eCloseRect = {rect.width - padH - closeSide, topY + (topRowH - closeSide) / 2.0,
+                       closeSide, closeSide};
+        double rightBoundary = eCloseRect.x;
         if (showClockChip) {
             const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
-            eClockRect = {eCloseRect.x - kTitleCloseGap - m_clockSize.width,
+            eClockRect = {rightBoundary - kTitleCloseGap - m_clockSize.width,
                            topY + (topRowH - clockH) / 2.0, m_clockSize.width, clockH};
-            rightReserved += m_clockSize.width + kTitleCloseGap;
+            rightBoundary = eClockRect.x;
         }
-        const double textX = padH + eIcon + 12;
-        const double textW = std::max(0.0, rect.width - padH - textX - rightReserved);
+        // The 20x13 equalizer sits at the header's right, clear of the title.
+        constexpr double kEqWidth = 20;
+        constexpr double kEqHeight = 13;
+        const double eqX = rightBoundary - kTitleCloseGap - kEqWidth;
+        m_mediaEqRect = {eqX, topY + (topRowH - kEqHeight) / 2.0, kEqWidth, kEqHeight};
+        rightBoundary = eqX;
+
+        const double headerGap = 12;
+        const double textX = padH + eIcon + headerGap;
+        const double textW = std::max(0.0, rightBoundary - headerGap - textX);
         double ty = topY + (topRowH - textStack) / 2.0;
         eTitleRect = {textX, ty, textW, titleHeight};
-        ty += titleHeight + (hasSubtitle ? 4 : 0);
+        ty += titleHeight + titleArtistGap;
         eSubtitleRect = {textX, ty, textW, artistH};
         eEyebrowRect = ui::RectF{};
 
-        // Middle row: thin 4 px scrubber flanked by tabular elapsed/total time.
-        const double scrubRowY = topY + topRowH + 12;
-        eElapsedRect = {padH, scrubRowY, kPercentWidth, kSubtitleHeight};
-        eProgressRect = {padH + kPercentWidth + 8,
-                          scrubRowY + (kSubtitleHeight - IslandMetrics::kProgressHeight) / 2.0,
-                          std::max(0.0, contentW - 2 * (kPercentWidth + 8)),
-                          IslandMetrics::kProgressHeight};
-        eRemainingRect = {rect.width - padH - kPercentWidth, scrubRowY,
-                           kPercentWidth, kSubtitleHeight};
+        // Full-width 5 px scrubber, 7 px above the control row.
+        const double controlsTop = topY + topRowH + IslandMetrics::kMediaCardGap;
+        eProgressRect = {padH, controlsTop, std::max(0.0, contentW),
+                          IslandMetrics::kMediaCardProgressHeight};
+        const double controlRowY = controlsTop + IslandMetrics::kMediaCardProgressHeight + 7;
+        const double controlRowH = IslandMetrics::kMediaActionHeight;
+        const double timeY = controlRowY + (controlRowH - kSubtitleHeight) / 2.0;
+        eElapsedRect = {padH, timeY, kPercentWidth, kSubtitleHeight};
+        eRemainingRect = {rect.width - padH - kPercentWidth, timeY, kPercentWidth, kSubtitleHeight};
 
-        // Controls row: 32 px hit targets, centered as a group.
+        // Centred control group: 26 px skips, 28 px play/pause, 6 px gaps.
         double controlsW = 0;
         for (size_t i = 0; i < m_actions.size(); ++i)
             if (m_actionWidths[i] > 0)
-                controlsW += m_actionWidths[i] + kActionGap;
+                controlsW += m_actionWidths[i] + IslandMetrics::kMediaActionGap;
         if (controlsW > 0)
-            controlsW -= kActionGap;
+            controlsW -= IslandMetrics::kMediaActionGap;
         double cx = padH + (contentW - controlsW) / 2.0;
-        const double controlsY = scrubRowY + kSubtitleHeight + 10;
         for (size_t i = 0; i < m_actions.size(); ++i) {
             if (m_actionWidths[i] > 0) {
                 const double h = m_actionHeights[i];
-                eActionRects.push_back({cx, controlsY + (IslandMetrics::kMediaActionHeight - h) / 2.0,
+                eActionRects.push_back({cx, controlRowY + (controlRowH - h) / 2.0,
                                         m_actionWidths[i], h});
-                cx += m_actionWidths[i] + kActionGap;
+                cx += m_actionWidths[i] + IslandMetrics::kMediaActionGap;
             }
         }
 
-        // Compact active-task rows under a hairline: 18 px ring with icon,
-        // title, tabular percent and a thin progress bar.
+        // Live-task rows: 34 px surface, 10 px side padding, 6 px gap, after
+        // the 11 px shell gap below the controls.
         m_expandedTaskItems = islandExpandedTaskItems(
                 m_slots, size_t(IslandMetrics::kMaxExpandedTaskRows));
+        m_expandedTaskRows.clear();
         if (!m_expandedTaskItems.empty()) {
-            const double controlsBottom = controlsY + IslandMetrics::kMediaActionHeight;
-            m_expandedTaskDivider = {padH, controlsBottom + 6, contentW, 1};
-            double rowY = controlsBottom + 6 + 1 + 6;
+            const double controlsBottom = controlRowY + controlRowH;
+            double rowY = controlsBottom + IslandMetrics::kMediaCardGap;
+            constexpr double kRowPadX = 10;
             constexpr double kTaskRing = 18;
             constexpr double kTaskPercentW = 40;
             constexpr double kTaskIconGap = 10;
             for (size_t i = 0; i < m_expandedTaskItems.size(); ++i) {
-                const ui::RectF ringRect{padH, rowY + (IslandMetrics::kExpandedTaskRowHeight - kTaskRing) / 2.0,
+                m_expandedTaskRows.push_back({padH, rowY, contentW,
+                                              IslandMetrics::kMediaTaskRowHeight});
+                const ui::RectF ringRect{padH + kRowPadX,
+                                          rowY + (IslandMetrics::kMediaTaskRowHeight - kTaskRing) / 2.0,
                                           kTaskRing, kTaskRing};
                 m_expandedTaskRings.push_back(ringRect);
+                const double barW = std::max(0.0, contentW - 2 * kRowPadX - kTaskRing
+                                                             - kTaskIconGap - kTaskPercentW - 4);
                 m_expandedTaskBars.push_back({ringRect.x + kTaskRing + kTaskIconGap,
-                                               rowY + IslandMetrics::kExpandedTaskRowHeight - 12,
-                                               std::max(0.0, contentW - kTaskRing - kTaskIconGap), 2});
-                rowY += IslandMetrics::kExpandedTaskRowHeight + IslandMetrics::kExpandedTaskRowGap;
+                                               rowY + IslandMetrics::kMediaTaskRowHeight - 6,
+                                               barW, 2});
+                rowY += IslandMetrics::kMediaTaskRowHeight + IslandMetrics::kMediaTaskRowGap;
             }
         }
     } else if (privacyCard) {
@@ -785,13 +812,22 @@ void IslandView::layout()
     m_art->setGeometry(m_iconRect);
     m_art->setSourceSize({m_iconRect.width, m_iconRect.height});
     m_art->setOpacity(titleFadeOut ? 1 - p : 1);
+    if (m_artFrame) {
+        m_artFrame->setGeometry(m_iconRect);
+        m_artFrame->setVisible(mediaCard && p > 0.05);
+        m_artFrame->setOpacity(mediaCard ? p : 0);
+    }
+    const bool mediaExpanded = mediaCard && m_expanded;
+    m_title->setElide(mediaExpanded ? ui::Label::Elide::Right
+                                    : (m_barTitleElide ? ui::Label::Elide::Right
+                                                       : ui::Label::Elide::None));
     m_titleClip->setVisible(showTitle);
     m_titleClip->setOpacity(showTitle ? (titleFadeOut ? 1 - p : 1) : 0);
     m_titleClip->setGeometry(lerpRect(cTitleRect, eTitleRect, p));
     // The title scrolls only when its visible slot is narrower than the text.
-    // The drawer, the idle hub and the idle pill (two-tier clock labels) hide
-    // the card's marquee, so it rests there.
-    if (drawer || idleHub || !showTitle || m_barTitleElide
+    // The drawer, the idle hub, the idle pill (two-tier clock labels) and the
+    // expanded media card (single.media ellipsizes) hide the card's marquee.
+    if (drawer || idleHub || !showTitle || m_barTitleElide || mediaExpanded
         || (!m_expanded && hasTasks && !hasMediaChip)) {
         if (m_marqueeActive) {
             m_marqueeActive = false;
@@ -803,8 +839,10 @@ void IslandView::layout()
         updateMarquee(m_expanded ? eTitleRect.width : collapsedTitleW);
     }
     const double activeTitleHeight = m_titleCompact ? barTitleHeight : titleHeight;
-    // The elided dense chip gives the label its viewport, not the full title.
-    const double laidTitleWidth = (!m_expanded && m_barTitleElide) ? collapsedTitleW : titleWidth;
+    // The elided dense chip and the expanded media card give the label their
+    // viewport width; otherwise it lays out at its full title width.
+    const double laidTitleWidth = mediaExpanded ? eTitleRect.width
+            : ((!m_expanded && m_barTitleElide) ? collapsedTitleW : titleWidth);
     m_title->setGeometry({-m_marqueeOffset, 0, laidTitleWidth, activeTitleHeight});
     // The edge fade lives inside the label now: armed only while the marquee
     // actually scrolls (a static title skips the layer entirely), over the
@@ -864,15 +902,24 @@ void IslandView::layout()
         m_taskPercents[i]->setOpacity(shown ? cardFade : 0);
         if (shown) {
             const ui::RectF ring = m_expandedTaskRings[i];
+            constexpr double kRowPadX = 10;
             constexpr double kTaskPercentW = 40;
             constexpr double kTaskIconGap = 10;
-            const double contentW = rect.width - 2 * IslandMetrics::kContentPaddingH;
+            const double contentW = rect.width - 2 * IslandMetrics::kMediaCardPadH;
             const double titleX = ring.x + ring.width + kTaskIconGap;
-            const double titleW = std::max(0.0, contentW - ring.width - kTaskIconGap - kTaskPercentW - 4);
-            const double textY = ring.y + (ring.height - kSubtitleHeight) / 2.0;
+            const double titleW = std::max(0.0, contentW - 2 * kRowPadX - ring.width
+                                                        - kTaskIconGap - kTaskPercentW - 4);
+            // Lift the title 1 px and keep the bar at the row bottom so
+            // descenders (y, g) have 4 px of breathing room above it.
+            const double textY = ring.y + (ring.height - kSubtitleHeight) / 2.0 - 1.0;
             m_taskTitles[i]->setGeometry({titleX, textY, titleW, kSubtitleHeight});
-            m_taskPercents[i]->setGeometry({rect.width - IslandMetrics::kContentPaddingH - kTaskPercentW,
-                                              textY, kTaskPercentW, kSubtitleHeight});
+            m_taskPercents[i]->setGeometry({rect.width - IslandMetrics::kMediaCardPadH - kRowPadX
+                                                    - kTaskPercentW, textY, kTaskPercentW, kSubtitleHeight});
+            if (i < m_expandedTaskItems.size()) {
+                ui::Color semantic;
+                const ui::Color *color = islandTaskSemantic(m_expandedTaskItems[i], semantic);
+                m_taskPercents[i]->setColor(ui::ColorRecipe(color ? *color : islandAccent()));
+            }
         }
     }
 

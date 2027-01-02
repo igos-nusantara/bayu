@@ -12,7 +12,9 @@
 #include "ui/application.h"
 #include "ui/event.h"
 #include "ui/keys.h"
+#include "ui/test_input.h"
 #include "ui/view.h"
+#include "ui/window.h"
 
 #include <algorithm>
 #include <functional>
@@ -343,22 +345,27 @@ TEST(IslandStyleTest, mediaCardIsTheFixedThreeColumnHeight)
     media.actions.push_back({"▶", "", "media-play"});
     media.actions.push_back({"⏭", "", "media-next"});
 
-    // The media card is the sleek horizontal editorial layout: 380–440 px
-    // inner content, 136–168 px tall, at least 2.2x as wide as it is tall.
+    // single.media: 440 px wide, 133 px tall (padding 15/18, header 52,
+    // gap 11, scrubber 5 + gap 7 + control row 28), 26/28/26 controls and
+    // 18 px bottom corners.
     EXPECT_DOUBLE_EQ(islandExpandedHeight(media), IslandMetrics::kExpandedHeight);
-    EXPECT_EQ(IslandMetrics::kExpandedHeight, 144.0);
+    EXPECT_EQ(IslandMetrics::kExpandedHeight, 133.0);
     EXPECT_EQ(IslandMetrics::kExpandedWidth, 440.0);
-    EXPECT_GE(IslandMetrics::kExpandedWidth, 380.0);
-    EXPECT_LE(IslandMetrics::kExpandedWidth, 440.0);
-    EXPECT_GE(IslandMetrics::kExpandedHeight, 136.0);
-    EXPECT_LE(IslandMetrics::kExpandedHeight, 168.0);
-    EXPECT_GE(IslandMetrics::kExpandedWidth / IslandMetrics::kExpandedHeight, 2.2);
-    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaActionHeight, 32.0);
-    EXPECT_GE(IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kContentPaddingH, 380.0);
-    EXPECT_LE(IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kContentPaddingH, 440.0);
-    // The media-only card keeps the >= 2.2x band above; the 2-task card is
-    // deliberately taller (it stacks a compact task row), capped by
-    // kExpandedMaxHeight.
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaCardPadH, 18.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaCardPadV, 15.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaCardGap, 11.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaCardArt, 52.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaCardClose, 20.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaCardProgressHeight, 5.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaActionHeight, 28.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaActionSmall, 26.0);
+    EXPECT_DOUBLE_EQ(IslandMetrics::kMediaActionGap, 6.0);
+    const IslandGeometry card = islandGeometryFor(media, true, 80.0);
+    EXPECT_DOUBLE_EQ(card.radius, 18.0);
+    // The media-only card keeps the >= 2.2x band above; two task rows add the
+    // 11 px shell gap + 34 + 6 + 34 px, capped by kExpandedMaxHeight.
+    EXPECT_DOUBLE_EQ(islandExpandedMediaHeight(1), 178.0);
+    EXPECT_DOUBLE_EQ(islandExpandedMediaHeight(2), 218.0);
     EXPECT_LE(islandExpandedMediaHeight(2), IslandMetrics::kExpandedMaxHeight);
 }
 
@@ -965,6 +972,19 @@ TEST(IslandPointerTest, MediaControlsAreHitTargetsAndCarryActionIds)
     }
     // Close + previous + play/pause + next.
     ASSERT_EQ(live.size(), 4u);
+    std::vector<double> widths;
+    for (const auto *action : live)
+        widths.push_back(action->geometry().width);
+    EXPECT_NE(std::find(widths.begin(), widths.end(), 20.0), widths.end()); // close
+    EXPECT_EQ(std::count(widths.begin(), widths.end(), 26.0), 2);           // prev/next
+    EXPECT_NE(std::find(widths.begin(), widths.end(), 28.0), widths.end()); // play/pause
+    // single.media scrubber: 5 px full-width track inside the 18 px padding.
+    const ui::RectF bar = view.scrubberRect();
+    EXPECT_DOUBLE_EQ(bar.height, 5.0);
+    EXPECT_DOUBLE_EQ(bar.x, IslandMetrics::kMediaCardPadH);
+    EXPECT_DOUBLE_EQ(bar.width, IslandMetrics::kExpandedWidth - 2 * IslandMetrics::kMediaCardPadH);
+    EXPECT_DOUBLE_EQ(view.mediaEqRect().width, 20.0);
+    EXPECT_DOUBLE_EQ(view.mediaEqRect().height, 13.0);
 
     // The controls are the only accepting child views (labels do not take
     // pointer input), so their hit zones must be disjoint and their centres
@@ -989,6 +1009,61 @@ TEST(IslandPointerTest, MediaControlsAreHitTargetsAndCarryActionIds)
         }
     }
 
+    // Header/controls layout: title, 20x13 EQ, 20 px close, 5 px scrubber and
+    // the 26/28/26 controls are all inside the card and pairwise disjoint.
+    const IslandActionView *closeAction = nullptr;
+    const IslandActionView *prevAction = nullptr;
+    const IslandActionView *playAction = nullptr;
+    const IslandActionView *nextAction = nullptr;
+    for (const auto *action : live) {
+        const double w = action->geometry().width;
+        if (w == 20.0)
+            closeAction = action;
+        else if (w == 28.0)
+            playAction = action;
+        else if (w == 26.0) {
+            if (!prevAction || action->geometry().x < prevAction->geometry().x)
+                prevAction = action;
+            if (!nextAction || action->geometry().x > nextAction->geometry().x)
+                nextAction = action;
+        }
+    }
+    ASSERT_NE(closeAction, nullptr);
+    ASSERT_NE(prevAction, nullptr);
+    ASSERT_NE(playAction, nullptr);
+    ASSERT_NE(nextAction, nullptr);
+    const ui::RectF cardBounds{0, 0, IslandMetrics::kExpandedWidth, IslandMetrics::kExpandedHeight};
+    const ui::RectF title = view.titleRect();
+    const ui::RectF eq = view.mediaEqRect();
+    ASSERT_GT(title.width, 0.0);
+    ASSERT_GT(title.height, 0.0);
+    ASSERT_DOUBLE_EQ(eq.width, 20.0);
+    ASSERT_DOUBLE_EQ(eq.height, 13.0);
+    const std::vector<std::pair<std::string, ui::RectF>> regions = {
+        {"title", title},
+        {"eq", eq},
+        {"close", closeAction->geometry()},
+        {"scrubber", bar},
+        {"prev", prevAction->geometry()},
+        {"play", playAction->geometry()},
+        {"next", nextAction->geometry()},
+    };
+    const auto disjoint = [](const ui::RectF &a, const ui::RectF &b) {
+        return a.x >= b.x + b.width || b.x >= a.x + a.width
+            || a.y >= b.y + b.height || b.y >= a.y + a.height;
+    };
+    for (size_t i = 0; i < regions.size(); ++i) {
+        const ui::RectF &r = regions[i].second;
+        EXPECT_TRUE(contains(cardBounds, {r.x, r.y}))
+                << regions[i].first << " starts outside the card";
+        EXPECT_LE(r.x + r.width, cardBounds.width + 0.01) << regions[i].first;
+        EXPECT_LE(r.y + r.height, cardBounds.height + 0.01) << regions[i].first;
+        for (size_t j = i + 1; j < regions.size(); ++j) {
+            EXPECT_TRUE(disjoint(r, regions[j].second))
+                    << regions[i].first << " overlaps " << regions[j].first;
+        }
+    }
+
     // Release each control the way IslandActionView does; the wired ids must
     // reach the Island callback, with the middle button pausing a playing track.
     for (const auto *action : live) {
@@ -1000,6 +1075,53 @@ TEST(IslandPointerTest, MediaControlsAreHitTargetsAndCarryActionIds)
     EXPECT_NE(std::find(taken.begin(), taken.end(), "media-next"), taken.end());
     EXPECT_NE(std::find(taken.begin(), taken.end(), "media-pause"), taken.end());
     EXPECT_EQ(std::find(taken.begin(), taken.end(), "media-play"), taken.end());
+
+    // Real pointer clicks at the centre of Prev, Play/Pause and Next route
+    // through the Window hit test to each action view and fire its callback.
+    struct Root final : ui::View
+    {
+        PointerIslandView *island = nullptr;
+        Root() { island = addChild<PointerIslandView>(); }
+    };
+    ui::Window window;
+    auto root = std::make_unique<Root>();
+    PointerIslandView *routed = root->island;
+    window.setContentView(std::move(root));
+    window.resize({IslandMetrics::kExpandedWidth, IslandMetrics::kExpandedHeight});
+    routed->setActivity(testMediaActivity(true), false);
+    routed->setExpanded(true, false);
+    routed->setGeometry({0, 0, IslandMetrics::kExpandedWidth, IslandMetrics::kExpandedHeight});
+    routed->layoutNow();
+    window.grab();
+    std::vector<const IslandActionView *> routedLive;
+    for (const auto *action : actionViews(routed)) {
+        if (action->isVisible() && action->isEnabled() && action->geometry().width > 0)
+            routedLive.push_back(action);
+    }
+    ASSERT_EQ(routedLive.size(), 4u);
+    std::vector<std::string> clicked;
+    routed->onActionTaken = [&](const std::string &id) { clicked.push_back(id); };
+    const auto clickRouted = [&](double width, double x) {
+        for (const auto *action : routedLive) {
+            const ui::RectF r = action->geometry();
+            if (r.width == width && r.x == x) {
+                ui::TestInput::click(window, {r.x + r.width / 2.0, r.y + r.height / 2.0});
+                return true;
+            }
+        }
+        return false;
+    };
+    ASSERT_TRUE(clickRouted(26.0, prevAction->geometry().x));
+    EXPECT_EQ(clicked, (std::vector<std::string>{"media-previous"}));
+    clicked.clear();
+    ASSERT_TRUE(clickRouted(28.0, playAction->geometry().x));
+    EXPECT_EQ(clicked, (std::vector<std::string>{"media-pause"}));
+    clicked.clear();
+    ASSERT_TRUE(clickRouted(26.0, nextAction->geometry().x));
+    EXPECT_EQ(clicked, (std::vector<std::string>{"media-next"}));
+    clicked.clear();
+    ASSERT_TRUE(clickRouted(20.0, closeAction->geometry().x));
+    EXPECT_EQ(clicked, (std::vector<std::string>{"close"}));
 }
 
 TEST(IslandPointerTest, PausedTrackWiresThePlayAction)
@@ -1258,7 +1380,7 @@ TEST(IslandPointerTest, ExpandedMediaOmitsVisualizerAndBackgroundCollapses)
     EXPECT_DOUBLE_EQ(view.visualizerRect().width, 0.0);
 
     // Empty card background below the controls still toggles collapse.
-    view.pressAt({210.0, 142.0});
+    view.pressAt({210.0, IslandMetrics::kExpandedHeight - 6.0});
     EXPECT_EQ(seekFraction, -1.0);
     EXPECT_TRUE(collapsed);
 }
