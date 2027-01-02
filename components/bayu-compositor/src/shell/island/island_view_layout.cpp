@@ -628,13 +628,15 @@ void IslandView::layout()
         m_hubGridRect = {bx, (rect.height - kHubGridSize) / 2.0, kHubGridSize, kHubGridSize};
     }
 
-    const bool hasSubtitle = !privacyCard && !m_activity.subtitle.empty();
+    const bool hasSubtitle = !privacyCard && !islandLevelHudIsOsd(m_activity)
+                             && !m_activity.subtitle.empty();
     // The drawer and the idle hub own their own content: the card's scrubber,
     // timestamps and icon must not paint over them.
     const bool hasProgress = m_activity.kind == IslandActivity::Kind::Progress
                              && !drawer && !idleHub;
     const bool hasEyebrow = m_eyebrowSize.width > 0;
     const bool hud = m_activity.levelHud;
+    const bool osdHud = !drawer && !idleHub && islandLevelHudIsOsd(m_activity);
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion == IslandExpansion::Card;
     const bool transferCard = islandIsTransferActivity(m_activity) && !drawer && !idleHub && !hud;
@@ -654,7 +656,28 @@ void IslandView::layout()
     m_mediaEqRect = {};
     m_recordingEqRect = {};
 
-    if (mediaCard) {
+    if (osdHud) {
+        // osd.hud: one centered row inside the shoulder inset + 13 px
+        // padding — 14 px mode icon, 11 px gap, 5 px track, 11 px gap and the
+        // 34 px right-aligned tabular percentage. No title, subtitle or close.
+        const double padH = IslandMetrics::kExpandedShoulderRadius + kOsdHudPadH;
+        const double contentW = std::max(0.0, rect.width - 2 * padH);
+        const double iconSide = kOsdHudIcon;
+        eIconRect = {padH, (rect.height - iconSide) / 2.0, iconSide, iconSide};
+        const double trackW = std::max(0.0, contentW - iconSide - kOsdHudGap * 2.0
+                                            - kOsdHudPctWidth);
+        eProgressRect = {eIconRect.x + iconSide + kOsdHudGap,
+                         (rect.height - kOsdHudTrackHeight) / 2.0,
+                         trackW, kOsdHudTrackHeight};
+        eElapsedRect = {rect.width - padH - kOsdHudPctWidth,
+                        (rect.height - kSubtitleHeight) / 2.0,
+                        kOsdHudPctWidth, kSubtitleHeight};
+        eTitleRect = {};
+        eSubtitleRect = {};
+        eEyebrowRect = {};
+        eCloseRect = {};
+        eClockRect = {};
+    } else if (mediaCard) {
         // single.media: padding 15/18, header with a 52 px cover, 14.5 px
         // title / 12 px secondary artist, 20 px hairline close, 20x13 EQ;
         // 5 px full-width scrubber, then the 28 px control row with elapsed
@@ -932,8 +955,9 @@ void IslandView::layout()
     // The idle pill shows the two-tier clock labels instead of the marquee
     // title; the card and the media chip keep the title. An expanded card,
     // compact card or privacy header always carries its own title.
-    const bool showTitle = m_expanded ? (!drawer && !idleHub)
-                                      : (hasTasks && (idleClock || hasMediaChip));
+    const bool showTitle = !osdHud
+            && (m_expanded ? (!drawer && !idleHub)
+                           : (hasTasks && (idleClock || hasMediaChip)));
     const bool titleFadeOut = drawer || idleHub;
     m_iconRect = lerpRect(cIconRect, eIconRect, p);
     m_art->setGeometry(m_iconRect);
@@ -1021,7 +1045,7 @@ void IslandView::layout()
     m_visualizerRect = ui::RectF{};
     // Recording and privacy cards drop the persistent clock: it fades out
     // with the morph like the transfer cards.
-    const bool expandedClockHidden = transferCard || recordingCard || privacyCard;
+    const bool expandedClockHidden = transferCard || recordingCard || privacyCard || osdHud;
     const bool clockShown = showClockChip && !(expandedClockHidden && p > 0.5);
     m_clock->setVisible(clockShown);
     m_clock->setOpacity(showClockChip ? (expandedClockHidden ? std::max(0.0, 1.0 - p * 2.0)

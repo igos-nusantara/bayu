@@ -6,6 +6,7 @@
 #define BAYU_SHELL_ISLAND_ISLAND_STYLE_H_
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -79,6 +80,81 @@ inline constexpr double kDrawerTitleSize = 10.5;
 inline constexpr double kDrawerSubtitleSize = 10.5;
 inline constexpr double kDrawerRadius = 18;
 inline constexpr double kPrivacyCardRowHeight = 46;
+
+// The OSD HUD (focused_cards_drawer.json#osd_hud): a single 37 px row inside
+// the 12 px shoulder inset — 14 px mode icon, 11 px gap, 5 px track, 11 px
+// gap, 34 px right-aligned tabular percentage, 13 px inner body padding.
+inline constexpr double kOsdHudWidth = 280;
+inline constexpr double kOsdHudHeight = 37;
+inline constexpr double kOsdHudPadH = 13;
+inline constexpr double kOsdHudGap = 11;
+inline constexpr double kOsdHudIcon = 14;
+inline constexpr double kOsdHudTrackHeight = 5;
+inline constexpr double kOsdHudPctWidth = 34;
+inline constexpr double kOsdHudRadius = 16;
+inline constexpr double kOsdHudPctSize = 12;
+inline constexpr uint32_t kOsdNightColor = 0xF59E0Bu; // tokNight
+
+// Which level HUD a HUD activity is. The service passes the icon file; the
+// snapshot/test activities may only carry the title, so both name the mode.
+inline bool islandLevelHudIsMicrophone(const IslandActivity &activity)
+{
+    if (!activity.levelHud)
+        return false;
+    if (activity.icon.find("microphone") != std::string::npos)
+        return true;
+    std::string title = activity.title;
+    for (char &c : title)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return title.find("microphon") != std::string::npos
+        || title.find("mikrofon") != std::string::npos;
+}
+
+inline bool islandLevelHudIsKeyboard(const IslandActivity &activity)
+{
+    if (!activity.levelHud)
+        return false;
+    if (activity.icon.find("keyboard") != std::string::npos)
+        return true;
+    std::string title = activity.title;
+    for (char &c : title)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return title.find("keyboard") != std::string::npos
+        || title.find("backlight") != std::string::npos;
+}
+
+inline bool islandLevelHudIsBrightness(const IslandActivity &activity)
+{
+    if (!activity.levelHud)
+        return false;
+    if (islandLevelHudIsKeyboard(activity))
+        return false;
+    if (activity.icon.find("brightness") != std::string::npos)
+        return true;
+    std::string title = activity.title;
+    for (char &c : title)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return title.find("brightness") != std::string::npos
+        || title.find("kecerahan") != std::string::npos;
+}
+
+inline bool islandLevelHudIsOsd(const IslandActivity &activity)
+{
+    return activity.levelHud && !islandLevelHudIsMicrophone(activity)
+        && !islandLevelHudIsKeyboard(activity);
+}
+
+inline bool islandLevelHudMuted(const IslandActivity &activity)
+{
+    if (!activity.levelHud)
+        return false;
+    if (activity.icon.find("muted") != std::string::npos)
+        return true;
+    if (islandLevelHudIsOsd(activity) && !islandLevelHudIsBrightness(activity)
+        && IslandActivity::clampPercent(activity.progress) <= 0.0)
+        return true;
+    return activity.subtitle == "Muted";
+}
 
 // single.recording / single.privacy cards (focused_cards_drawer.json): the
 // spec padding is measured from the inner body rect, inside the 12 px shoulder
@@ -551,6 +627,8 @@ inline double islandExpandedMediaHeight(size_t taskRows)
 // so a test can check it without a view.
 inline double islandExpandedHeight(const IslandActivity &activity, size_t taskRows = 0)
 {
+    if (islandLevelHudIsOsd(activity))
+        return kOsdHudHeight;
     if (activity.category == IslandActivity::Category::Media)
         return islandExpandedMediaHeight(taskRows);
     if (activity.id == "recording") {
@@ -691,8 +769,10 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
                                          size_t taskRows = 0)
 {
     const bool privacyCard = activity.id.rfind("privacy", 0) == 0;
+    const bool osdHud = islandLevelHudIsOsd(activity);
     const double width = expanded
-                ? (activity.id == "recording" ? kRecordingCardWidth
+                ? (osdHud ? kOsdHudWidth
+                   : activity.id == "recording" ? kRecordingCardWidth
                    : privacyCard ? kPrivacyCardWidth
                    : (activity.compact ? IslandMetrics::kCompactWidth : IslandMetrics::kExpandedWidth))
                 : std::clamp(titleWidth + 2 * IslandMetrics::kPadding + IslandMetrics::kCollapsedIconSize + 8,
@@ -703,10 +783,11 @@ inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool exp
     // the expanded media, transfer, recording and privacy cards use the spec's
     // 18 px bottom corners.
     const double radius = expanded
-            ? ((activity.category == IslandActivity::Category::Media
-                || islandIsTransferActivity(activity) || activity.id == "recording" || privacyCard)
-                       ? IslandMetrics::kMediaCardBottomRadius
-                       : IslandMetrics::kExpandedBottomRadius)
+            ? (osdHud ? kOsdHudRadius
+               : ((activity.category == IslandActivity::Category::Media
+                   || islandIsTransferActivity(activity) || activity.id == "recording" || privacyCard)
+                          ? IslandMetrics::kMediaCardBottomRadius
+                          : IslandMetrics::kExpandedBottomRadius))
             : IslandMetrics::kCollapsedBottomRadius;
     return IslandGeometry{width, height, radius};
 }

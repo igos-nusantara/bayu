@@ -655,8 +655,9 @@ void IslandView::rebuildContent()
             m_progressRemaining->setTextAlignment(ui::Label::TextAlignment::Left);
             m_progressRemaining->setColor(ui::ColorRecipe(islandMutedText()));
         } else {
-            m_progress->setFontSize(11);
-            m_progress->setWeight(400);
+            const bool osdHud = islandLevelHudIsOsd(m_activity);
+            m_progress->setFontSize(osdHud ? kOsdHudPctSize : 11);
+            m_progress->setWeight(osdHud ? 650 : 400);
             m_progressRemaining->setFontSize(11.0);
             m_progressRemaining->setWeight(400);
             char percent[8];

@@ -285,6 +285,58 @@ void paintTaskIcon(ui::Painter &painter, const IslandBarItem &item, const ui::Re
     }
 }
 
+void paintLevelHudIcon(ui::Painter &painter, const ui::RectF &rect, bool brightness,
+                       bool muted, const ui::Color &ink)
+{
+    const double side = std::min(rect.width, rect.height);
+    const double scale = side / 14.0;
+    const double cx = rect.x + rect.width / 2.0;
+    const double cy = rect.y + rect.height / 2.0;
+    const double stroke = 1.5 * scale;
+    if (brightness) {
+        ui::Path disc;
+        disc.addEllipse(ui::RectF{cx - 2.2 * scale, cy - 2.2 * scale,
+                                  4.4 * scale, 4.4 * scale});
+        painter.strokePath(disc, ink, stroke, ui::LineCap::Round, ui::LineJoin::Round);
+        ui::Path rays;
+        for (int i = 0; i < 8; ++i) {
+            const double angle = double(i) * M_PI / 4.0;
+            const double c = std::cos(angle);
+            const double s = std::sin(angle);
+            rays.moveTo(cx + c * 4.0 * scale, cy + s * 4.0 * scale);
+            rays.lineTo(cx + c * 5.9 * scale, cy + s * 5.9 * scale);
+        }
+        painter.strokePath(rays, ink, stroke, ui::LineCap::Round, ui::LineJoin::Round);
+        return;
+    }
+    ui::Path body;
+    body.moveTo(cx - 5.4 * scale, cy - 1.7 * scale);
+    body.lineTo(cx - 2.8 * scale, cy - 1.7 * scale);
+    body.lineTo(cx - 0.2 * scale, cy - 4.2 * scale);
+    body.lineTo(cx - 0.2 * scale, cy + 4.2 * scale);
+    body.lineTo(cx - 2.8 * scale, cy + 1.7 * scale);
+    body.lineTo(cx - 5.4 * scale, cy + 1.7 * scale);
+    body.close();
+    painter.fillPath(body, ink);
+    if (muted) {
+        ui::Path cross;
+        cross.moveTo(cx + 2.4 * scale, cy - 1.7 * scale);
+        cross.lineTo(cx + 5.6 * scale, cy + 1.7 * scale);
+        cross.moveTo(cx + 5.6 * scale, cy - 1.7 * scale);
+        cross.lineTo(cx + 2.4 * scale, cy + 1.7 * scale);
+        painter.strokePath(cross, ink, stroke, ui::LineCap::Round, ui::LineJoin::Round);
+    } else {
+        ui::Path waves;
+        waves.moveTo(cx + 2.2 * scale, cy - 1.9 * scale);
+        waves.cubicTo(cx + 3.6 * scale, cy - 0.8 * scale, cx + 3.6 * scale,
+                      cy + 0.8 * scale, cx + 2.2 * scale, cy + 1.9 * scale);
+        waves.moveTo(cx + 4.1 * scale, cy - 3.5 * scale);
+        waves.cubicTo(cx + 6.6 * scale, cy - 1.5 * scale, cx + 6.6 * scale,
+                      cy + 1.5 * scale, cx + 4.1 * scale, cy + 3.5 * scale);
+        painter.strokePath(waves, ink, stroke, ui::LineCap::Round, ui::LineJoin::Round);
+    }
+}
+
 void paintPrivacyBubble(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,
                         double alpha)
 {

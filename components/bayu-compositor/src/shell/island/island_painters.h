@@ -67,6 +67,10 @@ void paintDeleteIcon(ui::Painter &painter, const ui::RectF &rect, const ui::Colo
 // trash for delete, copy frames otherwise.
 void paintTaskIcon(ui::Painter &painter, const IslandBarItem &item, const ui::RectF &rect,
                    const ui::Color &ink, double scale = 1.0);
+// The OSD level HUD's 14 px mode glyph: a speaker (with mute cross when
+// muted) for volume, or a sun for brightness, in the mode's accent token.
+void paintLevelHudIcon(ui::Painter &painter, const ui::RectF &rect, bool brightness,
+                       bool muted, const ui::Color &ink);
 // The collapsed bar's privacy micro-bubble: a translucent surface with one
 // 7 px semantic dot per active sensor.
 void paintPrivacyBubble(ui::Painter &painter, const IslandActivity &activity, const ui::RectF &area,

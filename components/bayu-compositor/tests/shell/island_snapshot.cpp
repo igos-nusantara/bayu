@@ -435,6 +435,18 @@ int main(int argc, char **argv)
         view.setExpansion(shell::IslandExpansion::Card);
         view.setExpanded(true, false);
     }});
+    scenes.push_back({"20_osd_hud_muted.png", [&](SnapshotView &view) {
+        view.setClockText(clock);
+        shell::IslandActivity muted = levelHud("Volume", 0.0);
+        muted.subtitle = "Muted";
+        muted.icon = shell::shellDataFile("audio-volume-muted-symbolic.svg");
+        shell::IslandSlots slots;
+        slots.primary = &muted;
+        view.setSlots(slots);
+        view.setActivity(muted, false);
+        view.setExpansion(shell::IslandExpansion::Card);
+        view.setExpanded(true, false);
+    }});
 
     // 15: DND replaces the unread pill with the crescent moon.
     scenes.push_back({"15_collapsed_idle_dnd.png", [&](SnapshotView &view) {

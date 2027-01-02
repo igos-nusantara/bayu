@@ -3403,6 +3403,148 @@ TEST(IslandPointerTest, DrawerMatchesSpecLayoutAndRoutesRealPointerClicks)
     EXPECT_EQ(actions.size(), 1u);
 }
 
+TEST(IslandStyleTest, osdHudGeometryMatchesSpec)
+{
+    IslandActivity volume;
+    volume.id = kLevelHudId;
+    volume.kind = IslandActivity::Kind::Progress;
+    volume.category = IslandActivity::Category::TransientHUD;
+    volume.compact = true;
+    volume.levelHud = true;
+    volume.title = "Volume";
+    volume.progress = 65.0;
+    EXPECT_TRUE(islandLevelHudIsOsd(volume));
+    EXPECT_FALSE(islandLevelHudIsBrightness(volume));
+    EXPECT_FALSE(islandLevelHudMuted(volume));
+    IslandGeometry geo = islandGeometryFor(volume, true, 80.0);
+    EXPECT_DOUBLE_EQ(geo.width, kOsdHudWidth);
+    EXPECT_DOUBLE_EQ(geo.width, 280.0);
+    EXPECT_DOUBLE_EQ(geo.height, kOsdHudHeight);
+    EXPECT_DOUBLE_EQ(geo.height, 37.0);
+    EXPECT_DOUBLE_EQ(geo.radius, kOsdHudRadius);
+    EXPECT_DOUBLE_EQ(geo.radius, 16.0);
+    EXPECT_DOUBLE_EQ(islandExpandedHeight(volume), 37.0);
+
+    IslandActivity brightness = volume;
+    brightness.title = "Kecerahan layar";
+    brightness.icon = "brightness.svg";
+    brightness.progress = 80.0;
+    EXPECT_TRUE(islandLevelHudIsOsd(brightness));
+    EXPECT_TRUE(islandLevelHudIsBrightness(brightness));
+    EXPECT_FALSE(islandLevelHudMuted(brightness));
+    geo = islandGeometryFor(brightness, true, 80.0);
+    EXPECT_DOUBLE_EQ(geo.width, 280.0);
+    EXPECT_DOUBLE_EQ(geo.height, 37.0);
+    EXPECT_DOUBLE_EQ(geo.radius, 16.0);
+
+    IslandActivity muted = volume;
+    muted.progress = 0.0;
+    muted.subtitle = "Muted";
+    muted.icon = "audio-volume-muted-symbolic.svg";
+    EXPECT_TRUE(islandLevelHudIsOsd(muted));
+    EXPECT_TRUE(islandLevelHudMuted(muted));
+
+    IslandActivity mic = volume;
+    mic.title = "Mikrofon";
+    mic.icon = "microphone.svg";
+    EXPECT_FALSE(islandLevelHudIsOsd(mic));
+    IslandActivity keyboard = volume;
+    keyboard.title = "Keyboard backlight";
+    keyboard.icon = "keyboard-brightness.svg";
+    EXPECT_FALSE(islandLevelHudIsOsd(keyboard));
+}
+
+TEST(IslandPointerTest, OsdHudMatchesSpecLayoutAndMuteState)
+{
+    testApplication();
+    const auto verify = [](IslandActivity activity, const std::string &expectedPercent) {
+        struct Root final : ui::View
+        {
+            PointerIslandView *island = nullptr;
+            Root() { island = addChild<PointerIslandView>(); }
+        };
+        const IslandGeometry geo = islandGeometryFor(activity, true, 0);
+        EXPECT_DOUBLE_EQ(geo.width, 280.0);
+        EXPECT_DOUBLE_EQ(geo.height, 37.0);
+        EXPECT_DOUBLE_EQ(geo.radius, 16.0);
+
+        ui::Window window;
+        auto root = std::make_unique<Root>();
+        PointerIslandView *view = root->island;
+        window.setContentView(std::move(root));
+        window.resize({geo.width, geo.height});
+        view->setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+        IslandSlots slots;
+        slots.primary = &activity;
+        view->setSlots(slots);
+        view->setActivity(activity, false);
+        view->setExpansion(IslandExpansion::Card);
+        view->setExpanded(true, false);
+        view->setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+        view->layoutNow();
+        window.grab();
+        view->layoutNow();
+
+        const ui::RectF card{0, 0, geo.width, geo.height};
+        const double padH = IslandMetrics::kExpandedShoulderRadius + kOsdHudPadH;
+        EXPECT_DOUBLE_EQ(padH, 25.0);
+        const ui::RectF icon = view->iconRect();
+        const ui::RectF track = view->levelHudRect();
+        const ui::RectF pct = view->percentRect();
+
+        EXPECT_DOUBLE_EQ(icon.width, 14.0);
+        EXPECT_DOUBLE_EQ(icon.height, 14.0);
+        EXPECT_DOUBLE_EQ(icon.x, padH);
+        EXPECT_DOUBLE_EQ(icon.y, (geo.height - 14.0) / 2.0);
+        EXPECT_DOUBLE_EQ(track.x, padH + 14.0 + kOsdHudGap);
+        EXPECT_DOUBLE_EQ(track.y, (geo.height - 5.0) / 2.0);
+        EXPECT_DOUBLE_EQ(track.width, geo.width - 2.0 * padH - 14.0 - 2.0 * kOsdHudGap - 34.0);
+        EXPECT_DOUBLE_EQ(track.width, 160.0);
+        EXPECT_DOUBLE_EQ(track.height, 5.0);
+        EXPECT_DOUBLE_EQ(pct.x, geo.width - padH - 34.0);
+        EXPECT_DOUBLE_EQ(pct.y, (geo.height - kSubtitleHeight) / 2.0);
+        EXPECT_DOUBLE_EQ(pct.width, 34.0);
+        EXPECT_DOUBLE_EQ(pct.height, kSubtitleHeight);
+        EXPECT_EQ(view->heroMetricText(), expectedPercent);
+
+        const std::vector<ui::RectF> parts = {icon, track, pct};
+        for (size_t i = 0; i < parts.size(); ++i) {
+            EXPECT_TRUE(rectInside(parts[i], card)) << i;
+            for (size_t j = i + 1; j < parts.size(); ++j)
+                EXPECT_TRUE(rectsDisjoint(parts[i], parts[j])) << i << " vs " << j;
+        }
+        EXPECT_DOUBLE_EQ(view->closeRect().width, 0.0);
+        EXPECT_DOUBLE_EQ(view->clockRect().width, 0.0);
+        EXPECT_DOUBLE_EQ(view->titleRect().width, 0.0);
+        EXPECT_DOUBLE_EQ(view->subtitleRect().width, 0.0);
+    };
+
+    IslandActivity volume;
+    volume.id = kLevelHudId;
+    volume.kind = IslandActivity::Kind::Progress;
+    volume.category = IslandActivity::Category::TransientHUD;
+    volume.compact = true;
+    volume.levelHud = true;
+    volume.levelHudInteractive = true;
+    volume.priority = 50;
+    volume.title = "Volume";
+    volume.icon = "audio-volume-high-symbolic.svg";
+    volume.progress = 65.0;
+    verify(volume, "65%");
+
+    IslandActivity brightness = volume;
+    brightness.title = "Kecerahan layar";
+    brightness.icon = "brightness.svg";
+    brightness.progress = 80.0;
+    verify(brightness, "80%");
+
+    IslandActivity muted = volume;
+    muted.progress = 0.0;
+    muted.subtitle = "Muted";
+    muted.icon = "audio-volume-muted-symbolic.svg";
+    verify(muted, "0%");
+}
+
 } // namespace
 // island_view.cpp asks the control-centre style helper for icon file paths;
 // the pointer-routing tests do not load SVG, so satisfy that one symbol

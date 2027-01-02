@@ -31,13 +31,16 @@ void IslandView::paint(ui::Painter &painter)
     const bool transferCard = islandIsTransferActivity(m_activity)
                               && m_expansion != IslandExpansion::Drawer
                               && m_expansion != IslandExpansion::IdleHub;
+    const bool osdHud = m_activity.levelHud && islandLevelHudIsOsd(m_activity)
+                        && m_expansion == IslandExpansion::Card;
     const ui::Path shell = buildDockedIslandPath(bounds.width, bounds.height, IslandMetrics::kDockPanelHeight,
                                                  m_drawn.radius, IslandMetrics::kExpandedShoulderRadius);
     // No drop shadow: the docked card is flush with the top panel, and a
     // rounded-rect shadow bloomed outside the top corners and below the
     // silhouette as a muddy halo. The translucent glass tint, backdrop blur
     // and luminous border define the card on their own.
-    painter.fillPath(shell, islandShellFill());
+    painter.fillPath(shell, osdHud ? ui::Color::rgb(0x111319u).withAlpha(0.95)
+                                   : islandShellFill());
 
     // A crisp 1 px subtle inner hairline border so the obsidian notch stays
     // legible over bright and dark wallpapers without a neon outline.
@@ -585,9 +588,17 @@ void IslandView::paint(ui::Painter &painter)
     const ui::Color icon = m_activity.accent ? ui::Color::rgb(*m_activity.accent) : ui::accent::blue;
     if (m_iconRect.width > 0 && !idleClock && cardContentShown && m_morphProgress > 0.05) {
         if (m_activity.levelHud) {
-            // The level HUD's icon: the shell's own SVG, white over the dark
-            // glass, centred in the icon box.
-            if (!m_activity.icon.empty()) {
+            if (islandLevelHudIsOsd(m_activity)) {
+                // The OSD HUD's 14 px mode icon in its semantic accent token:
+                // speaker/mute (tokMedia) for volume, sun (tokNight) for
+                // brightness.
+                const bool brightness = islandLevelHudIsBrightness(m_activity);
+                const ui::Color accent = ui::Color::rgb(brightness ? kOsdNightColor : kMediaColor);
+                paintLevelHudIcon(painter, m_iconRect, brightness,
+                                  islandLevelHudMuted(m_activity), accent);
+            } else if (!m_activity.icon.empty()) {
+                // Other level HUDs keep the shell's own SVG, white over the
+                // dark glass, centred in the icon box.
                 const double side = std::min(m_iconRect.width, m_iconRect.height) * 0.6;
                 const ui::RectF iconRect{m_iconRect.x + (m_iconRect.width - side) / 2.0,
                                           m_iconRect.y + (m_iconRect.height - side) / 2.0,
@@ -706,7 +717,7 @@ void IslandView::paint(ui::Painter &painter)
         // The track follows the theme's surface ink so it stays visible in
         // both light and dark themes: media uses 0.15, transfer cards a subtle
         // whiteA08, others 0.18.
-        const ui::Color track = islandSurfaceInk(mediaCard ? 0.15 : (transferCard ? 0.08 : 0.18));
+        const ui::Color track = islandSurfaceInk(mediaCard ? 0.15 : (transferCard ? 0.08 : (m_activity.levelHud ? 0.15 : 0.18)));
         painter.drawRoundedRect(m_progressRect, ui::RoundedShape{r, 0, ui::Corners::Circular}, track);
         const double fill = std::clamp(m_activity.progress / 100.0, 0.0, 1.0);
         const ui::RectF fillRect{m_progressRect.x, m_progressRect.y, m_progressRect.width * fill,
@@ -715,12 +726,12 @@ void IslandView::paint(ui::Painter &painter)
             // single.media scrubber fill: solid tokMedia, 5 px pill track.
             painter.fillRoundedRect(fillRect, r, ui::Color::rgb(kMediaColor));
         } else if (m_activity.levelHud) {
-            const ui::Color accent = islandAccent();
-            ui::LinearGradient grad;
-            grad.start = {m_progressRect.x, 0};
-            grad.end = {m_progressRect.x + m_progressRect.width, 0};
-            grad.stops = {{0.0, accent}, {1.0, accent.withAlpha(0.65)}};
-            painter.fillRoundedRect(fillRect, r, grad);
+            // osd.hud fill: solid tokMedia for volume, tokNight for brightness.
+            const ui::Color accent = islandLevelHudIsOsd(m_activity)
+                    ? ui::Color::rgb(islandLevelHudIsBrightness(m_activity) ? kOsdNightColor
+                                                                            : kMediaColor)
+                    : islandAccent();
+            painter.fillRoundedRect(fillRect, r, accent);
         } else {
             painter.drawRoundedRect(fillRect, ui::RoundedShape{r, 0, ui::Corners::Circular},
                                     transferCard ? islandTransferAccent(m_activity)
