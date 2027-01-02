@@ -207,6 +207,12 @@ void IslandView::paint(ui::Painter &painter)
             }
         }
 
+        // The notifications header's unread count, in an accent-tinted pill.
+        const ui::RectF unread = m_idleHub.notifBadgeRect();
+        if (unread.width > 0)
+            painter.fillRoundedRect(unread, unread.height / 2.0,
+                                    islandAccent().withAlpha(0.18 * hubFade));
+
         // Now Playing bento card.
         const ui::RectF np = m_idleHub.nowPlayingRect();
         if (np.width > 0) {

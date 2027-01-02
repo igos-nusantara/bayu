@@ -276,14 +276,30 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
     m_hubNotifHeader->setFontFeatures({{"tnum", 1}});
     m_hubNotifHeader->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubNotifHeader->setVisible(false);
+    m_hubNotifBadge = parent->addChild<ui::Label>();
+    m_hubNotifBadge->setFontSize(hubFont(10));
+    m_hubNotifBadge->setWeight(650);
+    m_hubNotifBadge->setFontFeatures({{"tnum", 1}});
+    m_hubNotifBadge->setTextAlignment(ui::Label::TextAlignment::Center);
+    m_hubNotifBadge->setColor(ui::ColorRecipe(islandAccent()));
+    m_hubNotifBadge->setVisible(false);
     m_hubClearAll = parent->addChild<IslandActionView>();
     m_hubClearAll->setStyle(IslandActionView::Style::Ghost);
-    m_hubClearAll->setLabel(tr("Clear all"));
+    m_hubClearAll->setLabel(tr("Bersihkan"));
     m_hubClearAll->setVisible(false);
     m_hubClearAll->onTaken = [this] {
         if (m_onNotificationTaken)
             m_onNotificationTaken("clear");
     };
+    for (const char *label : {"Semua", "Pesan", "Sistem"}) {
+        IslandActionView *pill = parent->addChild<IslandActionView>();
+        pill->setStyle(IslandActionView::Style::Segmented);
+        pill->setLabel(tr(label));
+        pill->setVisible(false);
+        const size_t index = m_notifFilterButtons.size();
+        pill->onTaken = [this, index] { setNotifFilter(IslandHubNotifFilter(index)); };
+        m_notifFilterButtons.push_back(pill);
+    }
     m_hubNotifEmpty = parent->addChild<ui::Label>();
     m_hubNotifEmpty->setFontSize(hubFont(12.5));
     m_hubNotifEmpty->setTextAlignment(ui::Label::TextAlignment::Center);
@@ -356,10 +372,23 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
 
 void IslandIdleHub::toggleGroup(int group)
 {
-    const auto groups = islandGroupHubNotifications(m_hubData.notifications);
+    const auto groups = islandFilterHubGroups(
+            islandGroupHubNotifications(m_hubData.notifications), m_notifFilter);
     if (group < 0 || size_t(group) >= groups.size())
         return;
     m_expandedGroup = islandToggleHubGroup(m_expandedGroup, group, groups[size_t(group)].items.size());
+    if (m_parent) {
+        m_parent->requestLayout();
+        m_parent->requestPaint();
+    }
+}
+
+void IslandIdleHub::setNotifFilter(IslandHubNotifFilter filter)
+{
+    if (m_notifFilter == filter)
+        return;
+    m_notifFilter = filter;
+    m_expandedGroup = -1;
     if (m_parent) {
         m_parent->requestLayout();
         m_parent->requestPaint();
@@ -441,12 +470,15 @@ void IslandIdleHub::setData(const IslandIdleHubData &data)
     m_hubFooter->setText(m_hubData.tab == IdleHubTab::Kalender ? fullToday : shortToday);
 
     // --- Notifications header/empty state.
-    std::string notifHeader = std::string(tr("Notifications")) + " (" + std::to_string(m_hubData.unreadCount) + ")";
+    std::string notifHeader = tr("Notifikasi");
     for (char &c : notifHeader)
         c = char(std::toupper(static_cast<unsigned char>(c)));
     m_hubNotifHeader->setText(notifHeader);
+    m_hubNotifBadge->setText(std::to_string(std::max(0, m_hubData.unreadCount)));
+    for (size_t i = 0; i < m_notifFilterButtons.size(); ++i)
+        m_notifFilterButtons[i]->setActive(i == size_t(m_notifFilter));
     m_hubClearAll->setLabel(m_hubData.tab == IdleHubTab::Ringkasan ? tr("Bersihkan")
-                                                                 : tr("Clear all"));
+                                                                 : tr("Bersihkan semua"));
     m_hubNotifEmpty->setText(tr("Semua bersih"));
 
     // --- Now Playing.
@@ -492,6 +524,7 @@ void IslandIdleHub::hideAll()
                          static_cast<ui::View *>(m_mediaEmptyTitle), static_cast<ui::View *>(m_mediaEmptySubtitle),
                          static_cast<ui::View *>(m_hubMonth), static_cast<ui::View *>(m_hubFooter),
                          static_cast<ui::View *>(m_hubCalTitle), static_cast<ui::View *>(m_hubNotifHeader),
+                         static_cast<ui::View *>(m_hubNotifBadge),
                          static_cast<ui::View *>(m_hubNotifEmpty),
                          static_cast<ui::View *>(m_mediaPrev), static_cast<ui::View *>(m_mediaPlay),
                          static_cast<ui::View *>(m_mediaNext), static_cast<ui::View *>(m_hubCalPrev),
@@ -501,6 +534,8 @@ void IslandIdleHub::hideAll()
     for (IslandActionView *v : m_tabButtons)
         v->setVisible(false);
     for (IslandActionView *v : m_quickButtons)
+        v->setVisible(false);
+    for (IslandActionView *v : m_notifFilterButtons)
         v->setVisible(false);
     for (ui::Label *v : m_hubWeekdays)
         v->setVisible(false);
@@ -533,7 +568,9 @@ void IslandIdleHub::hideAll()
     m_quickRects.clear();
     m_groupHeadRects.clear();
     m_groupItemRects.clear();
+    m_notifFilterRects.clear();
     m_liveTaskRects.clear();
+    m_notifBadgeRect = {};
     m_nowPlayingRect = {};
     m_mediaArtRect = {};
     m_mediaEmptyIconRect = {};
@@ -546,7 +583,8 @@ void IslandIdleHub::hideAll()
 void IslandIdleHub::layoutNotificationRows(double x, double y, double width, double availableHeight,
                                            double rowH, double rowGap)
 {
-    const auto groups = islandGroupHubNotifications(m_hubData.notifications);
+    const auto groups = islandFilterHubGroups(
+            islandGroupHubNotifications(m_hubData.notifications), m_notifFilter);
     const size_t maxRows = std::min(
             kNotifRowPool,
             size_t(std::max(1.0, std::floor((availableHeight + rowGap) / (rowH + rowGap)))));
@@ -606,7 +644,7 @@ void IslandIdleHub::layoutNotificationRows(double x, double y, double width, dou
                     : (first.body.empty() ? first.title : first.body);
             m_hubNotifBodies[r]->setVisible(!preview.empty());
             m_hubNotifBodies[r]->setText(preview);
-            m_hubNotifBodies[r]->setGeometry({textX, ry + 23, std::max(0.0, x + width - 8 - textX), 14});
+            m_hubNotifBodies[r]->setGeometry({textX, ry + 23, std::max(0.0, actionsX - textX), 14});
 
             m_rowToggleGroup[r] = multi ? int(g) : -1;
             m_rowClickActions[r] = multi ? std::string() : ("open:" + std::to_string(firstFlat));
@@ -648,7 +686,7 @@ void IslandIdleHub::layoutNotificationRows(double x, double y, double width, dou
                 m_hubNotifTimes[r]->setGeometry({actionsX - timeW, ry + 5, timeW, 14});
                 m_hubNotifBodies[r]->setVisible(!item.body.empty());
                 m_hubNotifBodies[r]->setText(item.body);
-                m_hubNotifBodies[r]->setGeometry({textX, ry + 21, std::max(0.0, x + width - 16 - textX), 14});
+                m_hubNotifBodies[r]->setGeometry({textX, ry + 21, std::max(0.0, actionsX - textX), 14});
 
                 m_rowToggleGroup[r] = -1;
                 m_rowClickActions[r] = "open:" + std::to_string(flat);
@@ -660,8 +698,9 @@ void IslandIdleHub::layoutNotificationRows(double x, double y, double width, dou
     }
 
     // Empty state.
-    m_hubNotifEmpty->setVisible(m_hubData.notifications.empty());
-    if (m_hubData.notifications.empty())
+    const bool noRows = groups.empty();
+    m_hubNotifEmpty->setVisible(noRows);
+    if (noRows)
         m_hubNotifEmpty->setGeometry({x, y + 26, width, 20});
 }
 
@@ -803,12 +842,39 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
     };
 
     auto layoutNotifications = [&](double x, double y, double width, double availableHeight,
-                                   double rowH, double rowGap) {
-        m_hubNotifHeader->setVisible(true);
-        m_hubNotifHeader->setGeometry({x, y, std::max(0.0, width * 0.6), 18});
+                                   double rowH, double rowGap, bool withFilters) {
         m_hubClearAll->setVisible(!m_hubData.notifications.empty());
-        m_hubClearAll->setGeometry({x + width - 84, y - 2, 84, 22});
-        layoutNotificationRows(x, y + 26, width, availableHeight - 26, rowH, rowGap);
+        const double clearW = std::max(84.0, m_hubClearAll->labelSize().width + 4);
+        m_hubClearAll->setGeometry({x + width - clearW, y - 2, clearW, 22});
+        if (withFilters) {
+            // The Notifikasi tab trades the section header for its category
+            // pills: 22 px capsules, 6 px apart, 10 px above the list.
+            m_hubNotifHeader->setVisible(false);
+            m_hubNotifBadge->setVisible(false);
+            double pillX = x;
+            for (size_t i = 0; i < m_notifFilterButtons.size(); ++i) {
+                const double pillW = std::max(34.0, m_notifFilterButtons[i]->labelSize().width + 22);
+                m_notifFilterButtons[i]->setVisible(true);
+                m_notifFilterButtons[i]->setGeometry({pillX, y - 1, pillW, 22});
+                m_notifFilterRects.push_back(m_notifFilterButtons[i]->geometry());
+                pillX += pillW + 6;
+            }
+            layoutNotificationRows(x, y + 32, width, availableHeight - 32, rowH, rowGap);
+            return;
+        }
+
+        m_hubNotifHeader->setVisible(true);
+        const double headerW = std::max(0.0, std::min(width * 0.6,
+                                                      m_hubNotifHeader->preferredSize().width));
+        m_hubNotifHeader->setGeometry({x, y, headerW, 18});
+        const bool showBadge = m_hubData.unreadCount > 0;
+        m_hubNotifBadge->setVisible(showBadge);
+        if (showBadge) {
+            const double badgeW = std::max(15.0, m_hubNotifBadge->preferredSize().width + 10);
+            m_hubNotifBadge->setGeometry({x + headerW + 6, y + 1, badgeW, 15});
+            m_notifBadgeRect = m_hubNotifBadge->geometry();
+        }
+        layoutNotificationRows(x, y + 29, width, availableHeight - 29, rowH, rowGap);
     };
 
     m_hubFooter->setFontSize(hubFont(11));
@@ -883,14 +949,14 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
         }
 
         // --- Zone 2: grouped notifications.
-        layoutNotifications(midX, bodyY, colM, bodyH, 44, 6);
+        layoutNotifications(midX, bodyY, colM, bodyH, 44, 6, false);
 
         // --- Zone 3: mini calendar.
         layoutCalendar({rightX, bodyY, colR, bodyH}, false);
         m_hubFooter->setVisible(true);
         m_hubCalTitle->setVisible(false);
     } else if (notifTab) {
-        layoutNotifications(bodyX, bodyY, bodyW, bodyH, 38, 5);
+        layoutNotifications(bodyX, bodyY, bodyW, bodyH, 38, 5, true);
     } else if (kalenderTab) {
         const double gap = 14;
         const double calW = (bodyW - gap) * 0.48;

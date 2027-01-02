@@ -166,6 +166,7 @@ public:
     void setIdleHubData(const IslandIdleHubData &data);
     const IslandIdleHubData &idleHubData() const { return m_idleHub.data(); }
     const IslandIdleHub &idleHub() const { return m_idleHub; }
+    IslandIdleHub &idleHub() { return m_idleHub; }
     // The collapsed idle pill's badge state (State 01): the unread count and
     // the Do Not Disturb flag, rendered in paint() over the amber badge disc.
     int m_unreadCount = 0;

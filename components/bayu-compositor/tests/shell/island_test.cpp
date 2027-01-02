@@ -1990,6 +1990,105 @@ TEST(IslandHubTabTest, groupsByAppNameAndSupportsExpandCollapseClear)
     EXPECT_TRUE(afterClearAll.empty());
 }
 
+TEST(IslandHubTabTest, notificationTextStopsBeforeTheRowActionButtons)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity clock;
+    clock.id = "clock";
+    view.setActivity(clock, false);
+    view.setAvailableWidth(1440);
+    view.setExpansion(IslandExpansion::IdleHub);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 740, 310});
+
+    IslandIdleHubData data;
+    data.clockTime = "12:34";
+    data.clockDate = "Jum 1 Jan";
+    data.tab = IdleHubTab::Ringkasan;
+    data.unreadCount = 1;
+    data.notifications = {{"mail", "Rapat desain pukul 10:00",
+                           "Ruang rapat lantai 3 · 45 menit bersama tim desain", "09:42", "Email"}};
+    view.setIdleHubData(data);
+    view.layoutNow();
+
+    const IslandIdleHub &hub = view.idleHub();
+    ASSERT_GT(hub.notifRowCount(), 0u);
+    ASSERT_TRUE(hub.notifRow(0)->isVisible());
+    ASSERT_TRUE(hub.notifBody(0)->isVisible());
+    const ui::RectF open = hub.notifOpenButton(0)->geometry();
+    const ui::RectF body = hub.notifBody(0)->geometry();
+    const ui::RectF title = hub.notifTitle(0)->geometry();
+
+    // The body and title elide inside the row instead of running under the
+    // open / clear buttons.
+    EXPECT_GT(body.width, 0);
+    EXPECT_LE(body.x + body.width, open.x + 0.001);
+    EXPECT_LE(title.x + title.width, open.x + 0.001);
+}
+
+TEST(IslandHubTabTest, notifTabFilterPillsFilterTheGroupedList)
+{
+    testApplication();
+    PointerIslandView view;
+    IslandActivity clock;
+    clock.id = "clock";
+    view.setActivity(clock, false);
+    view.setAvailableWidth(1440);
+    view.setExpansion(IslandExpansion::IdleHub);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 740, 310});
+
+    IslandIdleHubData data;
+    data.clockTime = "12:34";
+    data.clockDate = "Jum 1 Jan";
+    data.tab = IdleHubTab::Notifikasi;
+    data.unreadCount = 3;
+    data.notifications = {
+        {"chat", "Rani", "Halo, sudah cek aset?", "07:58", "Pesan"},
+        {"mail", "Laporan Q4", "Berkas sudah diunggah", "08:15", "Email"},
+        {"calendar", "Pengingat", "Jatuh tempo hari ini", "06:00", "Kalender"},
+    };
+    view.setIdleHubData(data);
+    view.layoutNow();
+
+    const auto visibleRows = [&view] {
+        size_t rows = 0;
+        for (size_t i = 0; i < view.idleHub().notifRowCount(); ++i) {
+            if (view.idleHub().notifRow(i)->isVisible())
+                ++rows;
+        }
+        return rows;
+    };
+
+    ASSERT_EQ(view.idleHub().filterRects().size(), 3u);
+    EXPECT_EQ(visibleRows(), 3u);
+
+    view.idleHub().setNotifFilter(IslandHubNotifFilter::Pesan);
+    view.layoutNow();
+    ASSERT_EQ(visibleRows(), 1u);
+    EXPECT_EQ(view.idleHub().notifTitle(0)->text(), "Pesan");
+
+    view.idleHub().setNotifFilter(IslandHubNotifFilter::Sistem);
+    view.layoutNow();
+    ASSERT_EQ(visibleRows(), 2u);
+    EXPECT_EQ(view.idleHub().notifTitle(0)->text(), "Email");
+    EXPECT_EQ(view.idleHub().notifTitle(1)->text(), "Kalender");
+
+    view.idleHub().setNotifFilter(IslandHubNotifFilter::Semua);
+    view.layoutNow();
+    EXPECT_EQ(visibleRows(), 3u);
+
+    // A filter with no match leaves an empty list (the hub shows its empty
+    // state there) instead of a stale row.
+    IslandIdleHubData systemOnly = data;
+    systemOnly.notifications = {{"mail", "Laporan Q4", "Berkas sudah diunggah", "08:15", "Email"}};
+    view.idleHub().setNotifFilter(IslandHubNotifFilter::Pesan);
+    view.setIdleHubData(systemOnly);
+    view.layoutNow();
+    EXPECT_EQ(visibleRows(), 0u);
+}
+
 TEST(IslandHubTabTest, selectingSegmentTabsThroughViewUpdatesActiveState)
 {
     testApplication();

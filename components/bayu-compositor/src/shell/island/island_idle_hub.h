@@ -6,6 +6,7 @@
 #define BAYU_SHELL_ISLAND_ISLAND_IDLE_HUB_H_
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <string>
 #include <vector>
@@ -58,6 +59,41 @@ struct IslandHubNotifGroup
 inline std::string islandHubNotificationKey(const IslandHubNotification &notification)
 {
     return notification.appName.empty() ? notification.appIcon : notification.appName;
+}
+
+// The Notifikasi tab's category pills.
+enum class IslandHubNotifFilter { Semua, Pesan, Sistem };
+
+// The category of one notification: a chat client's sender is a message, every
+// other sender is a system notification.
+// shortcut: the sender has no category field, so chat apps are recognised by
+// name; give IslandHubNotification a category once the service provides one.
+inline IslandHubNotifFilter islandHubNotificationFilter(const IslandHubNotification &notification)
+{
+    std::string key = islandHubNotificationKey(notification);
+    std::transform(key.begin(), key.end(), key.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    for (const char *hint : {"pesan", "chat", "message", "telegram", "whatsapp", "signal",
+                            "discord", "slack", "element", "matrix", "teams"}) {
+        if (key.find(hint) != std::string::npos)
+            return IslandHubNotifFilter::Pesan;
+    }
+    return IslandHubNotifFilter::Sistem;
+}
+
+// The groups a filter pill keeps; the items stay pointers into the hub's own
+// stack, so a row still maps back to its notification index.
+inline std::vector<IslandHubNotifGroup> islandFilterHubGroups(
+        const std::vector<IslandHubNotifGroup> &groups, IslandHubNotifFilter filter)
+{
+    if (filter == IslandHubNotifFilter::Semua)
+        return groups;
+    std::vector<IslandHubNotifGroup> kept;
+    for (const IslandHubNotifGroup &group : groups) {
+        if (!group.items.empty() && islandHubNotificationFilter(*group.items.front()) == filter)
+            kept.push_back(group);
+    }
+    return kept;
 }
 
 inline std::vector<IslandHubNotifGroup> islandGroupHubNotifications(
@@ -202,6 +238,10 @@ public:
     size_t notifRowCount() const { return m_hubNotifRows.size(); }
     IslandActionView *notifRow(size_t i) const { return m_hubNotifRows[i]; }
     ui::ImageView *notifIcon(size_t i) const { return m_hubNotifIcons[i]; }
+    ui::Label *notifTitle(size_t i) const { return m_hubNotifTitles[i]; }
+    ui::Label *notifBody(size_t i) const { return m_hubNotifBodies[i]; }
+    IslandActionView *notifOpenButton(size_t i) const { return m_rowOpenBtns[i]; }
+    IslandActionView *notifClearButton(size_t i) const { return m_rowClearBtns[i]; }
     bool notifRowShowsIcon(size_t i) const { return i < m_notifRowIconSlot.size() && m_notifRowIconSlot[i]; }
     ui::Label *badgeLabel() const { return m_hubBadgeLabel; }
     IdleHubTab tab() const { return m_hubData.tab; }
@@ -228,10 +268,17 @@ public:
     // order as islandGroupHubNotifications(data().notifications).
     const std::vector<ui::RectF> &groupHeadRects() const { return m_groupHeadRects; }
     const std::vector<ui::RectF> &groupItemRects() const { return m_groupItemRects; }
+    // The Notifikasi tab's filter pills: Semua, Pesan, Sistem.
+    const std::vector<ui::RectF> &filterRects() const { return m_notifFilterRects; }
+    IslandHubNotifFilter notifFilter() const { return m_notifFilter; }
+    // The unread count's pill in the notifications header (empty when zero).
+    ui::RectF notifBadgeRect() const { return m_notifBadgeRect; }
     // The expanded group index; -1 = all collapsed.
     int expandedGroup() const { return m_expandedGroup; }
     void setExpandedGroup(int group) { m_expandedGroup = group; }
     void toggleGroup(int group);
+    // The Notifikasi tab's active category pill; it filters the list.
+    void setNotifFilter(IslandHubNotifFilter filter);
 
 private:
     void ensureRowButtons(size_t row);
@@ -249,8 +296,10 @@ private:
     std::vector<ui::Label *> m_hubWeekdays;      // 7 single-letter headers
     std::vector<ui::Label *> m_hubDates;         // 42 date cells
     ui::Label *m_hubFooter = nullptr;            // short/full date label
-    ui::Label *m_hubNotifHeader = nullptr;       // "PEMBERITAHUAN (N)"
-    IslandActionView *m_hubClearAll = nullptr;   // "Clear all"
+    ui::Label *m_hubNotifHeader = nullptr;       // "NOTIFIKASI"
+    ui::Label *m_hubNotifBadge = nullptr;        // the unread count inside a pill
+    IslandActionView *m_hubClearAll = nullptr;   // "Bersihkan" / "Bersihkan semua"
+    std::vector<IslandActionView *> m_notifFilterButtons; // Semua / Pesan / Sistem
     std::vector<ui::Label *> m_hubNotifTitles;   // row titles
     std::vector<ui::Label *> m_hubNotifTimes;    // row times
     ui::Label *m_hubNotifEmpty = nullptr;        // empty-state label
@@ -298,7 +347,9 @@ private:
     std::vector<ui::RectF> m_quickRects;
     std::vector<ui::RectF> m_groupHeadRects;
     std::vector<ui::RectF> m_groupItemRects;
+    std::vector<ui::RectF> m_notifFilterRects;
     std::vector<ui::RectF> m_liveTaskRects;
+    ui::RectF m_notifBadgeRect;
     ui::RectF m_nowPlayingRect;
     ui::RectF m_mediaArtRect;
     ui::RectF m_mediaEmptyIconRect;
@@ -308,6 +359,8 @@ private:
     double m_topBarHeight = 0;
     // The expanded notification group; -1 = all collapsed.
     int m_expandedGroup = -1;
+    // The Notifikasi tab's active category pill.
+    IslandHubNotifFilter m_notifFilter = IslandHubNotifFilter::Semua;
 };
 
 } // namespace bayu::shell
