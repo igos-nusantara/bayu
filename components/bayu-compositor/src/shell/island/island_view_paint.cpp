@@ -309,16 +309,40 @@ void IslandView::paint(ui::Painter &painter)
             }
         }
 
-        // Calendar bento card (mini or roomy) and the Kalender summary card.
+        // Calendar bento card (mini or roomy), the Kalender tab's agenda and
+        // focus-timer cards, and the mini calendar's footer button.
         const ui::RectF cal = m_idleHub.calendarCardRect();
         if (cal.width > 0) {
-            painter.drawRoundedRect(cal, ui::RoundedShape{16, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.035 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+            painter.drawRoundedRect(cal, ui::RoundedShape{13, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.048 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
         }
-        const ui::RectF summary = m_idleHub.summaryCardRect();
-        if (summary.width > 0) {
-            painter.drawRoundedRect(summary, ui::RoundedShape{16, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.035 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+        const ui::RectF agenda = m_idleHub.agendaCardRect();
+        if (agenda.width > 0) {
+            painter.drawRoundedRect(agenda, ui::RoundedShape{13, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.048 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+        }
+        const ui::RectF focusTimer = m_idleHub.focusTimerCardRect();
+        if (focusTimer.width > 0) {
+            painter.drawRoundedRect(focusTimer, ui::RoundedShape{13, 0, ui::Corners::Circular},
+                                    islandSurfaceInk(0.048 * hubFade), 1, islandSurfaceInk(0.07 * hubFade));
+        }
+        const ui::RectF focusBtn = m_idleHub.focusButtonRect();
+        if (focusBtn.width > 0) {
+            painter.drawRoundedRect(focusBtn, ui::RoundedShape{8, 0, ui::Corners::Circular},
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.05 * hubFade), 1,
+                                    ui::Color::rgb(0xFFFFFFu).withAlpha(0.06 * hubFade));
+        }
+        const auto &agendaRows = m_idleHub.agendaRowRects();
+        for (size_t i = 0; i < agendaRows.size() && i < m_idleHub.data().agendaItems.size(); ++i) {
+            const ui::RectF &row = agendaRows[i];
+            if (row.width <= 0)
+                continue;
+            const bool primary = i == 0;
+            painter.drawRoundedRect(row, ui::RoundedShape{8, 0, ui::Corners::Circular},
+                                    primary ? ui::Color::rgb(0x3B82F6u).withAlpha(0.12 * hubFade)
+                                            : ui::Color::rgb(0xFFFFFFu).withAlpha(0.04 * hubFade));
+            painter.fillRoundedRect(ui::RectF{row.x, row.y, 2, row.height}, 1,
+                                    ui::Color::rgb(primary ? 0x3B82F6u : 0x4ADE80u).withAlpha(hubFade));
         }
 
         // Today: accent disc sized to the calendar cell.
@@ -327,6 +351,16 @@ void IslandView::paint(ui::Painter &painter)
             const double d = std::clamp(std::min(cell.width - 2, cell.height - 2), 16.0, 22.0);
             const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
             painter.fillRoundedRect(disc, d / 2.0, islandAccent().withAlpha(hubFade));
+        }
+        // Selected day (full Kalender tab): accent wash with a soft blue ring.
+        const int selectedCell = m_idleHub.selectedCell();
+        if (selectedCell >= 0 && selectedCell < 42 && selectedCell != m_idleHub.todayCell()) {
+            const ui::RectF cell = m_idleHub.dateCell(selectedCell)->geometry();
+            const double d = std::clamp(std::min(cell.width - 2, cell.height - 2), 16.0, 22.0);
+            const ui::RectF disc{cell.x + (cell.width - d) / 2.0, cell.y + (cell.height - d) / 2.0, d, d};
+            painter.drawRoundedRect(disc, ui::RoundedShape{d / 2.0, 0, ui::Corners::Circular},
+                                    ui::Color::rgb(0x3B82F6u).withAlpha(0.20 * hubFade), 1,
+                                    ui::Color::rgb(0x60A5FAu).withAlpha(0.75 * hubFade));
         }
 
         // Notification bell fallback for head rows whose icon did not resolve.

@@ -165,6 +165,13 @@ struct IslandHubAudioOutput
     bool isDefault = false;
 };
 
+// One row of the Kalender tab's agenda card: a short time and its title.
+struct IslandHubAgendaItem
+{
+    std::string time;
+    std::string title;
+};
+
 // The data the idle hub draws: the calendar's month and today, the
 // notification stack, and the quick-control states. The Island fills it from
 // the session's services; the view only renders it, so the hub stays pure
@@ -177,6 +184,8 @@ struct IslandIdleHubData
     int todayYear = 0;
     int todayMonth = 0;
     int todayDay = 0;
+    // The Kalender tab's agenda rows (the v3 spec shows two example rows).
+    std::vector<IslandHubAgendaItem> agendaItems;
 
     std::vector<IslandHubNotification> notifications;
     int unreadCount = 0;
@@ -277,6 +286,33 @@ public:
     ui::RectF scrubberRect() const { return m_scrubberRect; }
     ui::RectF calendarCardRect() const { return m_calendarCardRect; }
     ui::RectF summaryCardRect() const { return m_summaryCardRect; }
+    ui::RectF agendaCardRect() const { return m_agendaCardRect; }
+    ui::RectF focusTimerCardRect() const { return m_focusTimerCardRect; }
+    ui::RectF focusButtonRect() const { return m_focusButtonRect; }
+    const std::vector<ui::RectF> &agendaRowRects() const { return m_agendaRowRects; }
+    ui::Label *monthLabel() const { return m_hubMonth; }
+    ui::Label *weekdayLabel(int i) const { return m_hubWeekdays[size_t(i)]; }
+    ui::Label *footerLabel() const { return m_hubFooter; }
+    ui::Label *focusLabel() const { return m_hubFocusLabel; }
+    ui::Label *agendaTitleLabel() const { return m_agendaTitle; }
+    ui::Label *agendaTimeLabel(int i) const { return m_agendaTimes[size_t(i)]; }
+    ui::Label *agendaItemTitle(int i) const { return m_agendaItemTitles[size_t(i)]; }
+    IslandActionView *calPrevButton() const { return m_hubCalPrev; }
+    IslandActionView *calNextButton() const { return m_hubCalNext; }
+    IslandActionView *focusButton() const { return m_hubFocusBtn; }
+    IslandActionView *timerPresetButton(int minutes) const;
+    IslandActionView *timerStartPauseButton() const { return m_focusStartPause; }
+    IslandActionView *timerResetButton() const { return m_focusReset; }
+    ui::Label *timerLabel() const { return m_focusTimerLabel; }
+    ui::Label *timerTextLabel() const { return m_focusTimerText; }
+    int selectedCell() const { return m_selectedCell; }
+    int selectedDay() const { return m_selectedDay; }
+    int timerPresetMin() const { return m_timerPresetMin; }
+    int timerSeconds() const { return m_timerSeconds; }
+    bool timerRunning() const { return m_timerRunning; }
+    // Routes a hub-card press at `point` (shared by the real child buttons and
+    // the island's own fallback routing / pointer tests).
+    bool handleClick(const ui::PointF &point);
     const std::vector<ui::RectF> &liveTaskRects() const { return m_liveTaskRects; }
     // The live-task rows' title, percentage and cancel pill, in the same order.
     ui::Label *liveTaskTitle(size_t i) const { return m_liveTaskTitles[i]; }
@@ -309,6 +345,13 @@ private:
     void ensureRowButtons(size_t row);
     void layoutNotificationRows(double x, double y, double width, double availableHeight,
                                 double rowH, double rowGap);
+    void updateCalendarTexts();
+    void updateTimerUi();
+    void shiftMonth(int delta);
+    void setTimerPreset(int minutes);
+    void toggleFocusTimer();
+    void resetFocusTimer();
+    void selectDay(int day);
 
     IslandIdleHubData m_hubData;
     ui::View *m_parent = nullptr;
@@ -320,7 +363,26 @@ private:
     ui::Label *m_hubCalTitle = nullptr;          // "Hari ini" on the Kalender tab
     std::vector<ui::Label *> m_hubWeekdays;      // 7 single-letter headers
     std::vector<ui::Label *> m_hubDates;         // 42 date cells
-    ui::Label *m_hubFooter = nullptr;            // short/full date label
+    ui::Label *m_hubFooter = nullptr;            // mini calendar footer date
+    ui::Label *m_hubFocusLabel = nullptr;        // "Fokus →" inside the footer button
+    ui::Label *m_agendaTitle = nullptr;          // "AGENDA · 2 JANUARI 2027"
+    std::vector<ui::Label *> m_agendaTimes;      // two agenda rows' times
+    std::vector<ui::Label *> m_agendaItemTitles; // two agenda rows' titles
+    std::vector<ui::RectF> m_agendaRowRects;
+    ui::RectF m_focusButtonRect;
+    ui::RectF m_agendaCardRect;
+    ui::RectF m_focusTimerCardRect;
+    ui::Label *m_focusTimerLabel = nullptr;      // "SESI FOKUS"
+    ui::Label *m_focusTimerText = nullptr;       // "25:00"
+    std::vector<IslandActionView *> m_focusPresetButtons; // 15m / 25m / 45m
+    IslandActionView *m_focusStartPause = nullptr; // "Mulai" / "Jeda"
+    IslandActionView *m_focusReset = nullptr;    // "Reset"
+    int m_timerPresetMin = 25;
+    int m_timerSeconds = 25 * 60;
+    bool m_timerRunning = false;
+    int m_selectedDay = 0;
+    int m_selectedCell = -1;
+    std::vector<int> m_cellDays;                 // 42 displayed day numbers (0 = blank)
     ui::Label *m_hubNotifHeader = nullptr;       // "NOTIFIKASI"
     ui::Label *m_hubNotifBadge = nullptr;        // the unread count inside a pill
     IslandActionView *m_hubClearAll = nullptr;   // "Bersihkan" / "Bersihkan semua"

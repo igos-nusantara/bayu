@@ -2390,6 +2390,281 @@ TEST(IslandHubTest, idleHubGeometryMatchesSpecV3)
     EXPECT_DOUBLE_EQ(unknown.height, 310.0);
 }
 
+namespace {
+constexpr double kRectEps = 0.01;
+
+bool rectInside(const ui::RectF &inner, const ui::RectF &outer)
+{
+    return inner.x >= outer.x - kRectEps && inner.y >= outer.y - kRectEps
+            && inner.x + inner.width <= outer.x + outer.width + kRectEps
+            && inner.y + inner.height <= outer.y + outer.height + kRectEps;
+}
+
+bool rectsOverlap(const ui::RectF &a, const ui::RectF &b)
+{
+    return a.x < b.x + b.width - kRectEps && b.x < a.x + a.width - kRectEps
+            && a.y < b.y + b.height - kRectEps && b.y < a.y + a.height - kRectEps;
+}
+
+bool rectsDisjoint(const ui::RectF &a, const ui::RectF &b)
+{
+    return !rectsOverlap(a, b);
+}
+
+PointF rectCenter(const ui::RectF &r)
+{
+    return {r.x + r.width / 2.0, r.y + r.height / 2.0};
+}
+
+void clickRect(PointerIslandView &view, const ui::RectF &rect)
+{
+    const PointF centre = rectCenter(rect);
+    view.pressAt(centre);
+    view.releaseAt(centre);
+    view.layoutNow();
+}
+
+PointerIslandView &prepareIdleHubView(PointerIslandView &view, IslandIdleHubData &data)
+{
+    testApplication();
+    IslandActivity clock;
+    clock.id = "clock";
+    view.setActivity(clock, false);
+    view.setAvailableWidth(1440);
+    view.setExpansion(IslandExpansion::IdleHub);
+    view.setExpanded(true, false);
+    view.setGeometry(ui::RectF{0, 0, 740, 310});
+    data.clockTime = "12:34";
+    data.clockDate = "Sab 2 Jan";
+    data.calYear = 2027;
+    data.calMonth = 1;
+    data.todayYear = 2027;
+    data.todayMonth = 1;
+    data.todayDay = 2;
+    view.setIdleHubData(data);
+    view.layoutNow();
+    return view;
+}
+} // namespace
+
+TEST(IslandHubTabTest, miniCalendarHeaderFooterAndMonthNavUseRealPointerClicks)
+{
+    PointerIslandView view;
+    IslandIdleHubData data;
+    data.tab = IdleHubTab::Ringkasan;
+    prepareIdleHubView(view, data);
+
+    const IslandIdleHub &hub = view.idleHub();
+    const ui::RectF card = hub.calendarCardRect();
+    ASSERT_GT(card.width, 0.0);
+    ASSERT_GT(card.height, 0.0);
+
+    static const char *const kDays[] = {"Mg", "Sn", "Sl", "Rb", "Km", "Jm", "Sb"};
+    for (int i = 0; i < 7; ++i) {
+        ASSERT_TRUE(hub.weekdayLabel(i)->isVisible());
+        EXPECT_EQ(hub.weekdayLabel(i)->text(), kDays[i]);
+        const ui::RectF wd = hub.weekdayLabel(i)->geometry();
+        EXPECT_TRUE(rectInside(wd, card));
+        // The weekday header sits exactly over its date column.
+        const ui::RectF cell = hub.dateCell(i)->geometry();
+        EXPECT_NEAR(wd.x + wd.width / 2.0, cell.x + cell.width / 2.0, 0.01);
+    }
+    EXPECT_EQ(hub.monthLabel()->text(), "JANUARI 2027");
+    EXPECT_TRUE(rectInside(hub.monthLabel()->geometry(), card));
+    EXPECT_TRUE(rectInside(hub.calPrevButton()->geometry(), card));
+    EXPECT_TRUE(rectInside(hub.calNextButton()->geometry(), card));
+    EXPECT_TRUE(rectsDisjoint(hub.monthLabel()->geometry(), hub.calPrevButton()->geometry()));
+    EXPECT_TRUE(rectsDisjoint(hub.calPrevButton()->geometry(), hub.calNextButton()->geometry()));
+
+    for (int i = 0; i < 42; ++i) {
+        const ui::RectF cell = hub.dateCell(i)->geometry();
+        EXPECT_TRUE(rectInside(cell, card));
+        for (int j = i + 1; j < 42; ++j)
+            EXPECT_TRUE(rectsDisjoint(cell, hub.dateCell(j)->geometry()));
+    }
+    const ui::RectF focusButton = hub.focusButton()->geometry();
+    EXPECT_TRUE(rectInside(focusButton, card));
+    EXPECT_TRUE(rectInside(hub.footerLabel()->geometry(), focusButton));
+    EXPECT_TRUE(rectInside(hub.focusLabel()->geometry(), focusButton));
+    EXPECT_TRUE(rectsDisjoint(hub.footerLabel()->geometry(), hub.focusLabel()->geometry()));
+    EXPECT_EQ(hub.focusLabel()->text(), "Fokus →");
+    EXPECT_EQ(hub.footerLabel()->text(), "2 Januari 2027");
+    EXPECT_FALSE(rectsOverlap(card, ui::RectF{}));
+    for (int i = 0; i < 42; ++i)
+        EXPECT_TRUE(rectsDisjoint(hub.dateCell(i)->geometry(), focusButton));
+
+    // Real pointer clicks on the month navigation centres change the month
+    // (and roll the year over December/January) without collapsing the hub.
+    clickRect(view, hub.calPrevButton()->geometry());
+    EXPECT_EQ(view.idleHubData().calMonth, 12);
+    EXPECT_EQ(view.idleHubData().calYear, 2026);
+    EXPECT_EQ(hub.monthLabel()->text(), "DESEMBER 2026");
+    clickRect(view, hub.calNextButton()->geometry());
+    EXPECT_EQ(view.idleHubData().calMonth, 1);
+    EXPECT_EQ(view.idleHubData().calYear, 2027);
+    clickRect(view, hub.calNextButton()->geometry());
+    EXPECT_EQ(view.idleHubData().calMonth, 2);
+    EXPECT_EQ(view.idleHubData().calYear, 2027);
+
+    // "Fokus →" navigates to the Kalender tab through a real pointer click.
+    std::string toggleId;
+    view.onHubToggle = [&](const std::string &id) { toggleId = id; };
+    clickRect(view, focusButton);
+    EXPECT_EQ(toggleId, "tab:kalender");
+    EXPECT_EQ(view.idleHubData().tab, IdleHubTab::Kalender);
+    EXPECT_EQ(view.idleHub().tab(), IdleHubTab::Kalender);
+}
+
+TEST(IslandHubTabTest, kalenderTabAgendaFocusTimerAndBoundsRespondToRealPointerClicks)
+{
+    PointerIslandView view;
+    IslandIdleHubData data;
+    data.tab = IdleHubTab::Kalender;
+    data.agendaItems = {
+        {"09:30", "Rapat desain mingguan"},
+        {"14:00", "Review aset Dynamic Island"},
+    };
+    prepareIdleHubView(view, data);
+
+    const IslandIdleHub &hub = view.idleHub();
+    const ui::RectF card = hub.calendarCardRect();
+    ASSERT_GT(card.width, 0.0);
+    EXPECT_EQ(hub.monthLabel()->text(), "JANUARI 2027");
+    static const char *const kDays[] = {"Mg", "Sn", "Sl", "Rb", "Km", "Jm", "Sb"};
+    for (int i = 0; i < 7; ++i) {
+        ASSERT_TRUE(hub.weekdayLabel(i)->isVisible());
+        EXPECT_EQ(hub.weekdayLabel(i)->text(), kDays[i]);
+        EXPECT_TRUE(rectInside(hub.weekdayLabel(i)->geometry(), card));
+        const ui::RectF cell = hub.dateCell(i)->geometry();
+        EXPECT_NEAR(hub.weekdayLabel(i)->geometry().x + hub.weekdayLabel(i)->geometry().width / 2.0,
+                    cell.x + cell.width / 2.0, 0.01);
+    }
+    for (int i = 0; i < 42; ++i) {
+        const ui::RectF cell = hub.dateCell(i)->geometry();
+        EXPECT_TRUE(rectInside(cell, card));
+        for (int j = i + 1; j < 42; ++j)
+            EXPECT_TRUE(rectsDisjoint(cell, hub.dateCell(j)->geometry()));
+    }
+    EXPECT_TRUE(rectInside(hub.calPrevButton()->geometry(), card));
+    EXPECT_TRUE(rectInside(hub.calNextButton()->geometry(), card));
+    EXPECT_TRUE(rectsDisjoint(hub.monthLabel()->geometry(), hub.calPrevButton()->geometry()));
+
+    // The right column's agenda card: heading + two rows, all inside and
+    // non-overlapping.
+    const ui::RectF agendaCard = hub.agendaCardRect();
+    const ui::RectF timerCard = hub.focusTimerCardRect();
+    ASSERT_GT(agendaCard.width, 0.0);
+    ASSERT_GT(timerCard.width, 0.0);
+    EXPECT_TRUE(rectsDisjoint(agendaCard, timerCard));
+    EXPECT_TRUE(rectsDisjoint(card, agendaCard));
+    EXPECT_TRUE(rectsDisjoint(card, timerCard));
+    EXPECT_EQ(hub.agendaTitleLabel()->text(), "AGENDA · 2 JANUARI 2027");
+    EXPECT_TRUE(hub.agendaTitleLabel()->isVisible());
+    EXPECT_TRUE(rectInside(hub.agendaTitleLabel()->geometry(), agendaCard));
+    ASSERT_EQ(hub.agendaRowRects().size(), 2u);
+    for (int i = 0; i < 2; ++i) {
+        const ui::RectF row = hub.agendaRowRects()[size_t(i)];
+        EXPECT_TRUE(rectInside(row, agendaCard));
+        EXPECT_TRUE(rectsDisjoint(row, hub.agendaTitleLabel()->geometry()));
+        EXPECT_TRUE(hub.agendaTimeLabel(i)->isVisible());
+        EXPECT_TRUE(hub.agendaItemTitle(i)->isVisible());
+        EXPECT_FALSE(hub.agendaTimeLabel(i)->text().empty());
+        EXPECT_FALSE(hub.agendaItemTitle(i)->text().empty());
+        EXPECT_TRUE(rectInside(hub.agendaTimeLabel(i)->geometry(), row));
+        EXPECT_TRUE(rectInside(hub.agendaItemTitle(i)->geometry(), row));
+        EXPECT_TRUE(rectsDisjoint(hub.agendaTimeLabel(i)->geometry(),
+                                  hub.agendaItemTitle(i)->geometry()));
+        if (i == 1) {
+            EXPECT_TRUE(rectsDisjoint(row, hub.agendaRowRects()[0]));
+            EXPECT_TRUE(rectsDisjoint(hub.agendaTimeLabel(1)->geometry(),
+                                      hub.agendaTimeLabel(0)->geometry()));
+        }
+    }
+
+    // The focus timer card: label/timer on the left, presets and actions on
+    // the right, all inside the card and disjoint.
+    EXPECT_EQ(hub.timerLabel()->text(), "SESI FOKUS");
+    EXPECT_EQ(hub.timerTextLabel()->text(), "25:00");
+    EXPECT_EQ(hub.timerPresetMin(), 25);
+    EXPECT_EQ(hub.timerSeconds(), 25 * 60);
+    EXPECT_FALSE(hub.timerRunning());
+    EXPECT_TRUE(rectInside(hub.timerLabel()->geometry(), timerCard));
+    EXPECT_TRUE(rectInside(hub.timerTextLabel()->geometry(), timerCard));
+    EXPECT_TRUE(rectsDisjoint(hub.timerLabel()->geometry(), hub.timerTextLabel()->geometry()));
+    EXPECT_EQ(hub.timerStartPauseButton()->labelText(), "Mulai");
+    EXPECT_EQ(hub.timerResetButton()->labelText(), "Reset");
+    std::vector<ui::RectF> controls;
+    for (int minutes : {15, 25, 45}) {
+        IslandActionView *preset = hub.timerPresetButton(minutes);
+        ASSERT_NE(preset, nullptr);
+        ASSERT_TRUE(preset->isVisible());
+        EXPECT_EQ(preset->labelText(), std::to_string(minutes) + "m");
+        const ui::RectF r = preset->geometry();
+        EXPECT_TRUE(rectInside(r, timerCard));
+        EXPECT_TRUE(rectInside(r, ui::RectF{0, 0, 740, 310}));
+        EXPECT_TRUE(rectsDisjoint(r, hub.timerLabel()->geometry()));
+        EXPECT_TRUE(rectsDisjoint(r, hub.timerTextLabel()->geometry()));
+        for (const ui::RectF &other : controls)
+            EXPECT_TRUE(rectsDisjoint(r, other));
+        controls.push_back(r);
+    }
+    for (IslandActionView *action : {hub.timerStartPauseButton(), hub.timerResetButton()}) {
+        ASSERT_TRUE(action->isVisible());
+        const ui::RectF r = action->geometry();
+        EXPECT_TRUE(rectInside(r, timerCard));
+        EXPECT_TRUE(rectInside(r, ui::RectF{0, 0, 740, 310}));
+        EXPECT_TRUE(rectsDisjoint(r, hub.timerLabel()->geometry()));
+        EXPECT_TRUE(rectsDisjoint(r, hub.timerTextLabel()->geometry()));
+        for (const ui::RectF &other : controls)
+            EXPECT_TRUE(rectsDisjoint(r, other));
+        controls.push_back(r);
+    }
+
+    // Real pointer clicks on the preset pills, start/pause and reset change
+    // the timer state and its label/readout.
+    clickRect(view, hub.timerPresetButton(15)->geometry());
+    EXPECT_EQ(hub.timerPresetMin(), 15);
+    EXPECT_EQ(hub.timerSeconds(), 15 * 60);
+    EXPECT_EQ(hub.timerTextLabel()->text(), "15:00");
+    EXPECT_FALSE(hub.timerRunning());
+    clickRect(view, hub.timerPresetButton(45)->geometry());
+    EXPECT_EQ(hub.timerPresetMin(), 45);
+    EXPECT_EQ(hub.timerSeconds(), 45 * 60);
+    EXPECT_EQ(hub.timerTextLabel()->text(), "45:00");
+    clickRect(view, hub.timerStartPauseButton()->geometry());
+    EXPECT_TRUE(hub.timerRunning());
+    EXPECT_EQ(hub.timerStartPauseButton()->labelText(), "Jeda");
+    clickRect(view, hub.timerStartPauseButton()->geometry());
+    EXPECT_FALSE(hub.timerRunning());
+    EXPECT_EQ(hub.timerStartPauseButton()->labelText(), "Mulai");
+    clickRect(view, hub.timerStartPauseButton()->geometry());
+    clickRect(view, hub.timerResetButton()->geometry());
+    EXPECT_FALSE(hub.timerRunning());
+    EXPECT_EQ(hub.timerSeconds(), 45 * 60);
+    EXPECT_EQ(hub.timerTextLabel()->text(), "45:00");
+    clickRect(view, hub.timerPresetButton(25)->geometry());
+    EXPECT_EQ(hub.timerPresetMin(), 25);
+    EXPECT_EQ(hub.timerTextLabel()->text(), "25:00");
+
+    // A real pointer click on a date selects it and updates the agenda title.
+    // In January 2027 the 15th is index 5 (Friday) + 14 = 19.
+    const int day15 = 5 + 14;
+    ASSERT_EQ(hub.dateCell(day15)->text(), "15");
+    clickRect(view, hub.dateCell(day15)->geometry());
+    EXPECT_EQ(hub.selectedDay(), 15);
+    EXPECT_EQ(hub.selectedCell(), day15);
+    EXPECT_EQ(hub.agendaTitleLabel()->text(), "AGENDA · 15 JANUARI 2027");
+
+    // The full calendar's own month navigation responds to pointer clicks.
+    clickRect(view, hub.calPrevButton()->geometry());
+    EXPECT_EQ(view.idleHubData().calMonth, 12);
+    EXPECT_EQ(view.idleHubData().calYear, 2026);
+    EXPECT_EQ(hub.monthLabel()->text(), "DESEMBER 2026");
+    clickRect(view, hub.calNextButton()->geometry());
+    EXPECT_EQ(view.idleHubData().calMonth, 1);
+    EXPECT_EQ(view.idleHubData().calYear, 2027);
+}
+
 } // namespace
 // island_view.cpp asks the control-centre style helper for icon file paths;
 // the pointer-routing tests do not load SVG, so satisfy that one symbol

@@ -785,6 +785,8 @@ void IslandView::pointerPress(const ui::PointerEvent &event)
                 return;
             }
         }
+        if (m_idleHub.handleClick(event.position))
+            return;
         if (onPressed) {
             const bool stillOpening = m_expanded && m_morphProgress < 0.5;
             if (!stillOpening)

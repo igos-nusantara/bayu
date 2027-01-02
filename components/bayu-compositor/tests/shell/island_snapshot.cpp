@@ -149,14 +149,15 @@ shell::IslandActivity levelHud(std::string title, double progress)
 shell::IslandIdleHubData hubData(shell::IdleHubTab tab, bool withMedia)
 {
     shell::IslandIdleHubData data;
-    std::time_t now = std::time(nullptr);
-    std::tm local{};
-    localtime_r(&now, &local);
-    data.calYear = local.tm_year + 1900;
-    data.calMonth = local.tm_mon + 1;
-    data.todayYear = data.calYear;
-    data.todayMonth = data.calMonth;
-    data.todayDay = local.tm_mday;
+    data.calYear = 2027;
+    data.calMonth = 1;
+    data.todayYear = 2027;
+    data.todayMonth = 1;
+    data.todayDay = 2;
+    data.agendaItems = {
+        {"09:30", "Rapat desain mingguan"},
+        {"14:00", "Review aset Dynamic Island"},
+    };
     data.unreadCount = 4;
     data.batteryPercent = 82;
     data.onBattery = true;

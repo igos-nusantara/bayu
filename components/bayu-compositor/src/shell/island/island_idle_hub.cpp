@@ -26,6 +26,22 @@ namespace {
 constexpr size_t kNotifRowPool = 8;
 constexpr size_t kLiveTaskRows = 2;
 
+constexpr uint32_t kPresetInactiveFill = 0x202227u;
+constexpr uint32_t kPresetInactiveBorder = 0x2A2C31u;
+constexpr uint32_t kPresetActiveFill = 0x1D2E4Cu;
+constexpr uint32_t kPresetActiveBorder = 0x26477Eu;
+constexpr uint32_t kTimerBlue = 0x3B82F6u;
+constexpr uint32_t kTimerAmber = 0xF59E0Bu;
+constexpr uint32_t kResetFill = 0x24262Bu;
+
+std::string formatFocusTimer(int seconds)
+{
+    const int clamped = std::max(0, seconds);
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), "%02d:%02d", clamped / 60, clamped % 60);
+    return buffer;
+}
+
 double hubFontScale()
 {
     return std::clamp(ui::Theme::current().fontPointSize / 9.0, 0.85, 1.15);
@@ -251,21 +267,17 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
     m_hubCalPrev->setCircular(true, 20);
     m_hubCalPrev->setChevron(-1);
     m_hubCalPrev->setVisible(false);
-    m_hubCalPrev->onTaken = [this] {
-        if (m_onCalendarPrev)
-            m_onCalendarPrev();
-    };
+    m_hubCalPrev->onTaken = [this] { shiftMonth(-1); };
     m_hubCalNext = parent->addChild<IslandActionView>();
     m_hubCalNext->setCircular(true, 20);
     m_hubCalNext->setChevron(1);
     m_hubCalNext->setVisible(false);
-    m_hubCalNext->onTaken = [this] {
-        if (m_onCalendarNext)
-            m_onCalendarNext();
-    };
+    m_hubCalNext->onTaken = [this] { shiftMonth(1); };
+    static const char *const kWeekdayLabels[] = {"Mg", "Sn", "Sl", "Rb", "Km", "Jm", "Sb"};
     for (int i = 0; i < 7; ++i) {
         ui::Label *wd = parent->addChild<ui::Label>();
-        wd->setFontSize(hubFont(9.5));
+        wd->setText(kWeekdayLabels[i]);
+        wd->setFontSize(hubFont(9));
         wd->setWeight(600);
         wd->setTextAlignment(ui::Label::TextAlignment::Center);
         wd->setColor(ui::ColorRecipe(islandMutedText()));
@@ -282,18 +294,35 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
         d->setVisible(false);
         m_hubDates.push_back(d);
     }
+    m_cellDays.assign(42, 0);
     m_hubFooter = parent->addChild<ui::Label>();
-    m_hubFooter->setFontSize(hubFont(11));
+    m_hubFooter->setFontSize(hubFont(10));
+    m_hubFooter->setFontFeatures({{"tnum", 1}});
+    m_hubFooter->setVerticallyCentered(true);
     m_hubFooter->setElide(ui::Label::Elide::Right);
-    m_hubFooter->setColor(ui::ColorRecipe(islandMutedText()));
+    m_hubFooter->setColor(ui::ColorRecipe(ui::Color::rgb(0xC4C9D4u)));
     m_hubFooter->setVisible(false);
+    m_hubFocusLabel = parent->addChild<ui::Label>();
+    m_hubFocusLabel->setText(tr("Fokus →"));
+    m_hubFocusLabel->setFontSize(hubFont(10));
+    m_hubFocusLabel->setWeight(600);
+    m_hubFocusLabel->setTextAlignment(ui::Label::TextAlignment::Right);
+    m_hubFocusLabel->setVerticallyCentered(true);
+    m_hubFocusLabel->setColor(ui::ColorRecipe(ui::Color::rgb(0x60A5FAu)));
+    m_hubFocusLabel->setVisible(false);
     m_hubFocusBtn = parent->addChild<IslandActionView>();
     m_hubFocusBtn->setStyle(IslandActionView::Style::Ghost);
-    m_hubFocusBtn->setLabel(tr("Fokus →"));
     m_hubFocusBtn->setVisible(false);
     m_hubFocusBtn->onTaken = [this] {
+        // Locally switch as a fallback for standalone hub views; the Island's
+        // callback refreshes the authoritative tab state in the live shell.
+        m_hubData.tab = IdleHubTab::Kalender;
         if (m_onHubToggle)
             m_onHubToggle("tab:kalender");
+        if (m_parent) {
+            m_parent->requestLayout();
+            m_parent->requestPaint();
+        }
     };
     m_hubCalTitle = parent->addChild<ui::Label>();
     m_hubCalTitle->setFontSize(hubFont(11));
@@ -301,6 +330,69 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
     m_hubCalTitle->setLetterSpacing(0.6);
     m_hubCalTitle->setColor(ui::ColorRecipe(islandMutedText()));
     m_hubCalTitle->setVisible(false);
+
+    // --- Kalender tab: agenda card.
+    m_agendaTitle = parent->addChild<ui::Label>();
+    m_agendaTitle->setFontSize(hubFont(10.5));
+    m_agendaTitle->setWeight(650);
+    m_agendaTitle->setLetterSpacing(0.6);
+    m_agendaTitle->setColor(ui::ColorRecipe(islandMutedText()));
+    m_agendaTitle->setVisible(false);
+    for (int i = 0; i < 2; ++i) {
+        ui::Label *time = parent->addChild<ui::Label>();
+        time->setFontSize(hubFont(11.5));
+        time->setWeight(600);
+        time->setFontFeatures({{"tnum", 1}});
+        time->setVerticallyCentered(true);
+        time->setColor(ui::ColorRecipe(ui::Color::rgb(i == 0 ? 0x93C5FDu : 0x86EFACu)));
+        time->setVisible(false);
+        m_agendaTimes.push_back(time);
+        ui::Label *title = parent->addChild<ui::Label>();
+        title->setFontSize(hubFont(11.5));
+        title->setVerticallyCentered(true);
+        title->setElide(ui::Label::Elide::Right);
+        title->setColor(ui::ColorRecipe(i == 0 ? islandText() : ui::Color::rgb(0xC4C9D4u)));
+        title->setVisible(false);
+        m_agendaItemTitles.push_back(title);
+    }
+
+    // --- Kalender tab: focus timer card.
+    m_focusTimerLabel = parent->addChild<ui::Label>();
+    std::string focusLabel = tr("Sesi Fokus");
+    for (char &c : focusLabel)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    m_focusTimerLabel->setText(focusLabel);
+    m_focusTimerLabel->setFontSize(hubFont(10));
+    m_focusTimerLabel->setLetterSpacing(0.5);
+    m_focusTimerLabel->setColor(ui::ColorRecipe(islandMutedText()));
+    m_focusTimerLabel->setVisible(false);
+    m_focusTimerText = parent->addChild<ui::Label>();
+    m_focusTimerText->setFontSize(hubFont(20));
+    m_focusTimerText->setWeight(700);
+    m_focusTimerText->setFontFeatures({{"tnum", 1}});
+    m_focusTimerText->setColor(ui::ColorRecipe(islandText()));
+    m_focusTimerText->setVisible(false);
+    static const int kPresetMinutes[] = {15, 25, 45};
+    for (int minutes : kPresetMinutes) {
+        IslandActionView *preset = parent->addChild<IslandActionView>();
+        preset->setStyle(IslandActionView::Style::Pill);
+        preset->setLabel(std::to_string(minutes) + "m");
+        preset->setVisible(false);
+        preset->onTaken = [this, minutes] { setTimerPreset(minutes); };
+        m_focusPresetButtons.push_back(preset);
+    }
+    m_focusStartPause = parent->addChild<IslandActionView>();
+    m_focusStartPause->setStyle(IslandActionView::Style::Pill);
+    m_focusStartPause->setPillInk(0xFFFFFFu);
+    m_focusStartPause->setVisible(false);
+    m_focusStartPause->onTaken = [this] { toggleFocusTimer(); };
+    m_focusReset = parent->addChild<IslandActionView>();
+    m_focusReset->setStyle(IslandActionView::Style::Pill);
+    m_focusReset->setLabel(tr("Reset"));
+    m_focusReset->setFill(kResetFill);
+    m_focusReset->setPillInk(0xC4C9D4u);
+    m_focusReset->setVisible(false);
+    m_focusReset->onTaken = [this] { resetFocusTimer(); };
 
     // --- Ringkasan zone 2 / Notifikasi: grouped notification stack.
     m_hubNotifHeader = parent->addChild<ui::Label>();
@@ -402,6 +494,167 @@ IslandIdleHub::IslandIdleHub(ui::View *parent,
         };
         m_rowClearBtns.push_back(clearBtn);
     }
+    updateTimerUi();
+}
+
+IslandActionView *IslandIdleHub::timerPresetButton(int minutes) const
+{
+    static const int kPresetMinutes[] = {15, 25, 45};
+    for (size_t i = 0; i < m_focusPresetButtons.size() && i < 3; ++i) {
+        if (kPresetMinutes[i] == minutes)
+            return m_focusPresetButtons[i];
+    }
+    return nullptr;
+}
+
+void IslandIdleHub::updateCalendarTexts()
+{
+    const base::Locale &loc = base::Locale::system();
+    const std::string month = loc.monthName(m_hubData.calMonth, base::Locale::FormatType::Long);
+    std::string monthUpper = month;
+    for (char &c : monthUpper)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    m_hubMonth->setText(monthUpper + " " + std::to_string(m_hubData.calYear));
+    m_hubFooter->setText(std::to_string(m_hubData.todayDay) + " " + loc.monthName(
+            m_hubData.todayMonth, base::Locale::FormatType::Long) + " "
+            + std::to_string(m_hubData.todayYear));
+    std::string agenda = std::string(tr("Agenda")) + " · " + std::to_string(m_selectedDay) + " " + month
+            + " " + std::to_string(m_hubData.calYear);
+    for (char &c : agenda)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    m_agendaTitle->setText(agenda);
+    m_hubCalTitle->setText(tr("Hari ini"));
+}
+
+void IslandIdleHub::updateTimerUi()
+{
+    m_focusTimerText->setText(formatFocusTimer(m_timerSeconds));
+    m_focusStartPause->setLabel(m_timerRunning ? tr("Jeda") : tr("Mulai"));
+    m_focusStartPause->setPillInk(0xFFFFFFu);
+    m_focusStartPause->setFill(m_timerRunning ? kTimerAmber : kTimerBlue);
+    static const int kPresetMinutes[] = {15, 25, 45};
+    for (size_t i = 0; i < m_focusPresetButtons.size() && i < 3; ++i) {
+        const bool active = kPresetMinutes[i] == m_timerPresetMin;
+        m_focusPresetButtons[i]->setPillInk(active ? 0x93C5FDu : 0x8E95A4u);
+        m_focusPresetButtons[i]->setFill(active ? kPresetActiveFill : kPresetInactiveFill);
+        m_focusPresetButtons[i]->setPillBorder(active ? kPresetActiveBorder : kPresetInactiveBorder);
+    }
+}
+
+void IslandIdleHub::shiftMonth(int delta)
+{
+    int month = m_hubData.calMonth + delta;
+    int year = m_hubData.calYear;
+    while (month < 1) {
+        month += 12;
+        --year;
+    }
+    while (month > 12) {
+        month -= 12;
+        ++year;
+    }
+    m_hubData.calYear = year;
+    m_hubData.calMonth = month;
+    m_selectedDay = std::min(m_selectedDay, islandDaysInMonth(year, month));
+    updateCalendarTexts();
+    if (delta < 0 && m_onCalendarPrev)
+        m_onCalendarPrev();
+    else if (delta > 0 && m_onCalendarNext)
+        m_onCalendarNext();
+    if (m_parent) {
+        m_parent->requestLayout();
+        m_parent->requestPaint();
+    }
+}
+
+void IslandIdleHub::setTimerPreset(int minutes)
+{
+    m_timerPresetMin = minutes;
+    m_timerSeconds = minutes * 60;
+    m_timerRunning = false;
+    updateTimerUi();
+    if (m_parent) {
+        m_parent->requestLayout();
+        m_parent->requestPaint();
+    }
+}
+
+void IslandIdleHub::toggleFocusTimer()
+{
+    m_timerRunning = !m_timerRunning;
+    updateTimerUi();
+    if (m_parent) {
+        m_parent->requestLayout();
+        m_parent->requestPaint();
+    }
+}
+
+void IslandIdleHub::resetFocusTimer()
+{
+    m_timerSeconds = m_timerPresetMin * 60;
+    m_timerRunning = false;
+    updateTimerUi();
+    if (m_parent) {
+        m_parent->requestLayout();
+        m_parent->requestPaint();
+    }
+}
+
+void IslandIdleHub::selectDay(int day)
+{
+    if (day <= 0)
+        return;
+    m_selectedDay = day;
+    updateCalendarTexts();
+    if (m_parent) {
+        m_parent->requestLayout();
+        m_parent->requestPaint();
+    }
+}
+
+bool IslandIdleHub::handleClick(const ui::PointF &point)
+{
+    const auto hits = [&point](const ui::RectF &r) {
+        return r.width > 0 && r.height > 0 && point.x >= r.x && point.x < r.x + r.width
+                && point.y >= r.y && point.y < r.y + r.height;
+    };
+    if (m_hubCalPrev->isVisible() && hits(m_hubCalPrev->geometry())) {
+        shiftMonth(-1);
+        return true;
+    }
+    if (m_hubCalNext->isVisible() && hits(m_hubCalNext->geometry())) {
+        shiftMonth(1);
+        return true;
+    }
+    if (m_hubFocusBtn->isVisible() && hits(m_hubFocusBtn->geometry())) {
+        if (m_hubFocusBtn->onTaken)
+            m_hubFocusBtn->onTaken();
+        return true;
+    }
+    for (IslandActionView *preset : m_focusPresetButtons) {
+        if (preset->isVisible() && hits(preset->geometry())) {
+            if (preset->onTaken)
+                preset->onTaken();
+            return true;
+        }
+    }
+    if (m_focusStartPause->isVisible() && hits(m_focusStartPause->geometry())) {
+        toggleFocusTimer();
+        return true;
+    }
+    if (m_focusReset->isVisible() && hits(m_focusReset->geometry())) {
+        resetFocusTimer();
+        return true;
+    }
+    if (m_hubData.tab == IdleHubTab::Kalender) {
+        for (size_t i = 0; i < m_hubDates.size() && i < m_cellDays.size(); ++i) {
+            if (m_cellDays[i] > 0 && m_hubDates[i]->isVisible() && hits(m_hubDates[i]->geometry())) {
+                selectDay(m_cellDays[i]);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void IslandIdleHub::toggleGroup(int group)
@@ -435,21 +688,23 @@ void IslandIdleHub::setData(const IslandIdleHubData &data)
     const base::Locale &loc = base::Locale::system();
 
     // --- The top utility bar: clock group.
-    if (m_hubData.clockTime.empty() || m_hubData.clockDate.empty()) {
-        const int64_t nowSec = std::chrono::duration_cast<std::chrono::seconds>(
-                                   std::chrono::system_clock::now().time_since_epoch())
-                                   .count();
-        const base::DateTime now = base::DateTime::fromSecondsSinceEpoch(nowSec);
-        if (m_hubData.clockTime.empty())
-            m_hubData.clockTime = loc.toString(now, "HH:mm");
-        if (m_hubData.clockDate.empty())
-            m_hubData.clockDate = loc.toString(now, "EEE d MMM");
-        if (!m_hubData.todayYear) {
-            m_hubData.todayYear = now.date.year;
-            m_hubData.todayMonth = now.date.month;
-            m_hubData.todayDay = now.date.day;
-        }
+    const int64_t nowSec = std::chrono::duration_cast<std::chrono::seconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
+    const base::DateTime now = base::DateTime::fromSecondsSinceEpoch(nowSec);
+    if (m_hubData.clockTime.empty())
+        m_hubData.clockTime = loc.toString(now, "HH:mm");
+    if (m_hubData.clockDate.empty())
+        m_hubData.clockDate = loc.toString(now, "EEE d MMM");
+    if (!m_hubData.todayYear) {
+        m_hubData.todayYear = now.date.year;
+        m_hubData.todayMonth = now.date.month;
+        m_hubData.todayDay = now.date.day;
     }
+    if (m_hubData.calYear <= 0)
+        m_hubData.calYear = m_hubData.todayYear;
+    if (m_hubData.calMonth < 1 || m_hubData.calMonth > 12)
+        m_hubData.calMonth = m_hubData.todayMonth;
     m_topTime->setText(m_hubData.clockTime);
     m_topDate->setText(m_hubData.clockDate);
 
@@ -483,25 +738,21 @@ void IslandIdleHub::setData(const IslandIdleHubData &data)
     m_batteryText->setText(std::to_string(std::max(0, m_hubData.batteryPercent)) + "%");
     m_batteryText->setColor(ui::ColorRecipe(ui::Color::rgb(lowBattery ? 0xF59E0Bu : 0x4ADE80u)));
 
-    // --- Calendar labels.
-    std::string month = loc.monthName(m_hubData.calMonth, base::Locale::FormatType::Long);
-    for (char &c : month)
-        c = char(std::toupper(static_cast<unsigned char>(c)));
-    m_hubMonth->setText(month + " " + std::to_string(m_hubData.calYear));
-    for (int i = 0; i < 7; ++i) {
-        const int dayIndex = (i == 0) ? 7 : i;
-        m_hubWeekdays[i]->setText(loc.standaloneDayName(dayIndex, base::Locale::FormatType::Narrow));
+    // --- Calendar labels and the selected day default.
+    if (m_selectedDay <= 0)
+        m_selectedDay = m_hubData.todayDay > 0 ? m_hubData.todayDay : 1;
+    m_selectedDay = std::clamp(m_selectedDay, 1, islandDaysInMonth(m_hubData.calYear, m_hubData.calMonth));
+    updateCalendarTexts();
+    for (int i = 0; i < 2; ++i) {
+        if (size_t(i) < m_hubData.agendaItems.size()) {
+            m_agendaTimes[size_t(i)]->setText(m_hubData.agendaItems[size_t(i)].time);
+            m_agendaItemTitles[size_t(i)]->setText(m_hubData.agendaItems[size_t(i)].title);
+        } else {
+            m_agendaTimes[size_t(i)]->setText({});
+            m_agendaItemTitles[size_t(i)]->setText({});
+        }
     }
-    const int64_t nowSec = std::chrono::duration_cast<std::chrono::seconds>(
-                               std::chrono::system_clock::now().time_since_epoch())
-                               .count();
-    const std::string shortToday = loc.toString(base::DateTime::fromSecondsSinceEpoch(nowSec),
-                                                base::Locale::FormatType::Short);
-    const std::string fullToday = std::to_string(m_hubData.todayDay) + " "
-            + loc.monthName(m_hubData.todayMonth, base::Locale::FormatType::Long) + " "
-            + std::to_string(m_hubData.todayYear);
-    m_hubCalTitle->setText(tr("Hari ini"));
-    m_hubFooter->setText(m_hubData.tab == IdleHubTab::Kalender ? fullToday : shortToday);
+    updateTimerUi();
 
     // --- Notifications header/empty state.
     std::string notifHeader = tr("Notifikasi");
@@ -574,9 +825,15 @@ void IslandIdleHub::hideAll()
                          static_cast<ui::View *>(m_mediaCurTime), static_cast<ui::View *>(m_mediaDuration),
                          static_cast<ui::View *>(m_mediaEmptyTitle), static_cast<ui::View *>(m_mediaEmptySubtitle),
                          static_cast<ui::View *>(m_hubMonth), static_cast<ui::View *>(m_hubFooter),
+                         static_cast<ui::View *>(m_hubFocusLabel),
                          static_cast<ui::View *>(m_hubCalTitle), static_cast<ui::View *>(m_hubNotifHeader),
                          static_cast<ui::View *>(m_hubNotifBadge),
                          static_cast<ui::View *>(m_hubNotifEmpty),
+                         static_cast<ui::View *>(m_agendaTitle),
+                         static_cast<ui::View *>(m_focusTimerLabel),
+                         static_cast<ui::View *>(m_focusTimerText),
+                         static_cast<ui::View *>(m_focusStartPause),
+                         static_cast<ui::View *>(m_focusReset),
                          static_cast<ui::View *>(m_mediaPrev), static_cast<ui::View *>(m_mediaPlay),
                          static_cast<ui::View *>(m_mediaNext), static_cast<ui::View *>(m_hubCalPrev),
                          static_cast<ui::View *>(m_hubCalNext), static_cast<ui::View *>(m_hubFocusBtn),
@@ -588,6 +845,12 @@ void IslandIdleHub::hideAll()
     for (IslandActionView *v : m_quickButtons)
         v->setVisible(false);
     for (IslandActionView *v : m_notifFilterButtons)
+        v->setVisible(false);
+    for (IslandActionView *v : m_focusPresetButtons)
+        v->setVisible(false);
+    for (ui::Label *v : m_agendaTimes)
+        v->setVisible(false);
+    for (ui::Label *v : m_agendaItemTitles)
         v->setVisible(false);
     for (ui::Label *v : m_hubWeekdays)
         v->setVisible(false);
@@ -635,7 +898,12 @@ void IslandIdleHub::hideAll()
     m_scrubberRect = {};
     m_calendarCardRect = {};
     m_summaryCardRect = {};
+    m_agendaCardRect = {};
+    m_focusTimerCardRect = {};
+    m_focusButtonRect = {};
+    m_agendaRowRects.clear();
     m_hubTodayCell = -1;
+    m_selectedCell = -1;
 }
 
 void IslandIdleHub::layoutNotificationRows(double x, double y, double width, double availableHeight,
@@ -851,51 +1119,79 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
     // roomy Kalender tab.
     auto layoutCalendar = [&](const ui::RectF &card, bool roomy) {
         m_calendarCardRect = card;
-        const double cp = roomy ? 12 : 10;
-        const double innerX = card.x + cp;
-        const double innerW = card.width - 2 * cp;
-        const double headerY = card.y + cp;
-        const double headerH = roomy ? 24 : 20;
+        const double cpX = 12;
+        const double cpY = roomy ? 11 : 10;
+        const double innerX = card.x + cpX;
+        const double innerW = std::max(0.0, card.width - 2 * cpX);
+        const double headerY = card.y + cpY;
+        const double headerH = 20;
         m_hubMonth->setVisible(true);
-        m_hubMonth->setFontSize(hubFont(roomy ? 14 : 12));
-        const double navSide = roomy ? 24 : 20;
-        const double navGap = 4;
+        m_hubMonth->setFontSize(hubFont(roomy ? 13 : 11.5));
+        m_hubMonth->setWeight(650);
+        const double navSide = 20;
+        const double navGap = roomy ? 4 : 3;
         m_hubCalNext->setVisible(true);
         m_hubCalNext->setGeometry({innerX + innerW - navSide, headerY, navSide, navSide});
         m_hubCalPrev->setVisible(true);
         m_hubCalPrev->setGeometry({innerX + innerW - 2 * navSide - navGap, headerY, navSide, navSide});
         m_hubMonth->setGeometry({innerX, headerY, std::max(0.0, innerW - 2 * navSide - navGap - 6), headerH});
 
-        const double weekdayY = headerY + headerH + (roomy ? 8 : 5);
+        const double weekdayY = headerY + headerH + (roomy ? 8 : 6);
+        const double weekdayH = 12;
         const double cellW = innerW / 7.0;
-        for (int i = 0; i < 7; ++i)
-            m_hubWeekdays[i]->setGeometry({innerX + i * cellW, weekdayY, cellW, 14});
+        for (int i = 0; i < 7; ++i) {
+            m_hubWeekdays[i]->setVisible(true);
+            m_hubWeekdays[i]->setGeometry({innerX + i * cellW, weekdayY, cellW, weekdayH});
+        }
 
-        const double gridY = weekdayY + 17;
-        const double footerH = roomy ? 0 : 24 + 12;
-        const double gridAvail = std::max(60.0, card.y + card.height - cp - footerH - gridY);
-        const double cellH = std::clamp(gridAvail / 6.0, 16.0, roomy ? 34.0 : 24.0);
+        const double gridY = weekdayY + weekdayH + 1;
+        const double footerH = roomy ? 0 : 22;
+        const double footerGap = roomy ? 0 : 6;
+        const double gridLimit = card.y + card.height - cpY - footerH - footerGap;
+        const double gridAvail = std::max(40.0, gridLimit - gridY);
+        const double rowGap = 1;
+        const double cellH = std::clamp((gridAvail - 5 * rowGap) / 6.0, 8.0, roomy ? 34.0 : 24.0);
         const auto grid = islandCalendarMonth(m_hubData.calYear, m_hubData.calMonth,
                                               m_hubData.todayYear, m_hubData.todayMonth, m_hubData.todayDay);
         m_hubTodayCell = -1;
+        m_selectedCell = -1;
         for (int i = 0; i < 42; ++i) {
             const int row = i / 7;
             const int col = i % 7;
             const IslandCalendarDay &day = grid.days[i];
             m_hubDates[i]->setVisible(true);
-            m_hubDates[i]->setGeometry({innerX + col * cellW, gridY + row * cellH, cellW, cellH});
+            m_hubDates[i]->setGeometry({innerX + col * cellW, gridY + row * (cellH + rowGap), cellW, cellH});
             m_hubDates[i]->setText(day.isBlank() ? std::string() : std::to_string(day.day));
-            m_hubDates[i]->setColor(ui::ColorRecipe(day.isToday ? ui::Color::rgb(0xFFFFFFu) : islandText()));
-            m_hubDates[i]->setWeight(day.isToday ? 650 : 450);
+            m_cellDays[size_t(i)] = day.day;
+            const bool selected = !day.isBlank() && day.day == m_selectedDay;
+            if (day.isToday) {
+                m_hubDates[i]->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+                m_hubDates[i]->setWeight(650);
+            } else if (selected) {
+                m_hubDates[i]->setColor(ui::ColorRecipe(ui::Color::rgb(0xFFFFFFu)));
+                m_hubDates[i]->setWeight(600);
+            } else {
+                m_hubDates[i]->setColor(ui::ColorRecipe(islandTheme().textSecondary));
+                m_hubDates[i]->setWeight(500);
+            }
             if (day.isToday)
                 m_hubTodayCell = i;
+            if (selected)
+                m_selectedCell = i;
         }
         if (!roomy) {
-            const double footerY = card.y + card.height - cp - 24;
+            const double footerY = card.y + card.height - cpY - footerH;
             m_hubFocusBtn->setVisible(true);
-            m_hubFocusBtn->setGeometry({innerX + innerW - 56, footerY, 56, 24});
+            m_focusButtonRect = {innerX, footerY, innerW, footerH};
+            m_hubFocusBtn->setGeometry(m_focusButtonRect);
             m_hubFooter->setVisible(true);
-            m_hubFooter->setGeometry({innerX, footerY, std::max(0.0, innerW - 62), 24});
+            m_hubFocusLabel->setVisible(true);
+            const double padX = 8;
+            const double focusW = 54;
+            const double gap = 6;
+            m_hubFooter->setGeometry({innerX + padX, footerY,
+                                      std::max(0.0, innerW - 2 * padX - focusW - gap), footerH});
+            m_hubFocusLabel->setGeometry({innerX + innerW - padX - focusW, footerY, focusW, footerH});
         }
     };
 
@@ -935,9 +1231,12 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
         layoutNotificationRows(x, y + 29, width, availableHeight - 29, rowH, rowGap);
     };
 
-    m_hubFooter->setFontSize(hubFont(11));
+    m_hubFooter->setFontSize(hubFont(10));
     m_hubFooter->setWeight(400);
-    m_hubFooter->setColor(ui::ColorRecipe(islandMutedText()));
+    m_hubFooter->setColor(ui::ColorRecipe(ui::Color::rgb(0xC4C9D4u)));
+    m_focusTimerLabel->setFontSize(hubFont(10));
+    m_focusTimerText->setFontSize(hubFont(20));
+    m_agendaTitle->setFontSize(hubFont(10.5));
 
     if (ringkasan) {
         const double gap = 12;
@@ -1037,15 +1336,77 @@ void IslandIdleHub::layout(const ui::RectF &rect, double p)
         const double gap = 14;
         const double calW = (bodyW - gap) * 0.48;
         layoutCalendar({bodyX, bodyY, calW, bodyH}, true);
-        const double sumX = bodyX + calW + gap;
-        m_summaryCardRect = {sumX, bodyY, bodyW - calW - gap, bodyH};
-        m_hubCalTitle->setVisible(true);
-        m_hubCalTitle->setGeometry({sumX + 14, bodyY + 14, std::max(0.0, m_summaryCardRect.width - 28), 16});
-        m_hubFooter->setVisible(true);
-        m_hubFooter->setFontSize(hubFont(18));
-        m_hubFooter->setWeight(600);
-        m_hubFooter->setColor(ui::ColorRecipe(islandText()));
-        m_hubFooter->setGeometry({sumX + 14, bodyY + 36, std::max(0.0, m_summaryCardRect.width - 28), 26});
+        const double colX = bodyX + calW + gap;
+        const double colW = bodyW - calW - gap;
+        m_summaryCardRect = {colX, bodyY, colW, bodyH};
+        const double focusH = 72;
+        const double colGap = 10;
+        const double agendaH = std::max(40.0, bodyH - focusH - colGap);
+        m_agendaCardRect = {colX, bodyY, colW, agendaH};
+        m_focusTimerCardRect = {colX, bodyY + agendaH + colGap, colW, focusH};
+
+        // --- Agenda card: "AGENDA · 2 JANUARI 2027" + two rows.
+        const double cardPadX = 12;
+        const double cardPadY = 11;
+        const double aInnerX = colX + cardPadX;
+        const double aInnerW = std::max(0.0, colW - 2 * cardPadX);
+        m_agendaTitle->setVisible(true);
+        m_agendaTitle->setGeometry({aInnerX, bodyY + cardPadY, aInnerW, 14});
+        const double listY = bodyY + cardPadY + 14 + 6;
+        const double rowH = 24;
+        const double rowGap = 6;
+        for (int i = 0; i < 2; ++i) {
+            const bool hasItem = size_t(i) < m_hubData.agendaItems.size();
+            const ui::RectF row{aInnerX, listY + i * (rowH + rowGap), aInnerW, rowH};
+            m_agendaRowRects.push_back(row);
+            ui::Label *time = m_agendaTimes[size_t(i)];
+            ui::Label *title = m_agendaItemTitles[size_t(i)];
+            time->setVisible(hasItem);
+            title->setVisible(hasItem);
+            const double timeW = 38;
+            const double contentX = row.x + 8;
+            time->setGeometry({contentX, row.y + 5, timeW, rowH - 10});
+            title->setGeometry({contentX + timeW + 8, row.y + 5,
+                                std::max(0.0, row.width - 8 - timeW - 8 - 8), rowH - 10});
+        }
+
+        // --- Focus timer card: label + timer on the left, presets and actions
+        // right-aligned on the right.
+        const double fInnerX = colX + cardPadX;
+        const double fInnerW = aInnerW;
+        const double cardTop = m_focusTimerCardRect.y;
+        const double rightY = cardTop + cardPadY;
+        double presetWidths[3] = {0, 0, 0};
+        double presetsTotal = 2 * 4;
+        for (size_t i = 0; i < m_focusPresetButtons.size() && i < 3; ++i) {
+            presetWidths[i] = std::max(34.0, m_focusPresetButtons[i]->labelSize().width + 20);
+            presetsTotal += presetWidths[i];
+        }
+        double px = fInnerX + fInnerW - presetsTotal;
+        for (size_t i = 0; i < m_focusPresetButtons.size() && i < 3; ++i) {
+            m_focusPresetButtons[i]->setVisible(true);
+            m_focusPresetButtons[i]->setGeometry({px, rightY, presetWidths[i], 22});
+            px += presetWidths[i] + 4;
+        }
+        const double actionsY = rightY + 22 + 6;
+        const double startW = std::max(48.0, m_focusStartPause->labelSize().width + 20);
+        const double resetW = std::max(46.0, m_focusReset->labelSize().width + 16);
+        const double resetX = fInnerX + fInnerW - resetW;
+        const double startX = resetX - 5 - startW;
+        m_focusStartPause->setVisible(true);
+        m_focusStartPause->setGeometry({startX, actionsY, startW, 21});
+        m_focusReset->setVisible(true);
+        m_focusReset->setGeometry({resetX, actionsY, resetW, 21});
+
+        const double labelH = 12;
+        const double timerH = 24;
+        const double blockH = labelH + 1 + timerH;
+        const double leftY = cardTop + (focusH - blockH) / 2.0;
+        const double leftW = std::max(0.0, std::min(100.0, startX - fInnerX - 8));
+        m_focusTimerLabel->setVisible(true);
+        m_focusTimerLabel->setGeometry({fInnerX, leftY, leftW, labelH});
+        m_focusTimerText->setVisible(true);
+        m_focusTimerText->setGeometry({fInnerX, leftY + labelH + 1, leftW, timerH});
     }
 }
 
