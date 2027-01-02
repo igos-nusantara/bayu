@@ -785,7 +785,7 @@ Island::Monitors Island::attachMonitors(Shell *shell, Island *island, Notificati
     // The internal triggers, as the status bar's stop buttons.
     island->stopRecording = [screenshot] { screenshot->stopRecording(); };
     island->setRecording(screenshot->isRecording());
-    screenshot->recordingChanged.connect(
+    monitors.recordingSub = screenshot->recordingChanged.connect(
             [island, screenshot] { island->setRecording(screenshot->isRecording()); });
     island->setLevelSource(osd);
 

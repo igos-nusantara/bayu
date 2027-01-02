@@ -155,6 +155,7 @@ public:
         std::unique_ptr<FileOperationsMonitor> fileOperations;
         std::unique_ptr<DownloadsMonitor> downloads;
         std::unique_ptr<UpdateMonitor> updates;
+        base::Subscription recordingSub;
     };
     static Monitors attachMonitors(Shell *shell, Island *island, NotificationUi *notifications,
                                    ScreenCapture *screenshot, Osd *osd, UpdateMonitor *updates,
