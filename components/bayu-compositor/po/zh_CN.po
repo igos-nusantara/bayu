@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0800\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -12,6 +12,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr "取消"
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr "用户名"
@@ -19,6 +28,28 @@ msgstr "用户名"
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
 msgstr "输入密码"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr "现在重启吗？"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr "重启"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr "现在关机吗？"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr "关机"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
+msgstr "挂起"
 
 #: src/auth/greetd_backend.cpp
 msgid "Sign-in failed"
@@ -53,13 +84,6 @@ msgid "Clear the clipboard history?"
 msgstr "要清除剪贴板历史记录吗？"
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr "取消"
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr "清除"
@@ -82,8 +106,8 @@ msgstr "控制中心"
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Network"
+msgstr "网络"
 
 #: src/shell/controlcenter/control_center_view.cpp
 msgid "Bluetooth"
@@ -94,6 +118,7 @@ msgid "Dark Mode"
 msgstr "深色模式"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "勿扰模式"
 
@@ -101,7 +126,7 @@ msgstr "勿扰模式"
 msgid "Camera"
 msgstr "摄像头"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "麦克风"
@@ -120,7 +145,7 @@ msgstr "声音"
 msgid "Off"
 msgstr "关"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "开"
 
@@ -129,37 +154,48 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr "系统会先请求所有应用退出，以便您保存工作。"
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr "现在重启吗？"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr "现在关机吗？"
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
 msgstr "现在注销吗？"
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr "重启"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
-msgstr "关机"
 
 #: src/shell/controlcenter/power_dialog.cpp
 msgid "Log Out"
 msgstr "注销"
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
-msgstr "Wi-Fi 设置"
+msgid "Network Settings"
+msgstr "网络设置"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr "已连接"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr "接口"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr "IP 地址"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
 msgstr "热点"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr "VPN"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr "类型"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
+msgstr "地址"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Sound Settings"
@@ -186,7 +222,7 @@ msgstr "平衡"
 msgid "Performance"
 msgstr "性能"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "电池"
 
@@ -244,10 +280,6 @@ msgid "Lock screen"
 msgstr "锁定屏幕"
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr "挂起"
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr "注销"
 
@@ -292,6 +324,301 @@ msgstr "关闭"
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
 msgstr "清空回收站"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, fuzzy
+msgid "Canceling..."
+msgstr "取消"
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying {n} item to “{destination}”"
+msgid_plural "Copying {n} items to “{destination}”"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to “{destination}”"
+msgid_plural "Moving {n} items to “{destination}”"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to Trash"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to Trash"
+msgid_plural "Moving {n} items to Trash"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy, python-brace-format
+msgid "Restoring “{name}”"
+msgstr "请输入“{name}”的 PIN 码。"
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Restoring {n} item"
+msgid_plural "Restoring {n} items"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting {n} item"
+msgid_plural "Deleting {n} items"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Emptying Trash"
+msgstr "清空回收站"
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Renaming “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating links in “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Compressing to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Extracting to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Calculating size of “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Preparing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Stopping…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Failed"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Canceled"
+msgstr "取消"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Waiting for your choice"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Waiting for password"
+msgstr "显示密码"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Done"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Finishing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Working…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Working on “{name}”…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {n} item"
+msgid_plural "{processed} of {n} items"
+msgstr[0] ""
+
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "定时器"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "剩余分钟"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "充电中"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "放电中"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "已充满"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "截图"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr "正在录屏"
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr "Bayu 屏幕录制"
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr "智能体控制"
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
+msgstr "计算机控制正在运行"
+
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Now playing"
+msgstr "未在播放"
+
+#: src/shell/island/island.cpp
+msgid "Camera and microphone are active"
+msgstr "摄像头和麦克风已开启"
+
+#: src/shell/island/island.cpp
+msgid "Camera is active"
+msgstr "摄像头已开启"
+
+#: src/shell/island/island.cpp
+msgid "Microphone is active"
+msgstr "麦克风已开启"
+
+#: src/shell/island/island.cpp
+msgid "Privacy"
+msgstr "隐私"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "今天： "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "通知"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "全部清除"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "没有通知"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "快速控制"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "夜间模式"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Stop timer"
+msgstr "开始计时"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "开始计时"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "音频输出"
+
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "进行中"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "录制"
+
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "提醒"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -471,10 +798,6 @@ msgstr "剪贴板"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "其他位置…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "定时器"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -749,6 +1072,11 @@ msgid "View"
 msgstr "查看"
 
 #: src/shell/updates/update_monitor.cpp
+#, fuzzy
+msgid "System updates"
+msgstr "{n} 个系统更新"
+
+#: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"
 msgstr "更新已可安装"
 
@@ -778,37 +1106,17 @@ msgstr "截取或录制屏幕、窗口或所选区域"
 msgid "screenshot;screen recording;capture;record;"
 msgstr "screenshot;screen recording;capture;record;截屏;截图;屏幕录制;录屏;捕获;录制;"
 
-#~ msgid "Start"
-#~ msgstr "开始"
+#~ msgid "Previous"
+#~ msgstr "上一个"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr "网络"
+#~ msgid "Pause"
+#~ msgstr "暂停"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr "网络设置"
+#~ msgid "Play"
+#~ msgstr "播放"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr "已连接"
+#~ msgid "Next"
+#~ msgstr "下一个"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr "VPN"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr "接口"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr "IP 地址"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr "类型"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
-msgstr "地址"
+#~ msgid "Wi-Fi Settings"
+#~ msgstr "Wi-Fi 设置"

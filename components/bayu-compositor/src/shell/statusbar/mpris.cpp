@@ -5,6 +5,8 @@
 #include "shell/statusbar/mpris.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 
 #include "base/strings.h"
 
@@ -24,6 +26,9 @@ MprisPlayer::MprisPlayer(dbus::Connection *bus, std::string service)
     , m_player(bus, m_service, kPath, kPlayerInterface)
     , m_sender(bus, m_service)
 {
+    m_positionPoll.setInterval(std::chrono::seconds(1));
+    m_positionPoll.onTimeout = [this] { refreshPosition(); };
+
     if (m_bus) {
         dbus::MatchRule rule;
         rule.sender = m_service;
@@ -47,7 +52,10 @@ MprisPlayer::MprisPlayer(dbus::Connection *bus, std::string service)
     load(kPlayerInterface);
 }
 
-MprisPlayer::~MprisPlayer() = default;
+MprisPlayer::~MprisPlayer()
+{
+    m_positionPoll.stop();
+}
 
 void MprisPlayer::load(const std::string &interface)
 {
@@ -69,14 +77,52 @@ void MprisPlayer::apply(const std::string &interface, const dbus::VariantMap &pr
     const bool root = interface == kRootInterface;
     dbus::VariantMap &stored = root ? m_rootProperties : m_playerProperties;
     const PlaybackStatus status = playbackStatus();
+    bool metadataChanged = false;
     for (const auto &[name, value] : properties) {
         stored[name] = value;
-        if (!root && name == "Metadata")
+        if (!root && name == "Metadata") {
             m_metadata = value.value<dbus::VariantMap>();
+            metadataChanged = true;
+        }
     }
     changed();
-    if (playbackStatus() != status)
+    const PlaybackStatus updated = playbackStatus();
+    if (updated != status) {
+        if (updated == PlaybackStatus::Playing) {
+            if (!m_positionPoll.isActive())
+                m_positionPoll.start();
+            refreshPosition();
+        } else {
+            m_positionPoll.stop();
+            // Capture the final position once playback pauses/stops.
+            if (updated == PlaybackStatus::Paused)
+                refreshPosition();
+        }
         playbackStatusChanged();
+    }
+    if (metadataChanged && updated == PlaybackStatus::Playing)
+        refreshPosition();
+}
+
+void MprisPlayer::refreshPosition()
+{
+    if (!m_bus)
+        return;
+    // Position is not sent in PropertiesChanged; ask for it directly. The
+    // reply only updates the cache (no `changed`): consumers poll it on their
+    // own cadence, and a scrubber tick must not rebuild the whole media card.
+    const uint64_t epoch = m_seekEpoch;
+    m_calls.track([&](std::function<void()> finished) {
+        return m_player.getPropertyAsync("Position", [this, epoch, finished](const dbus::Reply &reply) {
+            // A reply requested before the user seeked is stale; applying it
+            // would bounce the scrubber back behind the seek target.
+            if (epoch == m_seekEpoch) {
+                if (const auto value = reply.value<dbus::Variant>())
+                    m_playerProperties["Position"] = *value;
+            }
+            finished();
+        });
+    });
 }
 
 static std::string stringOf(const dbus::VariantMap &properties, const char *name)
@@ -113,27 +159,30 @@ bool MprisPlayer::playerFlag(const char *name, bool fallback) const
 
 bool MprisPlayer::canControl() const
 {
-    return playerFlag("CanControl");
+    // A player that does not report CanControl is assumed controllable, so a
+    // missing property does not silently gate off every control method (the
+    // island's calls and the tray's button states both hang on this flag).
+    return playerFlag("CanControl", true);
 }
 
 bool MprisPlayer::canGoNext() const
 {
-    return playerFlag("CanGoNext");
+    return playerFlag("CanGoNext", true);
 }
 
 bool MprisPlayer::canGoPrevious() const
 {
-    return playerFlag("CanGoPrevious");
+    return playerFlag("CanGoPrevious", true);
 }
 
 bool MprisPlayer::canPlay() const
 {
-    return playerFlag("CanPlay");
+    return playerFlag("CanPlay", true);
 }
 
 bool MprisPlayer::canPause() const
 {
-    return playerFlag("CanPause");
+    return playerFlag("CanPause", true);
 }
 
 std::string MprisPlayer::title() const
@@ -155,6 +204,41 @@ std::string MprisPlayer::artist() const
 std::string MprisPlayer::artUrl() const
 {
     return stringOf(m_metadata, "mpris:artUrl");
+}
+
+double mprisSeconds(const dbus::Variant &value)
+{
+    // The spec defines both Position and mpris:length as int64 microseconds
+    // ('x'); accept uint64 ('t') and double seconds from quirky players too.
+    // Players send INT64_MAX/UINT64_MAX for an unknown length; guard against
+    // that sentinel, negatives, non-finite values and absurd durations.
+    constexpr double kMaxSeconds = 1e9; // ~31 years
+    double seconds = 0;
+    if (const auto microseconds = value.get<int64_t>())
+        seconds = double(*microseconds) / 1e6;
+    else if (const auto microseconds = value.get<uint64_t>())
+        seconds = double(*microseconds) / 1e6;
+    else if (const auto valueSeconds = value.get<double>())
+        seconds = *valueSeconds;
+    if (!std::isfinite(seconds) || seconds < 0 || seconds >= kMaxSeconds)
+        return 0;
+    return seconds;
+}
+
+static double secondsOf(const dbus::VariantMap &properties, const char *name)
+{
+    const auto it = properties.find(name);
+    return it == properties.end() ? 0 : mprisSeconds(it->second);
+}
+
+double MprisPlayer::position() const
+{
+    return std::max(0.0, secondsOf(m_playerProperties, "Position"));
+}
+
+double MprisPlayer::length() const
+{
+    return std::max(0.0, secondsOf(m_metadata, "mpris:length"));
 }
 
 void MprisPlayer::callPlayer(const char *method)
@@ -186,6 +270,33 @@ void MprisPlayer::next()
 void MprisPlayer::previous()
 {
     callPlayer("Previous");
+}
+
+void MprisPlayer::seek(double seconds)
+{
+    if (!canControl())
+        return;
+    const int64_t target = int64_t(std::max(0.0, seconds) * 1e6);
+    const int64_t current = int64_t(std::max(0.0, position()) * 1e6);
+    // MPRIS `Seek(Offset)` seeks *by* an offset relative to the current
+    // position, not to an absolute timestamp. Use the absolute
+    // SetPosition(TrackId, Position) when the player exposes the track id;
+    // fall back to a relative Seek offset when it does not.
+    std::string trackPath;
+    if (const auto it = m_metadata.find("mpris:trackid"); it != m_metadata.end()) {
+        if (const auto path = it->second.get<dbus::ObjectPath>())
+            trackPath = path->path;
+        else if (const auto text = it->second.get<std::string>())
+            trackPath = *text;
+    }
+    if (!trackPath.empty() && trackPath.front() == '/')
+        m_player.send("SetPosition", dbus::ObjectPath{trackPath}, target);
+    else
+        m_player.send("Seek", target - current);
+    ++m_seekEpoch;
+    // Optimistic cache: the next periodic Position query confirms the seek,
+    // while consumers see the requested position right away.
+    m_playerProperties["Position"] = dbus::Variant(target);
 }
 
 static bool playing(const MprisPlayer &player)

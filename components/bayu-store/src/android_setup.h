@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "base/thread_pool.h"
+#include "download_reporter.h"
 #include "model.h"
 
 namespace bayu::base {
@@ -55,7 +56,11 @@ private:
     void setupFinished(int exitCode, bool crashed);
     void startSession();
     void finish(const std::string& error);
+    void reportDownload();
 
+    DownloadReporter m_downloads;
+    bool m_downloading = false;
+    bool m_canceledDownload = false;
     AndroidSetup m_state;
     std::unique_ptr<bayu::base::Process> m_process;
     std::string m_line;

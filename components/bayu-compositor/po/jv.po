@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -12,6 +12,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr "Batal"
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr "Jeneng pangguna"
@@ -19,6 +28,28 @@ msgstr "Jeneng pangguna"
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
 msgstr "Lebokna Tembung Sandhi"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr "Miwiti maneh saiki?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr "Wiwiti Maneh"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr "Pateni saiki?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr "Pateni"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
+msgstr "Suspend"
 
 #: src/auth/greetd_backend.cpp
 msgid "Sign-in failed"
@@ -53,13 +84,6 @@ msgid "Clear the clipboard history?"
 msgstr "Resiki riwayat clipboard?"
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr "Batal"
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr "Resiki"
@@ -82,8 +106,8 @@ msgstr "Pusat Kontrol"
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Network"
+msgstr "Jaringan"
 
 #: src/shell/controlcenter/control_center_view.cpp
 msgid "Bluetooth"
@@ -94,6 +118,7 @@ msgid "Dark Mode"
 msgstr "Mode Peteng"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "Aja Diganggu"
 
@@ -101,7 +126,7 @@ msgstr "Aja Diganggu"
 msgid "Camera"
 msgstr "Kamera"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "Mikrofon"
@@ -120,7 +145,7 @@ msgstr "Swara"
 msgid "Off"
 msgstr "Pateni"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "Urip"
 
@@ -129,37 +154,48 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr "Saben aplikasi dijaluk metu dhisik, supaya sampeyan bisa nyimpen pagaweyan."
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr "Miwiti maneh saiki?"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr "Pateni saiki?"
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
 msgstr "Metu saiki?"
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr "Wiwiti Maneh"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
-msgstr "Pateni"
 
 #: src/shell/controlcenter/power_dialog.cpp
 msgid "Log Out"
 msgstr "Metu"
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
-msgstr "Setelan Wi-Fi"
+msgid "Network Settings"
+msgstr "Setelan Jaringan"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr "Kasambung"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr "Antarmuka"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr "Alamat IP"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
 msgstr "Hotspot"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr "VPN"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr "Jinis"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
+msgstr "Alamat"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Sound Settings"
@@ -186,7 +222,7 @@ msgstr "Seimbang"
 msgid "Performance"
 msgstr "Kinerja"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "Baterei"
 
@@ -244,10 +280,6 @@ msgid "Lock screen"
 msgstr "Kunci layar"
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr "Suspend"
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr "Metu"
 
@@ -292,6 +324,301 @@ msgstr "Tutup"
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
 msgstr "Kosongake Tong Sampah"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, fuzzy
+msgid "Canceling..."
+msgstr "Batal"
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying {n} item to “{destination}”"
+msgid_plural "Copying {n} items to “{destination}”"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to “{destination}”"
+msgid_plural "Moving {n} items to “{destination}”"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to Trash"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to Trash"
+msgid_plural "Moving {n} items to Trash"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy, python-brace-format
+msgid "Restoring “{name}”"
+msgstr "Lebokna PIN kanggo “{name}”."
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Restoring {n} item"
+msgid_plural "Restoring {n} items"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting {n} item"
+msgid_plural "Deleting {n} items"
+msgstr[0] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Emptying Trash"
+msgstr "Kosongake Tong Sampah"
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Renaming “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating links in “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Compressing to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Extracting to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Calculating size of “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Preparing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Stopping…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Failed"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Canceled"
+msgstr "Batal"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Waiting for your choice"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Waiting for password"
+msgstr "Tuduhna tembung sandhi"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Done"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Finishing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Working…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Working on “{name}”…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {n} item"
+msgid_plural "{processed} of {n} items"
+msgstr[0] ""
+
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "Timer"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "Menit Tandas"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "Ngisi"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "Nganggo Batterai"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "Kasimpen Kabeh"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "Gambar Layar"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr "Ngrékam layar"
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr "Perekam layar Bayu"
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr "Kontrol agen"
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
+msgstr "Kontrol komputer lagi mlaku"
+
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Now playing"
+msgstr "Ora Muter"
+
+#: src/shell/island/island.cpp
+msgid "Camera and microphone are active"
+msgstr "Kamera lan mikrofon aktif"
+
+#: src/shell/island/island.cpp
+msgid "Camera is active"
+msgstr "Kamera aktif"
+
+#: src/shell/island/island.cpp
+msgid "Microphone is active"
+msgstr "Mikrofon aktif"
+
+#: src/shell/island/island.cpp
+msgid "Privacy"
+msgstr "Privasi"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "Dina iki: "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "Notifikasi"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "Busak Kabeh"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "Ora Ana Notifikasi"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "Kontrol Cepet"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "Lampu Bengi"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Stop timer"
+msgstr "Wiwit Timer"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "Wiwit Timer"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "Kaluaran Audio"
+
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "Lagi proses"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "Rekam"
+
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "Alert"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -471,10 +798,6 @@ msgstr "Clipboard"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "Panggonan Liya…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "Timer"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -749,6 +1072,11 @@ msgid "View"
 msgstr "Deleng"
 
 #: src/shell/updates/update_monitor.cpp
+#, fuzzy
+msgid "System updates"
+msgstr "{n} pembaruan sistem"
+
+#: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"
 msgstr "Pembaruan siyap dipasang"
 
@@ -778,37 +1106,17 @@ msgstr "Jupuk utawa rekam layar, jendhela utawa bagean sing dipilih"
 msgid "screenshot;screen recording;capture;record;"
 msgstr "gambar layar;rekaman layar;jupuk;rekam;screenshot;"
 
-#~ msgid "Start"
-#~ msgstr "Wiwit"
+#~ msgid "Previous"
+#~ msgstr "Sadoleur"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr "Jaringan"
+#~ msgid "Pause"
+#~ msgstr "Jeda"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr "Setelan Jaringan"
+#~ msgid "Play"
+#~ msgstr "Muter"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr "Kasambung"
+#~ msgid "Next"
+#~ msgstr "Sabanjuré"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr "VPN"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr "Antarmuka"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr "Alamat IP"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr "Jinis"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
-msgstr "Alamat"
+#~ msgid "Wi-Fi Settings"
+#~ msgstr "Setelan Wi-Fi"

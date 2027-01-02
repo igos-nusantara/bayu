@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-compositor\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-10-27 09:18+0000\n"
+"POT-Creation-Date: 2027-01-01 07:46+0700\n"
 "PO-Revision-Date: 2026-10-25 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -12,6 +12,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: src/auth/auth_view.cpp src/shell/clipboard/clipboard_picker_view.cpp
+#: src/shell/controlcenter/power_dialog.cpp
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#: src/shell/secrets/bluetooth_pairing_dialog.cpp
+#: src/shell/secrets/secret_dialog.cpp
+msgid "Cancel"
+msgstr "Annuler"
+
 #: src/auth/auth_view.cpp
 msgid "User name"
 msgstr "Nom d’utilisateur"
@@ -19,6 +28,28 @@ msgstr "Nom d’utilisateur"
 #: src/auth/auth_view.cpp
 msgid "Enter Password"
 msgstr "Saisissez le mot de passe"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Restart now?"
+msgstr "Redémarrer maintenant ?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
+msgid "Restart"
+msgstr "Redémarrer"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut down now?"
+msgstr "Éteindre maintenant ?"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/power_dialog.cpp
+msgid "Shut Down"
+msgstr "Éteindre"
+
+#: src/auth/auth_view.cpp src/shell/controlcenter/tiles.cpp
+#: src/shell/menubar/menu_bar_model.cpp
+msgid "Suspend"
+msgstr "Mettre en veille"
 
 #: src/auth/greetd_backend.cpp
 msgid "Sign-in failed"
@@ -54,13 +85,6 @@ msgid "Clear the clipboard history?"
 msgstr "Effacer l’historique du presse-papiers ?"
 
 #: src/shell/clipboard/clipboard_picker_view.cpp
-#: src/shell/controlcenter/power_dialog.cpp
-#: src/shell/secrets/bluetooth_pairing_dialog.cpp
-#: src/shell/secrets/secret_dialog.cpp
-msgid "Cancel"
-msgstr "Annuler"
-
-#: src/shell/clipboard/clipboard_picker_view.cpp
 #: src/shell/notification/notification_controls.cpp
 msgid "Clear"
 msgstr "Effacer"
@@ -83,8 +107,8 @@ msgstr "Centre de contrôle"
 
 #: src/shell/controlcenter/control_center_view.cpp
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Network"
+msgstr "Réseau"
 
 #: src/shell/controlcenter/control_center_view.cpp
 msgid "Bluetooth"
@@ -95,6 +119,7 @@ msgid "Dark Mode"
 msgstr "Mode sombre"
 
 #: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/island/island_view.cpp
 msgid "Do Not Disturb"
 msgstr "Ne pas déranger"
 
@@ -102,7 +127,7 @@ msgstr "Ne pas déranger"
 msgid "Camera"
 msgstr "Caméra"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Microphone"
 msgstr "Microphone"
@@ -121,7 +146,7 @@ msgstr "Son"
 msgid "Off"
 msgstr "Désactivé"
 
-#: src/shell/controlcenter/control_center_view.cpp
+#: src/shell/controlcenter/control_center_view.cpp src/shell/island/island.cpp
 msgid "On"
 msgstr "Activé"
 
@@ -130,37 +155,48 @@ msgid "Every application is asked to quit first, so you can save your work."
 msgstr "Chaque application est d’abord invitée à quitter, afin que vous puissiez enregistrer votre travail."
 
 #: src/shell/controlcenter/power_dialog.cpp
-msgid "Restart now?"
-msgstr "Redémarrer maintenant ?"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut down now?"
-msgstr "Éteindre maintenant ?"
-
-#: src/shell/controlcenter/power_dialog.cpp
 msgid "Log out now?"
 msgstr "Se déconnecter maintenant ?"
-
-#: src/shell/controlcenter/power_dialog.cpp src/shell/controlcenter/tiles.cpp
-#: src/shell/menubar/menu_bar_model.cpp
-msgid "Restart"
-msgstr "Redémarrer"
-
-#: src/shell/controlcenter/power_dialog.cpp
-msgid "Shut Down"
-msgstr "Éteindre"
 
 #: src/shell/controlcenter/power_dialog.cpp
 msgid "Log Out"
 msgstr "Se déconnecter"
 
 #: src/shell/controlcenter/status_panel.cpp
-msgid "Wi-Fi Settings"
-msgstr "Paramètres Wi-Fi"
+msgid "Network Settings"
+msgstr "Paramètres réseau"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Connected"
+msgstr "Connecté"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Interface"
+msgstr "Interface"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "IP address"
+msgstr "Adresse IP"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Hotspot"
 msgstr "Point d’accès"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "VPN"
+msgstr "VPN"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Type"
+msgstr "Type"
+
+#: src/shell/controlcenter/status_panel.cpp
+msgid "Address"
+msgstr "Adresse"
 
 #: src/shell/controlcenter/status_panel.cpp
 msgid "Sound Settings"
@@ -187,7 +223,7 @@ msgstr "Équilibré"
 msgid "Performance"
 msgstr "Performances"
 
-#: src/shell/controlcenter/status_panel.cpp
+#: src/shell/controlcenter/status_panel.cpp src/shell/island/island_view.cpp
 msgid "Battery"
 msgstr "Batterie"
 
@@ -245,10 +281,6 @@ msgid "Lock screen"
 msgstr "Verrouiller l’écran"
 
 #: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
-msgid "Suspend"
-msgstr "Mettre en veille"
-
-#: src/shell/controlcenter/tiles.cpp src/shell/menubar/menu_bar_model.cpp
 msgid "Log out"
 msgstr "Se déconnecter"
 
@@ -293,6 +325,307 @@ msgstr "Fermer"
 #: src/shell/dock/dock_window.cpp
 msgid "Empty Trash"
 msgstr "Vider la corbeille"
+
+#: src/shell/downloads/download_activity.cpp
+msgid "download"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download failed"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download canceled"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+msgid "Download complete"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, python-brace-format
+msgid "Downloading {name}"
+msgstr ""
+
+#: src/shell/downloads/download_activity.cpp
+#, fuzzy
+msgid "Canceling..."
+msgstr "Annuler"
+
+#: src/shell/downloads/download_activity.cpp
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {total}"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Copying {n} item to “{destination}”"
+msgid_plural "Copying {n} items to “{destination}”"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to “{destination}”"
+msgid_plural "Moving {n} items to “{destination}”"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving “{name}” to Trash"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Moving {n} item to Trash"
+msgid_plural "Moving {n} items to Trash"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy, python-brace-format
+msgid "Restoring “{name}”"
+msgstr "Saisissez le code PIN de « {name} »."
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Restoring {n} item"
+msgid_plural "Restoring {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Deleting {n} item"
+msgid_plural "Deleting {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Emptying Trash"
+msgstr "Vider la corbeille"
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Renaming “{name}” to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Creating links in “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Compressing to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Extracting to “{destination}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Calculating size of “{name}”"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Preparing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Stopping…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Failed"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Canceled"
+msgstr "Annuler"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Waiting for your choice"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, fuzzy
+msgid "Waiting for password"
+msgstr "Afficher le mot de passe"
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Done"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Finishing…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+msgid "Working…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "Working on “{name}”…"
+msgstr ""
+
+#: src/shell/fileops/file_operation_activity.cpp
+#, python-brace-format
+msgid "{processed} of {n} item"
+msgid_plural "{processed} of {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/shell/island/island.cpp src/shell/screenshot/capture_toolbar.cpp
+msgid "Timer"
+msgstr "Minuteur"
+
+#: src/shell/island/island.cpp
+msgid "Minutes left"
+msgstr "Minutes restantes"
+
+#: src/shell/island/island.cpp
+msgid "Charging"
+msgstr "En charge"
+
+#: src/shell/island/island.cpp
+msgid "Discharging"
+msgstr "En décharge"
+
+#: src/shell/island/island.cpp
+msgid "Fully charged"
+msgstr "Complètement chargé"
+
+#: src/shell/island/island.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/shell/island/island.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "Captures d’écran"
+
+#: src/shell/island/island.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Muted"
+msgstr ""
+
+#: src/shell/island/island.cpp
+msgid "Recording screen"
+msgstr "Capture d'écran"
+
+#: src/shell/island/island.cpp
+msgid "Bayu screen recorder"
+msgstr "Captureur d'écran Bayu"
+
+#: src/shell/island/island.cpp
+msgid "Agent control"
+msgstr "Contrôle de l'agent"
+
+#: src/shell/island/island.cpp
+msgid "Computer control is running"
+msgstr "Le contrôle de l'ordinateur est en cours"
+
+#: src/shell/island/island.cpp src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Now playing"
+msgstr "Aucune lecture"
+
+#: src/shell/island/island.cpp
+msgid "Camera and microphone are active"
+msgstr "La caméra et le microphone sont actifs"
+
+#: src/shell/island/island.cpp
+msgid "Camera is active"
+msgstr "La caméra est active"
+
+#: src/shell/island/island.cpp
+msgid "Microphone is active"
+msgstr "Le microphone est actif"
+
+#: src/shell/island/island.cpp
+msgid "Privacy"
+msgstr "Confidentialité"
+
+#: src/shell/island/island_view.cpp
+msgid "Today: "
+msgstr "Aujourd'hui : "
+
+#: src/shell/island/island_view.cpp
+msgid "Notifications"
+msgstr "Notifications"
+
+#: src/shell/island/island_view.cpp
+msgid "Clear all"
+msgstr "Tout effacer"
+
+#: src/shell/island/island_view.cpp
+msgid "No notifications"
+msgstr "Aucune notification"
+
+#: src/shell/island/island_view.cpp
+msgid "Quick controls"
+msgstr "Contrôles rapides"
+
+#: src/shell/island/island_view.cpp
+msgid "Night Light"
+msgstr "Lumière nocturne"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Stop timer"
+msgstr "Lancer le minuteur"
+
+#: src/shell/island/island_view.cpp
+msgid "Start timer"
+msgstr "Lancer le minuteur"
+
+#: src/shell/island/island_view.cpp
+msgid "Audio output"
+msgstr "Sortie audio"
+
+#: src/shell/island/island_view.cpp
+msgid "In progress"
+msgstr "En cours"
+
+#: src/shell/island/island_view.cpp
+#, fuzzy
+msgid "Recording"
+msgstr "Enregistrer"
+
+#: src/shell/island/island_view.cpp
+msgid "Alert"
+msgstr "Alerte"
 
 #: src/shell/launcher/launcher_search_field.cpp
 msgid "Search"
@@ -476,10 +809,6 @@ msgstr "Presse-papiers"
 #: src/shell/screenshot/capture_toolbar.cpp
 msgid "Other Location…"
 msgstr "Autre emplacement…"
-
-#: src/shell/screenshot/capture_toolbar.cpp
-msgid "Timer"
-msgstr "Minuteur"
 
 #: src/shell/screenshot/capture_toolbar.cpp
 msgctxt "timer"
@@ -760,6 +1089,11 @@ msgid "View"
 msgstr "Afficher"
 
 #: src/shell/updates/update_monitor.cpp
+#, fuzzy
+msgid "System updates"
+msgstr "{n} mise à jour du système"
+
+#: src/shell/updates/update_monitor.cpp
 msgid "Updates ready to install"
 msgstr "Mises à jour prêtes à installer"
 
@@ -789,37 +1123,17 @@ msgstr "Capturer ou enregistrer l’écran, une fenêtre ou une partie sélectio
 msgid "screenshot;screen recording;capture;record;"
 msgstr "capture d’écran;enregistrement d’écran;capture;enregistrer;screenshot;screen recording;"
 
-#~ msgid "Start"
-#~ msgstr "Démarrer"
+#~ msgid "Previous"
+#~ msgstr "Précédent"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network"
-msgstr "Réseau"
+#~ msgid "Pause"
+#~ msgstr "Pause"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Network Settings"
-msgstr "Paramètres réseau"
+#~ msgid "Play"
+#~ msgstr "Lecture"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Connected"
-msgstr "Connecté"
+#~ msgid "Next"
+#~ msgstr "Suivant"
 
-#: src/shell/controlcenter/status_panel.cpp
-msgid "VPN"
-msgstr "VPN"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Interface"
-msgstr "Interface"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "IP address"
-msgstr "Adresse IP"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Type"
-msgstr "Type"
-
-#: src/shell/controlcenter/status_panel.cpp
-msgid "Address"
-msgstr "Adresse"
+#~ msgid "Wi-Fi Settings"
+#~ msgstr "Paramètres Wi-Fi"

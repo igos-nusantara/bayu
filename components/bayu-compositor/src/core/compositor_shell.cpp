@@ -25,6 +25,7 @@
 #include "backend/session/libseat_session.h"
 #include "base/dbus.h"
 #include "base/event_loop.h"
+#include "base/locale.h"
 #include "compositor/surface.h"
 #include "computer_control/controller.h"
 #include "computer_control/permission_consent.h"
@@ -41,6 +42,7 @@
 #include "display/display_configuration_controller.h"
 #include "display/display_preferences.h"
 #include "display/display_topology_coordinator.h"
+#include "display/night_light.h"
 #include "input/cursor_shape.h"
 #include "input/drag.h"
 #include "ipc/display_config_service.h"
@@ -56,6 +58,7 @@
 #include "shell/controlcenter/control_center.h"
 #include "shell/dock/dock.h"
 #include "shell/dock/dock_window.h"
+#include "shell/downloads/downloads_monitor.h"
 #include "shell/notresponding/not_responding_sheets.h"
 #include "shell/notification/notification_ui.h"
 #include "shell/notification/notifications.h"
@@ -63,6 +66,9 @@
 #include "shell/launcher/launcher_window.h"
 #include "shell/menubar/menu_bar_view.h"
 #include "shell/osd/osd.h"
+#include "shell/downloads/downloads_monitor.h"
+#include "shell/fileops/file_operations_monitor.h"
+#include "shell/island/island.h"
 #include "shell/screenshot/screen_capture.h"
 #include "shell/screenshot/screen_grabber.h"
 #include "shell/secrets/secret_prompts.h"
@@ -673,6 +679,12 @@ void CompositorShell::initShell()
     });
     auto *osd = m_shell->addComponent(std::make_unique<shell::Osd>(
             m_shell.get(), shell::createSessionOsdLevels(environment.bus)));
+    auto *island = m_shell->addComponent(
+            std::make_unique<shell::Island>(m_shell.get(), preferencesFile("shell")));
+    // The level HUD: the OSD still owns the level backends and steps, and hands
+    // presentation to the island while the matching control is turned on.
+    // When the island cannot show a level, the OSD shows its own window.
+    osd->presenter = [island](shell::Osd::Kind kind) { return island->showLevelHud(kind); };
     auto dock = std::make_unique<shell::Dock>(environment.bus, m_shell->tasks(), m_shell->launcher(),
                                               preferencesFile("shell"));
     shell::Dock *dockService = dock.get();
@@ -709,8 +721,10 @@ void CompositorShell::initShell()
         bar->onStopAgentControl = [this] { m_computerControl->stop(); };
         m_statusBarAgentControl = m_computerControl->activeChanged.connect(
                 [bar](bool active) { bar->setAgentControl(active); });
-    }
-    bar->setMenuBar(std::make_unique<shell::MenuBarView>(m_shell.get(), bar->menuBarHost()));
+        island->setAgentControl(m_computerControl->isActive());
+        m_shellSubscriptions.push_back(m_computerControl->activeChanged.connect(
+                [island](bool active) { island->setAgentControl(active); }));
+    }    bar->setMenuBar(std::make_unique<shell::MenuBarView>(m_shell.get(), bar->menuBarHost()));
     bar->setTiling(m_windowManager.tiling()->isActiveDeskTiled());
     bar->onToggleTiling = [this] { m_windowManager.tiling()->toggleActiveDesk(); };
     m_shellSubscriptions.push_back(m_windowManager.tiling()->changed.connect(
@@ -721,6 +735,47 @@ void CompositorShell::initShell()
             [bar, screenshot] { bar->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
             shell::ControlCenter::create(m_shell.get(), bar->statusBar(), &notifications->notifications().settings()));
+    // The island mirrors the session's media (Now Playing), privacy and power
+    // as activities, following the services' `changed`.
+    island->setServices(controlCenter->services());
+    // The idle hub's notification stack and Night Light toggle: the history
+    // feeds the rows (newest first), the display controller answers the
+    // toggle. The Night Light is created later, so the lambdas read it lazily.
+    island->hubNotifications = [notifications] {
+        std::vector<shell::IslandHubNotification> rows;
+        for (const shell::Notification &notification : notifications->notifications().history().notifications()) {
+            shell::IslandHubNotification row;
+            row.appIcon = notification.appIcon;
+            row.appName = notification.appName;
+            row.title = notification.summary.empty() ? notification.appName : notification.summary;
+            row.body = notification.body;
+            if (notification.created)
+                row.timeText = base::Locale::system().toString(
+                    base::DateTime::fromSecondsSinceEpoch(*notification.created / 1000).time,
+                    base::Locale::FormatType::Short);
+            rows.push_back(std::move(row));
+        }
+        return rows;
+    };
+    island->hubDismissNotification = [notifications](int row) {
+        notifications->notifications().history().remove({row});
+    };
+    island->hubActivateNotification = [notifications](int row) {
+        const std::vector<shell::Notification> &rows = notifications->notifications().history().notifications();
+        if (row < 0 || size_t(row) >= rows.size())
+            return;
+        const uint32_t id = rows[row].id;
+        notifications->notifications().invokeDefaultAction(id);
+        notifications->notifications().history().remove({row});
+    };
+    island->hubClearNotifications = [notifications] { notifications->notifications().history().clearAll(); };
+    // Report the requested state (target) rather than the animated strength:
+    // toggling starts a 600 ms fade, and the hub's toggle must light at once.
+    island->nightLightActive = [this] { return m_nightLight && m_nightLight->target() > 0.0; };
+    island->setNightLight = [this](bool on) {
+        if (m_nightLight)
+            m_nightLight->animateTo(on ? 1.0 : 0.0, std::chrono::milliseconds(600));
+    };
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(
@@ -733,8 +788,12 @@ void CompositorShell::initShell()
                                  application.systemAudio});
             return users;
         });
+        island->refreshPrivacy();
         m_shellSubscriptions.push_back(
-                usage->applicationsChanged.connect([controlCenter] { controlCenter->deviceUsersChanged(); }));
+                usage->applicationsChanged.connect([controlCenter, island] {
+                    controlCenter->deviceUsersChanged();
+                    island->refreshPrivacy();
+                }));
     }
     bar->addPanels(notifications);
     // The panel layout: the bar alone, along the bottom, in the dock's place.
@@ -755,9 +814,15 @@ void CompositorShell::initShell()
     m_updates->openAppUpdates = [] { shell::ApplicationLauncher::startDetached("bayu-store", {"--updates"}); };
     m_updates->restart = [statusBarService] { statusBarService->powerActions().reboot(); };
     bar->setUpdates(m_updates.get());
+    // The island's monitor wiring, after the update monitor exists: the
+    // system update download shows on the island's download card.
+    m_islandMonitors = shell::Island::attachMonitors(m_shell.get(), island, notifications,
+                                                     screenshot, osd, m_updates.get(),
+                                                     preferencesFile("shell"));
     // A development instance must not take the session's services over.
     if (!m_options.noDrm) {
         osd->registerService();
+        island->registerService();
         dockService->registerService();
         clipboard->history().registerService();
         screenshot->registerService();
@@ -765,8 +830,7 @@ void CompositorShell::initShell()
         notifications->registerServices();
         launcherService->registerService();
         statusBarService->registerServices();
-        m_updates->registerService();
-        m_updates->start();
+        shell::Island::startMonitors(m_islandMonitors, island);
     }
 }
 
@@ -1357,6 +1421,9 @@ CompositorShell::~CompositorShell()
     // textures before the renderer.
     m_secureScene.setPictureLoader({});
     m_wallpaper = nullptr;
+    // The file-operations and downloads monitors feed the island; they go
+    // before the shell that owns it.
+    m_islandMonitors = {};
     m_shell.reset();
     m_windowCycle.reset();
     m_inputManager.setGestureFilter(nullptr);

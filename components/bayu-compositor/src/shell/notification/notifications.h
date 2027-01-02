@@ -48,6 +48,8 @@ public:
     NotificationSettings &settings() { return m_settings; }
     NotificationHistory &history() { return m_history; }
     NotificationBanners &banners() { return m_banners; }
+    // Invokes a history row's default action even after its banner closed.
+    void invokeDefaultAction(uint32_t id) { m_server.invokeAction(id, "default"); }
 
 private:
     base::dbus::Connection *m_bus;

@@ -5,6 +5,7 @@
 #ifndef BAYU_SHELL_OSD_OSD_H_
 #define BAYU_SHELL_OSD_OSD_H_
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -73,6 +74,18 @@ public:
         KeyboardBrightness,
     };
 
+    // The level the OSD shows right now, for a presenter that draws it
+    // elsewhere (the Dynamic Island's level HUD).
+    struct LevelState
+    {
+        Kind kind = Kind::Volume;
+        // Normalized 0..1, honouring a just-requested value.
+        double position = 0;
+        bool muted = false;
+        // The SVG file for the level, as the OSD's LevelTrack draws it.
+        std::string iconFile;
+    };
+
     static constexpr int kWidth = 280;
     static constexpr int kTrackHeight = 22;
     static constexpr int kPadding = 16;
@@ -99,12 +112,29 @@ public:
     void keyboardBrightnessUp();
     void keyboardBrightnessDown();
 
+    // The normalized level shown now (0..1), its icon and mute state.
+    LevelState levelState() const;
+    // Whether the level has a backend now (a sink, a backlight, a mic).
+    bool available(Kind kind) const;
+    // An absolute level from another presenter's slider, fraction 0..1.
+    // Updates the same pending state as the level keys; the microphone has
+    // no level (its key only toggles the mute), so it is ignored.
+    void setLevel(Kind kind, double fraction);
+    // The levels themselves, for a presenter that follows their changes.
+    OsdLevels *levels() { return m_levels.get(); }
+    const OsdLevels *levels() const { return m_levels.get(); }
+
     Kind kind() const { return m_kind; }
     ShellWindow *window() const { return m_window.get(); }
     LevelTrack *track() const { return m_track; }
     bool isShown() const;
     // Where the OSD goes on the primary output's work area.
     base::Rect geometry() const;
+
+    // Optional presenter: when it returns true for a level, the OSD window
+    // stays hidden and the presenter (the Dynamic Island's level HUD) shows
+    // it instead. Set by the shell once both components exist.
+    std::function<bool(Kind)> presenter;
 
 private:
     void present(Kind kind);

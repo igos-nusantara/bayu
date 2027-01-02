@@ -247,8 +247,22 @@ void UpdateMonitor::checked()
 void UpdateMonitor::download()
 {
     setState(State::Downloading);
+    m_downloadCanceled = false;
     m_transaction = std::make_unique<packagekit::Transaction>(m_systemBus);
+    m_downloadProgress = m_transaction->progressChanged.connect([this] {
+        if (!m_transaction)
+            return;
+        const std::string package = packagekit::Package {m_transaction->currentPackage(), "", 0}.name();
+        if (downloadProgress)
+            downloadProgress(package.empty() ? std::string(tr("System updates")) : package,
+                              m_transaction->percentage());
+    });
     m_transactionDone = m_transaction->finished.connect([this](bool success, const std::string &error) {
+        m_downloadProgress.reset();
+        const bool canceled = m_downloadCanceled;
+        m_downloadCanceled = false;
+        if (downloadFinished)
+            downloadFinished(success, canceled, error);
         if (!success) {
             CF_WARNING(cfUpdates) << "Downloading the updates failed:" << error;
             setState(State::Idle);
@@ -282,7 +296,17 @@ void UpdateMonitor::download()
                            m_systemBus);
                });
     });
+    if (downloadProgress)
+        downloadProgress(tr("System updates"), 0);
     m_transaction->downloadUpdates(m_system, true);
+}
+
+void UpdateMonitor::cancelDownload()
+{
+    if (m_state != State::Downloading || !m_transaction)
+        return;
+    m_downloadCanceled = true;
+    m_transaction->cancel();
 }
 
 void UpdateMonitor::readPrepared()

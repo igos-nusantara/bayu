@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-settings\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-11-03 11:52+0000\n"
+"POT-Creation-Date: 2027-01-01 08:14+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -844,6 +844,24 @@ msgstr "Panel"
 msgid "Takes effect right away."
 msgstr "Langsung ditrapake."
 
+#: src/pages/dock/dockpage.cpp src/pages/island/islandpage.cpp
+#: src/window/pagelist.cpp
+msgid "Dynamic Island"
+msgstr "Pulau Dinamis"
+
+#: src/pages/dock/dockpage.cpp
+msgid "Show the Dynamic Island"
+msgstr "Tuduhake Pulau Dinamis"
+
+#: src/pages/dock/dockpage.cpp
+#, fuzzy
+msgid "Dynamic Island controls"
+msgstr "Pulau Dinamis"
+
+#: src/pages/dock/dockpage.cpp
+msgid "A pill at the top of the screen shows what the computer is doing — a recording, an agent's control — and expands when you hover over it."
+msgstr "Pil ing sisih ndhuwur layar nuduhake apa sing lagi dilakokake komputer — rekaman, kontrol agen — lan gedhé nalika kursor ditindakake."
+
 #: src/pages/dock/dockpage.cpp
 msgid "Float when no window is open"
 msgstr "Ngambang yen ora ana jendhela"
@@ -1139,6 +1157,34 @@ msgstr "{keys} – {action}"
 #: src/pages/icontheme/iconthemepage.cpp
 msgid "Icon theme"
 msgstr "Tema ikon"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Show in the Dynamic Island"
+msgstr "Tuduhake Pulau Dinamis"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Volume"
+msgstr "Volume Munggah"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Screen brightness"
+msgstr "Padhange"
+
+#: src/pages/island/islandpage.cpp
+#, fuzzy
+msgid "Keyboard backlight"
+msgstr "Tata Letak Papan Tombol"
+
+#: src/pages/island/islandpage.cpp
+msgid "Microphone"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Each control you turn on appears in the Dynamic Island when its key is pressed, instead of the built-in on-screen display. While the Dynamic Island is turned off, the on-screen display is used."
+msgstr ""
 
 #: src/pages/keyboard/keyboardpage.cpp
 msgid "Input method"
@@ -2924,6 +2970,10 @@ msgid "tile, tiling, split, windows, gaps, float"
 msgstr "tile, tiling, petak, pérang, jendhela, jarak, ngambang"
 
 #: src/window/pagelist.cpp
+msgid "dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, on-screen display"
+msgstr ""
+
+#: src/window/pagelist.cpp
 msgid "hotkeys, key bindings"
 msgstr "hotkey, pengikat tombol"
 
@@ -2934,6 +2984,10 @@ msgstr "Setelan"
 #: src/window/sidebar.cpp
 msgid "No results"
 msgstr "Ora ana asil"
+
+#, fuzzy
+#~ msgid "System updates"
+#~ msgstr "Pembaruan Sistem"
 
 #~ msgid "Intel Wi-Fi"
 #~ msgstr "Wi-Fi Intel"

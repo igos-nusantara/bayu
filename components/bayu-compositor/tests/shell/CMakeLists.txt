@@ -20,7 +20,7 @@ bayu_add_shell_test(dock_test DBUS bayu-shell-dock)
 bayu_add_shell_test(launcher_test DBUS bayu-shell-launcher)
 bayu_add_shell_test(clipboard_history_test bayu-shell-clipboard)
 bayu_add_shell_test(wm_task_windows_test bayu-shell-common)
-bayu_add_shell_test(shell_components_test DBUS bayu-shell-osd bayu-shell-dock-view bayu-shell-statusbar-view)
+bayu_add_shell_test(shell_components_test DBUS bayu-shell-osd bayu-shell-island bayu-shell-dock-view bayu-shell-statusbar-view)
 target_compile_definitions(shell_components_test PRIVATE BAYU_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 bayu_add_shell_test(clipboard_picker_test bayu-shell-clipboard-view)
 bayu_add_shell_test(not_responding_test bayu-shell-notresponding)
@@ -40,3 +40,12 @@ target_compile_definitions(controlcenter_test PRIVATE BAYU_SOURCE_DIR="${PROJECT
 bayu_add_shell_test(statusbar_view_test DBUS bayu-shell-statusbar-view)
 target_compile_definitions(statusbar_view_test PRIVATE BAYU_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 bayu_add_shell_test(menubar_test DBUS bayu-shell-menubar)
+bayu_add_shell_test(island_test bayu-shell-island)
+
+# The offscreen PNG snapshots: every island state rendered with its layout over
+# a soft backdrop, for visual review without Wayland or a session restart.
+add_executable(island_snapshot island_snapshot.cpp)
+target_link_libraries(island_snapshot PRIVATE bayu-shell-island bayu-shell-controlcenter)
+target_compile_definitions(island_snapshot PRIVATE BAYU_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+bayu_add_shell_test(fileops_test DBUS bayu-shell-fileops)
+bayu_add_shell_test(downloads_test DBUS bayu-shell-downloads)

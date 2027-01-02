@@ -2,6 +2,7 @@
 
 #include "android_setup.h"
 
+#include <algorithm>
 #include <cctype>
 #include <optional>
 
@@ -134,7 +135,16 @@ void readSetupLine(std::string_view line, AndroidSetup& state)
     state.progress = state.bytesTotal ? double(state.bytesDone) / double(state.bytesTotal) : -1;
 }
 
-AndroidSetupRun::AndroidSetupRun() = default;
+AndroidSetupRun::AndroidSetupRun()
+{
+    m_downloads.onCancelRequested = [this](const std::string& key) {
+        if (key != "android-setup" || m_state.stage != AndroidSetup::Stage::Downloading)
+            return;
+        m_canceledDownload = true;
+        if (m_process)
+            m_process->closeStandardInput();
+    };
+}
 
 AndroidSetupRun::~AndroidSetupRun()
 {
@@ -176,6 +186,7 @@ void AndroidSetupRun::setStage(AndroidSetup::Stage stage)
     m_state.stage = stage;
     if (stage != AndroidSetup::Stage::Downloading)
         m_state.progress = -1;
+    reportDownload();
     if (onChanged)
         onChanged();
 }
@@ -190,8 +201,11 @@ void AndroidSetupRun::readOutput(std::string_view data)
         m_line.erase(0, end + 1);
         read = true;
     }
-    if (read && onChanged)
-        onChanged();
+    if (read) {
+        reportDownload();
+        if (onChanged)
+            onChanged();
+    }
 }
 
 void AndroidSetupRun::setupFinished(int exitCode, bool crashed)
@@ -226,6 +240,27 @@ void AndroidSetupRun::finish(const std::string& error)
     setStage(error.empty() ? AndroidSetup::Stage::Idle : AndroidSetup::Stage::Failed);
     if (onFinished)
         onFinished(error);
+}
+
+void AndroidSetupRun::reportDownload()
+{
+    if (m_state.stage == AndroidSetup::Stage::Downloading) {
+        bayu::base::dbus::VariantMap properties;
+        properties["name"] = m_state.image == "vendor" ? tr("Android's vendor image") : tr("Android");
+        properties["bytesDone"] = m_state.bytesDone;
+        properties["bytesTotal"] = m_state.bytesTotal;
+        properties["progress"] = std::max(0.0, m_state.progress) * 100.0;
+        m_downloads.update("android-setup", properties);
+        m_downloading = true;
+        return;
+    }
+    if (!m_downloading)
+        return;
+    const bool failed = m_state.stage == AndroidSetup::Stage::Failed;
+    const bool canceled = m_canceledDownload;
+    m_downloads.finish("android-setup", canceled, failed && !canceled ? m_state.error : std::string());
+    m_downloading = false;
+    m_canceledDownload = false;
 }
 
 } // namespace store

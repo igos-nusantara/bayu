@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bayu-settings\n"
 "Report-Msgid-Bugs-To: https://github.com/bayuos\n"
-"POT-Creation-Date: 2026-11-03 11:52+0000\n"
+"POT-Creation-Date: 2027-01-01 08:14+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -850,6 +850,23 @@ msgstr ""
 msgid "Takes effect right away."
 msgstr ""
 
+#: src/pages/dock/dockpage.cpp src/pages/island/islandpage.cpp
+#: src/window/pagelist.cpp
+msgid "Dynamic Island"
+msgstr ""
+
+#: src/pages/dock/dockpage.cpp
+msgid "Show the Dynamic Island"
+msgstr ""
+
+#: src/pages/dock/dockpage.cpp
+msgid "Dynamic Island controls"
+msgstr ""
+
+#: src/pages/dock/dockpage.cpp
+msgid "A pill at the top of the screen shows what the computer is doing — a recording, an agent's control — and expands when you hover over it."
+msgstr ""
+
 #: src/pages/dock/dockpage.cpp
 msgid "Float when no window is open"
 msgstr ""
@@ -1144,6 +1161,30 @@ msgstr ""
 
 #: src/pages/icontheme/iconthemepage.cpp
 msgid "Icon theme"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Show in the Dynamic Island"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Screen brightness"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Keyboard backlight"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Microphone"
+msgstr ""
+
+#: src/pages/island/islandpage.cpp
+msgid "Each control you turn on appears in the Dynamic Island when its key is pressed, instead of the built-in on-screen display. While the Dynamic Island is turned off, the on-screen display is used."
 msgstr ""
 
 #: src/pages/keyboard/keyboardpage.cpp
@@ -2933,6 +2974,10 @@ msgstr ""
 
 #: src/window/pagelist.cpp
 msgid "tile, tiling, split, windows, gaps, float"
+msgstr ""
+
+#: src/window/pagelist.cpp
+msgid "dynamic island, pill, volume, brightness, keyboard backlight, microphone, OSD, on-screen display"
 msgstr ""
 
 #: src/window/pagelist.cpp

@@ -51,12 +51,14 @@ void expectDragHolds(PageFixture& page, const std::string& name, double fraction
 TEST(DockPage, HasEveryControl)
 {
     PageFixture page("dock");
-    EXPECT_EQ(page.count("settings::ImageSelectionItem"), 3);
+    // Two layout tiles (Dock, Panel) and the three dock positions.
+    EXPECT_EQ(page.count("settings::ImageSelectionItem"), 5);
     EXPECT_EQ(page.count("settings::SliderRow"), 2);
     EXPECT_EQ(page.count("SegmentedControl"), 1);
-    // Hot Corners and Tiling (#149).
-    EXPECT_EQ(page.count("settings::NavigationItem"), 2);
-    EXPECT_EQ(page.count("settings::SwitchRow"), 1);
+    // Hot Corners, Tiling and Dynamic Island controls.
+    EXPECT_EQ(page.count("settings::NavigationItem"), 3);
+    // The Dynamic Island and the minimized windows area.
+    EXPECT_EQ(page.count("settings::SwitchRow"), 2);
 }
 
 TEST(DockPage, SizeStaysWhereItIsDragged)

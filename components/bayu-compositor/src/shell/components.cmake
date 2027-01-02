@@ -27,6 +27,57 @@ target_link_libraries(bayu-shell-osd PUBLIC bayu-shell bayu-shell-statusbar
     Bayu::AudioClient)
 target_link_libraries(bayu-compositor PRIVATE bayu-shell-osd)
 
+# The Dynamic Island: org.bayu.Island and its pill and card.
+add_library(bayu-shell-island STATIC
+    src/shell/island/island.cpp
+    src/shell/island/island.h
+    src/shell/island/island_action_view.cpp
+    src/shell/island/island_action_view.h
+    src/shell/island/island_anim.cpp
+    src/shell/island/island_anim.h
+    src/shell/island/island_idle_hub.cpp
+    src/shell/island/island_idle_hub.h
+    src/shell/island/island_activity.cpp
+    src/shell/island/island_activity.h
+    src/shell/island/island_calendar.h
+    src/shell/island/island_services.cpp
+    src/shell/island/island_spring.h
+    src/shell/island/island_style.h
+    src/shell/island/island_theme.h
+    src/shell/island/island_view.cpp
+    src/shell/island/island_view_layout.cpp
+    src/shell/island/island_view_paint.cpp
+    src/shell/island/island_painters.cpp
+    src/shell/island/island_painters.h
+    src/shell/island/island_view.h
+)
+target_link_libraries(bayu-shell-island PUBLIC bayu-shell bayu-shell-osd
+    bayu-shell-fileops bayu-shell-downloads bayu-shell-statusbar-view
+    bayu-shell-notification-view bayu-shell-screenshot)
+target_link_libraries(bayu-compositor PRIVATE bayu-shell-island)
+
+# The file manager's operations (copy/move/delete/archive) mirrored into the
+# island as live progress activities with Cancel.
+add_library(bayu-shell-fileops STATIC
+    src/shell/fileops/file_operation_activity.cpp
+    src/shell/fileops/file_operation_activity.h
+    src/shell/fileops/file_operations_monitor.cpp
+    src/shell/fileops/file_operations_monitor.h
+)
+target_link_libraries(bayu-shell-fileops PUBLIC bayu-shell-island)
+target_link_libraries(bayu-compositor PRIVATE bayu-shell-fileops)
+
+# Downloads registered over org.bayu.Downloads mirrored into the island as
+# live progress activities with Cancel.
+add_library(bayu-shell-downloads STATIC
+    src/shell/downloads/download_activity.cpp
+    src/shell/downloads/download_activity.h
+    src/shell/downloads/downloads_monitor.cpp
+    src/shell/downloads/downloads_monitor.h
+)
+target_link_libraries(bayu-shell-downloads PUBLIC bayu-shell-island)
+target_link_libraries(bayu-compositor PRIVATE bayu-shell-downloads)
+
 # The dock: its view, window and input on the dock's backend.
 add_library(bayu-shell-dock-view STATIC
     src/shell/dock/dock_icon.cpp
