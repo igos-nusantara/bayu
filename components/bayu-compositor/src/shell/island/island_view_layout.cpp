@@ -174,8 +174,16 @@ void IslandView::refreshBarPlan()
         }
     }
     // The collapsed bar shows the media item's title wherever it sits in the
-    // priority order; the expanded card shows the focused activity's.
-    std::string desiredTitle = m_activity.title;
+    // priority order; the expanded card shows the focused activity's, with the
+    // recording / privacy cards using their spec titles.
+    const bool recordingCard = m_activity.id == "recording"
+                               && m_expansion != IslandExpansion::Drawer
+                               && m_expansion != IslandExpansion::IdleHub;
+    const bool privacyCard = m_activity.id.rfind("privacy", 0) == 0
+                             && m_expansion != IslandExpansion::Drawer
+                             && m_expansion != IslandExpansion::IdleHub;
+    std::string desiredTitle = recordingCard ? std::string("Merekam Layar")
+                            : (privacyCard ? std::string("Sensor Privasi Aktif") : m_activity.title);
     if (!m_expanded) {
         for (const IslandBarItem &item : m_barPlan.items) {
             if (item.role == IslandBarRole::Media && item.activity)
@@ -191,12 +199,15 @@ void IslandView::refreshBarPlan()
         m_title->setGeometry({0, 0, m_titleSize.width, m_titleSize.height});
     }
     // Keep the 13 px notch metrics current without disturbing the expanded
-    // title's 15 px type while a morph is in progress.
+    // title's type while a morph is in progress.
     m_title->setFontSize(13);
     m_title->setWeight(600);
     m_barTitleSize = m_title->preferredSize();
-    m_title->setFontSize(m_titleCompact ? 13 : IslandMetrics::kExpandedTitleSize);
-    m_title->setWeight(600);
+    const double expandedSize = recordingCard ? kRecordingCardTitleSize
+                               : (privacyCard ? 12.0 : IslandMetrics::kExpandedTitleSize);
+    const int expandedWeight = (recordingCard || privacyCard) ? 650 : 600;
+    m_title->setFontSize(m_titleCompact ? 13 : expandedSize);
+    m_title->setWeight(m_titleCompact ? 600 : expandedWeight);
 }
 
 size_t IslandView::expandedTaskCount() const
@@ -355,16 +366,30 @@ void IslandView::updateGeometry(bool animate)
     const bool transferExpanded = islandIsTransferActivity(m_activity)
                                   && m_expansion != IslandExpansion::Drawer
                                   && m_expansion != IslandExpansion::IdleHub;
-    const bool headerTitleStyle = mediaExpanded || transferExpanded;
+    // Recording and privacy cards use their spec type sizes: 13.5 px/650 and
+    // 12 px/650.
+    const bool recordingExpanded = m_activity.id == "recording"
+                                   && m_expansion != IslandExpansion::Drawer
+                                   && m_expansion != IslandExpansion::IdleHub;
+    const bool privacyExpanded = m_activity.id.rfind("privacy", 0) == 0
+                                 && m_expansion != IslandExpansion::Drawer
+                                 && m_expansion != IslandExpansion::IdleHub;
+    const bool headerTitleStyle = mediaExpanded || transferExpanded
+                                  || recordingExpanded || privacyExpanded;
     const double headerTitleSize = mediaExpanded ? IslandMetrics::kMediaCardTitleSize
-                                : (transferExpanded ? 14.0 : IslandMetrics::kExpandedTitleSize);
+                                : (transferExpanded ? 14.0
+                                : (recordingExpanded ? kRecordingCardTitleSize
+                                : (privacyExpanded ? 12.0
+                                                   : IslandMetrics::kExpandedTitleSize)));
     if (compactTitle != m_titleCompact) {
         m_titleCompact = compactTitle;
         m_title->setFontSize(compactTitle ? 13 : headerTitleSize);
         m_title->setWeight(600);
     }
     m_title->setFontSize(compactTitle ? 13 : headerTitleSize);
-    m_title->setWeight(compactTitle ? 600 : (mediaExpanded ? 650 : 600));
+    m_title->setWeight(compactTitle ? 600
+                                    : ((mediaExpanded || recordingExpanded || privacyExpanded)
+                                               ? 650 : 600));
     refreshBarPlan();
     computeGeometry();
     const double target = m_expanded ? 1.0 : 0.0;
@@ -416,6 +441,7 @@ void IslandView::layout()
     const bool drawer = m_expansion == IslandExpansion::Drawer;
     const bool idleHub = m_expansion == IslandExpansion::IdleHub;
     const bool privacyCard = m_activity.id.rfind("privacy", 0) == 0 && !drawer && !idleHub;
+    const bool recordingCard = m_activity.id == "recording" && !drawer && !idleHub;
     if (!privacyCard) {
         m_privacyRowRects.clear();
         m_privacyRowColors.clear();
@@ -612,7 +638,8 @@ void IslandView::layout()
     const bool mediaCard = m_activity.category == IslandActivity::Category::Media
                            && m_expansion == IslandExpansion::Card;
     const bool transferCard = islandIsTransferActivity(m_activity) && !drawer && !idleHub && !hud;
-    const bool showEyebrow = hasEyebrow && !mediaCard && !privacyCard && !transferCard;
+    const bool showEyebrow = hasEyebrow && !mediaCard && !privacyCard && !recordingCard
+                             && !transferCard;
 
     // The expanded arrangement's rectangles, computed per layout below and
     // crossfaded in with the morph.
@@ -625,6 +652,7 @@ void IslandView::layout()
     m_expandedTaskRows.clear();
     m_expandedTaskDivider = {};
     m_mediaEqRect = {};
+    m_recordingEqRect = {};
 
     if (mediaCard) {
         // single.media: padding 15/18, header with a 52 px cover, 14.5 px
@@ -779,30 +807,66 @@ void IslandView::layout()
             eProgressRect = {padH, barTop, contentW,
                              IslandMetrics::kTransferCardProgressHeight};
         }
-    } else if (privacyCard) {
-        // Purpose-built privacy card: a compact header plus one rounded row
-        // per active sensor, each with its semantic colour and app list.
-        const double headerH = 20;
-        const double clockReserve = showClockChip ? m_clockSize.width + kTitleCloseGap : 0;
-        eCloseRect = {rect.width - pad - kCloseSize, pad + (headerH - kCloseSize) / 2.0,
-                      kCloseSize, kCloseSize};
-        eTitleRect = {pad, pad + (headerH - titleHeight) / 2.0,
-                      std::max(0.0, rect.width - 2 * pad - kCloseSize - kTitleCloseGap - clockReserve),
-                      titleHeight};
-        if (showClockChip) {
-            const double clockH = m_clockSize.height > 0 ? m_clockSize.height : 14;
-            eClockRect = {eCloseRect.x - kTitleCloseGap - m_clockSize.width,
-                          pad + (headerH - clockH) / 2.0, m_clockSize.width, clockH};
+    } else if (recordingCard) {
+        // single.recording: 15/16 inner-body padding inside the shoulder
+        // inset, a 36 px header (36 px coral disc, a 10 px gap, the
+        // title/subtitle stack and a 24x13 equalizer at the right), a 12 px
+        // shell gap and the full-width 34 px stop button.
+        const double padH = IslandMetrics::kExpandedShoulderRadius
+                          + kRecordingCardPadH;
+        const double padV = kRecordingCardPadV;
+        const double contentW = std::max(0.0, rect.width - 2 * padH);
+        const double topY = padV;
+        const double headerH = kRecordingCardHeader;
+        const double disc = kRecordingCardHeader;
+        eIconRect = {padH, topY, disc, disc};
+        constexpr double kEqW = 24;
+        constexpr double kEqH = 13;
+        m_recordingEqRect = {rect.width - padH - kEqW,
+                             topY + (headerH - kEqH) / 2.0, kEqW, kEqH};
+        constexpr double kDiscTextGap = 10;
+        const double metaX = padH + disc + kDiscTextGap;
+        const double metaW = std::max(0.0, m_recordingEqRect.x - kDiscTextGap - metaX);
+        constexpr double kSubH = 15;
+        const double stackH = titleHeight + 1.0 + kSubH;
+        const double stackTop = topY + (headerH - stackH) / 2.0;
+        eTitleRect = {metaX, stackTop, metaW, titleHeight};
+        eSubtitleRect = {metaX, stackTop + titleHeight + 1.0, metaW, kSubH};
+        eEyebrowRect = {};
+        const double btnTop = topY + headerH + kRecordingCardGap;
+        const size_t actionCount = m_activity.actions.size();
+        const double btnW = actionCount == 0 ? 0.0
+                : (actionCount == 1 ? contentW
+                                    : std::max(0.0, (contentW - double(actionCount - 1) * kActionGap)
+                                                              / double(actionCount)));
+        double btnX = padH;
+        for (size_t i = 0; i < actionCount && i < m_actions.size(); ++i) {
+            eActionRects.push_back({btnX, btnTop, btnW, kRecordingCardButton});
+            btnX += btnW + kActionGap;
         }
-        double y = pad + headerH + 8;
+    } else if (privacyCard) {
+        // single.privacy: 14/16 inner-body padding inside the shoulder inset,
+        // a 20 px header with a 20 px tiny close, a 10 px shell gap and a
+        // 46 px elevated row per active sensor.
+        const double padH = IslandMetrics::kExpandedShoulderRadius + kPrivacyCardPadH;
+        const double padV = kPrivacyCardPadV;
+        const double headerH = kPrivacyCardHeader;
+        const double closeSide = kPrivacyCardClose;
+        eCloseRect = {rect.width - padH - closeSide, padV + (headerH - closeSide) / 2.0,
+                      closeSide, closeSide};
+        eTitleRect = {padH, padV + (headerH - titleHeight) / 2.0,
+                      std::max(0.0, rect.width - 2 * padH - closeSide - kTitleCloseGap),
+                      titleHeight};
+        double y = padV + headerH + kPrivacyCardGap;
+        const double rowW = std::max(0.0, rect.width - 2 * padH);
         m_privacyRowRects.clear();
         m_privacyRowColors.clear();
         for (int sensor = 0; sensor < 2; ++sensor) {
             const bool active = privacyHasSensor(m_activity, sensor == 0 ? "camera" : "microphone");
             m_privacyRowColors.push_back(islandPrivacySensorColor(sensor == 0));
             if (active) {
-                m_privacyRowRects.push_back({pad, y, rect.width - 2 * pad, kPrivacyCardRowHeight});
-                y += kPrivacyCardRowHeight + 8;
+                m_privacyRowRects.push_back({padH, y, rowW, kPrivacyCardRowHeight});
+                y += kPrivacyCardRowHeight + kPrivacyCardGap;
             } else {
                 m_privacyRowRects.push_back(ui::RectF{});
             }
@@ -882,7 +946,8 @@ void IslandView::layout()
     }
     const bool mediaExpanded = mediaCard && m_expanded;
     const bool transferExpanded = transferCard && m_expanded;
-    const bool elideExpandedTitle = mediaExpanded || transferExpanded;
+    const bool elideExpandedTitle = mediaExpanded || transferExpanded
+                                    || ((recordingCard || privacyCard) && m_expanded);
     m_title->setElide(elideExpandedTitle ? ui::Label::Elide::Right
                                          : (m_barTitleElide ? ui::Label::Elide::Right
                                                             : ui::Label::Elide::None));
@@ -954,11 +1019,13 @@ void IslandView::layout()
     // The expanded media card is now an editorial horizontal stack: the old
     // 3-column sine visualizer and utility speaker icon are removed.
     m_visualizerRect = ui::RectF{};
-    // Transfer cards drop the persistent clock: it fades out with the morph.
-    const bool transferClockHidden = transferCard && p > 0.5;
-    const bool clockShown = showClockChip && !transferClockHidden;
+    // Recording and privacy cards drop the persistent clock: it fades out
+    // with the morph like the transfer cards.
+    const bool expandedClockHidden = transferCard || recordingCard || privacyCard;
+    const bool clockShown = showClockChip && !(expandedClockHidden && p > 0.5);
     m_clock->setVisible(clockShown);
-    m_clock->setOpacity(showClockChip ? (transferCard ? std::max(0.0, 1.0 - p * 2.0) : 1.0)
+    m_clock->setOpacity(showClockChip ? (expandedClockHidden ? std::max(0.0, 1.0 - p * 2.0)
+                                                             : 1.0)
                                       : 0.0);
     m_clock->setGeometry(clockShown ? lerpRect(cClockRect, eClockRect, p) : ui::RectF{});
     m_clockRect = clockShown ? m_clock->geometry() : ui::RectF{};
@@ -995,7 +1062,7 @@ void IslandView::layout()
     // The close button belongs to the card only: hidden and inert in the
     // drawer, the idle hub and the level HUD, so no invisible hit target sits
     // at their corner.
-    const bool closeable = !drawer && !idleHub && !hud && !transferCard;
+    const bool closeable = !drawer && !idleHub && !hud && !transferCard && !recordingCard;
     m_close->setVisible(closeable);
     m_close->setOpacity(closeable ? cardFade : 0);
     m_close->setEnabled(closeable && p > 0.5);
@@ -1023,13 +1090,15 @@ void IslandView::layout()
         };
         if (active) {
             const ui::RectF &row = m_privacyRowRects[sensor];
-            const double textX = row.x + 10 + 14 + 8;
-            const ui::RectF status{row.x + row.width - 10 - 40,
-                                   row.y + (row.height - 20) / 2.0, 40, 20};
-            place(m_privacyNames[sensor],
-                  {textX, row.y + 5, std::max(0.0, status.x - 8 - textX), 15});
-            place(m_privacyDetails[sensor],
-                  {textX, row.y + 22, std::max(0.0, row.x + row.width - 10 - textX), 14});
+            const ui::SizeF statusSize = m_privacyStatuses[sensor]->preferredSize();
+            const double pillW = std::max(24.0, statusSize.width + 14.0);
+            const double pillH = std::max(16.0, statusSize.height + 4.0);
+            const ui::RectF status{row.x + row.width - 10.0 - pillW,
+                                   row.y + (row.height - pillH) / 2.0, pillW, pillH};
+            const double textX = row.x + 10.0 + kPrivacyCardIcon + 8.0;
+            const double textW = std::max(0.0, status.x - 8.0 - textX);
+            place(m_privacyNames[sensor], {textX, row.y + 8.0, textW, 15.0});
+            place(m_privacyDetails[sensor], {textX, row.y + 23.0, textW, 15.0});
             place(m_privacyStatuses[sensor], status);
         } else {
             place(m_privacyNames[sensor], {});

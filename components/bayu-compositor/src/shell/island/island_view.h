@@ -62,6 +62,8 @@ public:
     ui::RectF scrubberRect() const { return m_progressRect; }
     // The expanded media card's 20x13 equalizer rect (empty when not media).
     ui::RectF mediaEqRect() const { return m_mediaEqRect; }
+    // The expanded recording card's 24x13 equalizer rect.
+    ui::RectF recordingEqRect() const { return m_recordingEqRect; }
     // The title label's laid-out slot (the media card ellipsis viewport).
     ui::RectF titleRect() const { return m_titleClip ? m_titleClip->geometry() : ui::RectF{}; }
     ui::RectF iconRect() const { return m_iconRect; }
@@ -176,6 +178,21 @@ public:
     const std::vector<ui::RectF> &privacyRowRects() const { return m_privacyRowRects; }
     const std::vector<ui::Color> &privacyRowColors() const { return m_privacyRowColors; }
     std::string privacyDetailText(bool camera) const;
+    ui::RectF privacyNameRect(bool camera) const
+    {
+        const size_t i = camera ? 0 : 1;
+        return i < m_privacyNames.size() ? m_privacyNames[i]->geometry() : ui::RectF{};
+    }
+    ui::RectF privacyDetailRect(bool camera) const
+    {
+        const size_t i = camera ? 0 : 1;
+        return i < m_privacyDetails.size() ? m_privacyDetails[i]->geometry() : ui::RectF{};
+    }
+    ui::RectF privacyStatusRect(bool camera) const
+    {
+        const size_t i = camera ? 0 : 1;
+        return i < m_privacyStatuses.size() ? m_privacyStatuses[i]->geometry() : ui::RectF{};
+    }
     std::string subtitleText() const { return m_subtitle ? m_subtitle->text() : std::string(); }
 
     // The idle hub's data (calendar month, notification stack, quick-control
@@ -322,6 +339,7 @@ private:
     std::vector<ui::RectF> m_expandedTaskRows;
     ui::RectF m_expandedTaskDivider;
     ui::RectF m_mediaEqRect;
+    ui::RectF m_recordingEqRect;
     std::vector<ui::Label *> m_taskTitles;
     std::vector<ui::Label *> m_taskPercents;
     // The persistent clock+date chip beside a running task (collapsed pill,

@@ -66,6 +66,28 @@ inline constexpr double kDrawerRowGap = 8;
 inline constexpr double kDrawerRowRadius = 10;
 inline constexpr double kPrivacyCardRowHeight = 46;
 
+// single.recording / single.privacy cards (focused_cards_drawer.json): the
+// spec padding is measured from the inner body rect, inside the 12 px shoulder
+// inset. Recording: 15/16/15/16 shell padding, 36 px header, 12 px gap, 34 px
+// full-width stop button. Privacy: 14/16/14/16 shell padding, 20 px header,
+// 10 px gap, 46 px sensor rows. Both share the 18 px bottom radius.
+inline constexpr double kRecordingCardWidth = 380;
+inline constexpr double kRecordingCardPadH = 16;
+inline constexpr double kRecordingCardPadV = 15;
+inline constexpr double kRecordingCardHeader = 36;
+inline constexpr double kRecordingCardGap = 12;
+inline constexpr double kRecordingCardButton = 34;
+inline constexpr double kRecordingCardRadius = 10;
+inline constexpr double kRecordingCardTitleSize = 13.5;
+inline constexpr double kRecordingCardSubtitleSize = 11.5;
+inline constexpr double kPrivacyCardWidth = 360;
+inline constexpr double kPrivacyCardPadH = 16;
+inline constexpr double kPrivacyCardPadV = 14;
+inline constexpr double kPrivacyCardHeader = 20;
+inline constexpr double kPrivacyCardGap = 10;
+inline constexpr double kPrivacyCardClose = 20;
+inline constexpr double kPrivacyCardIcon = 13;
+
 // The pure styling and geometry of the island, kept out of the views so a
 // test can check it without a scene: the two states' metrics, the geometry
 // of each state, and the ink over a fill. The rules mirror the tray
@@ -517,12 +539,18 @@ inline double islandExpandedHeight(const IslandActivity &activity, size_t taskRo
 {
     if (activity.category == IslandActivity::Category::Media)
         return islandExpandedMediaHeight(taskRows);
+    if (activity.id == "recording") {
+        double height = 2 * kRecordingCardPadV + kRecordingCardHeader;
+        if (!activity.actions.empty())
+            height += kRecordingCardGap + kRecordingCardButton;
+        return height;
+    }
     if (activity.id.rfind("privacy", 0) == 0) {
         const int sensors = (activity.icon.find("camera") != std::string::npos ? 1 : 0)
                           + (activity.icon.find("microphone") != std::string::npos ? 1 : 0);
         const int rows = std::max(1, sensors);
-        return 2 * IslandMetrics::kPadding + 20.0 + 8.0
-             + rows * kPrivacyCardRowHeight + (rows - 1) * 8.0;
+        return 2 * kPrivacyCardPadV + kPrivacyCardHeader + kPrivacyCardGap
+             + rows * kPrivacyCardRowHeight + (rows - 1) * kPrivacyCardGap;
     }
     if (islandIsTransferActivity(activity)) {
         double height = 2 * IslandMetrics::kTransferCardPadV + IslandMetrics::kTransferCardRow;
@@ -648,17 +676,21 @@ inline void islandSplitClockTitle(const std::string &clockTitle, std::string &da
 inline IslandGeometry islandGeometryFor(const IslandActivity &activity, bool expanded, double titleWidth,
                                          size_t taskRows = 0)
 {
+    const bool privacyCard = activity.id.rfind("privacy", 0) == 0;
     const double width = expanded
-                ? (activity.compact ? IslandMetrics::kCompactWidth : IslandMetrics::kExpandedWidth)
+                ? (activity.id == "recording" ? kRecordingCardWidth
+                   : privacyCard ? kPrivacyCardWidth
+                   : (activity.compact ? IslandMetrics::kCompactWidth : IslandMetrics::kExpandedWidth))
                 : std::clamp(titleWidth + 2 * IslandMetrics::kPadding + IslandMetrics::kCollapsedIconSize + 8,
                              IslandMetrics::kMinCollapsedWidth, IslandMetrics::kMaxCollapsedWidth);
     const double height = expanded ? islandExpandedHeight(activity, taskRows) : IslandMetrics::kCollapsedHeight;
     // The morph's single radius is the bottom radius; the shoulders are fixed
     // in buildDockedIslandPath. Both states share the docked notch silhouette;
-    // the expanded media and transfer cards use the spec's 18 px bottom corners.
+    // the expanded media, transfer, recording and privacy cards use the spec's
+    // 18 px bottom corners.
     const double radius = expanded
             ? ((activity.category == IslandActivity::Category::Media
-                || islandIsTransferActivity(activity))
+                || islandIsTransferActivity(activity) || activity.id == "recording" || privacyCard)
                        ? IslandMetrics::kMediaCardBottomRadius
                        : IslandMetrics::kExpandedBottomRadius)
             : IslandMetrics::kCollapsedBottomRadius;

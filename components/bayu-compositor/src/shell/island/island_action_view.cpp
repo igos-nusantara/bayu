@@ -95,6 +95,21 @@ void IslandActionView::setPillHeight(double height)
     requestPaint();
 }
 
+void IslandActionView::setPillShape(double radius, bool stopIcon)
+{
+    m_pillRadius = radius;
+    m_stopIcon = stopIcon;
+    requestLayout();
+    requestPaint();
+}
+
+void IslandActionView::setLabelFont(double size, int weight)
+{
+    m_label->setFontSize(size);
+    m_label->setWeight(weight);
+    requestLayout();
+}
+
 void IslandActionView::setCircleSurface(uint32_t rgb, double alpha, double hoverAlpha,
                                         uint32_t hoverRgb)
 {
@@ -391,6 +406,15 @@ void IslandActionView::layout()
         // The pill's 11 px horizontal padding; the label centres itself.
         left = right = 11;
     }
+    if (m_stopIcon) {
+        // Centre the 10 px stop glyph + 7 px gap + label group.
+        const ui::SizeF label = m_label->preferredSize();
+        const double labelW = std::min(label.width, std::max(0.0, rect.width - 25.0));
+        const double groupW = 17.0 + labelW;
+        const double startX = rect.x + std::max(0.0, (rect.width - groupW) / 2.0);
+        m_label->setGeometry(ui::RectF{startX + 17.0, rect.y, labelW, rect.height});
+        return;
+    }
     m_label->setGeometry(ui::RectF{rect.x + left, rect.y + top, rect.width - left - right,
                                    rect.height - top - bottom});
 }
@@ -475,7 +499,9 @@ void IslandActionView::paint(ui::Painter &painter)
             // The label-sized pill: a solid or translucent fill, the label's
             // ink over it, plus the mini pills' hairline.
             double alpha = m_pillAlpha;
-            if (alpha >= 0.999) {
+            if (m_stopIcon) {
+                alpha = 1.0;
+            } else if (alpha >= 0.999) {
                 if (m_pressed)
                     alpha = 0.7;
             } else {
@@ -483,12 +509,23 @@ void IslandActionView::paint(ui::Painter &painter)
                                    0.0, 1.0);
             }
             const ui::Color fill = ui::Color::rgb(m_fill).withAlpha(alpha);
-            const ui::RoundedShape capsule{rect.height / 2.0, 0, ui::Corners::Circular};
+            const double radius = m_pillRadius > 0 ? m_pillRadius : rect.height / 2.0;
+            const ui::RoundedShape capsule{radius, 0, ui::Corners::Circular};
             if (m_border)
                 painter.drawRoundedRect(rect, capsule, fill, 1,
                                         ui::Color::rgb(m_border).withAlpha(m_borderAlpha));
             else
                 painter.drawRoundedRect(rect, capsule, fill);
+            if (m_stopIcon) {
+                if (isHovered() || m_pressed)
+                    painter.drawRoundedRect(rect, capsule,
+                                            ui::Color::rgb(0xFFFFFFu).withAlpha(m_pressed ? 0.14 : 0.08));
+                const ui::RectF label = m_label->geometry();
+                const ui::RectF icon{label.x - 7.0 - 10.0,
+                                     rect.y + (rect.height - 10.0) / 2.0, 10.0, 10.0};
+                painter.fillRoundedRect(icon, 2.5,
+                                        m_pillInk ? ui::Color::rgb(m_pillInk) : islandText());
+            }
             break;
         }
         }
@@ -502,7 +539,8 @@ void IslandActionView::paint(ui::Painter &painter)
         }
         if (hasVisibleFocus()) {
             const double radius = m_style == Style::Card ? 10.0
-                                                           : (m_style == Style::Toggle ? 12.0 : rect.height / 2.0);
+                                    : (m_style == Style::Toggle ? 12.0
+                                       : (m_pillRadius > 0 ? m_pillRadius : rect.height / 2.0));
             painter.strokeRoundedRect(rect, radius, islandText(), 2);
         }
         return;

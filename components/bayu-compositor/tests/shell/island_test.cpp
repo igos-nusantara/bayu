@@ -2483,7 +2483,7 @@ TEST(IslandPointerTest, RecordingCardShowsElapsedTimerAndCoralStopAction)
     for (const auto *action : actionViews(&view)) {
         if (!action->isVisible())
             continue;
-        if (action->labelText() != "Stop")
+        if (action->labelText() != "Hentikan Rekaman")
             continue;
         foundStop = true;
         EXPECT_EQ(action->fill(), kRecordingColor);
@@ -2991,6 +2991,232 @@ TEST(IslandPointerTest, DownloadAndFileOpsCardsPolishLayoutAndRouteRealClicks)
     complete.actions = {{"Buka Folder", "", "open-folder"}};
     verifyCard(complete, "29,5 MB · Tersimpan di Unduhan",
                {{"Buka Folder", "open-folder"}}, true);
+}
+
+TEST(IslandPointerTest, RecordingCardMatchesSpecLayoutAndRoutesRealStopClick)
+{
+    testApplication();
+    struct Root final : ui::View
+    {
+        PointerIslandView *island = nullptr;
+        Root() { island = addChild<PointerIslandView>(); }
+    };
+    IslandActivity recording;
+    recording.id = "recording";
+    recording.kind = IslandActivity::Kind::Status;
+    recording.title = "Recording screen";
+    recording.subtitle = "Bayu screen recorder";
+    recording.position = 42.0;
+    recording.accent = kRecordingColor;
+    recording.actions = {{"Stop", "", "stop"}};
+    recording.priority = 40;
+
+    const IslandGeometry geo = islandGeometryFor(recording, true, 0);
+    EXPECT_DOUBLE_EQ(geo.width, 380.0);
+    EXPECT_DOUBLE_EQ(geo.height, 112.0);
+    EXPECT_DOUBLE_EQ(geo.radius, 18.0);
+
+    ui::Window window;
+    auto root = std::make_unique<Root>();
+    PointerIslandView *view = root->island;
+    window.setContentView(std::move(root));
+    window.resize({geo.width, geo.height});
+    view->setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    IslandSlots slots;
+    slots.primary = &recording;
+    view->setSlots(slots);
+    view->setActivity(recording, false);
+    view->setExpansion(IslandExpansion::Card);
+    view->setExpanded(true, false);
+    view->setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view->layoutNow();
+    window.grab();
+    view->layoutNow();
+
+    const ui::RectF card{0, 0, geo.width, geo.height};
+    const double padH = IslandMetrics::kExpandedShoulderRadius + kRecordingCardPadH;
+    EXPECT_DOUBLE_EQ(padH, 28.0);
+    const ui::RectF icon = view->iconRect();
+    const ui::RectF title = view->titleRect();
+    const ui::RectF subtitle = view->subtitleRect();
+    const ui::RectF eq = view->recordingEqRect();
+    EXPECT_DOUBLE_EQ(icon.width, 36.0);
+    EXPECT_DOUBLE_EQ(icon.height, 36.0);
+    EXPECT_DOUBLE_EQ(icon.x, padH);
+    EXPECT_DOUBLE_EQ(icon.y, kRecordingCardPadV);
+    EXPECT_DOUBLE_EQ(eq.width, 24.0);
+    EXPECT_DOUBLE_EQ(eq.height, 13.0);
+    EXPECT_DOUBLE_EQ(eq.x + eq.width, card.width - padH);
+    EXPECT_NEAR(eq.y + eq.height / 2.0, icon.y + icon.height / 2.0, 0.01);
+    EXPECT_NEAR(title.x, padH + 36.0 + 10.0, 0.01);
+    EXPECT_NEAR(subtitle.x, title.x, 0.01);
+    EXPECT_NEAR(subtitle.width, title.width, 0.01);
+    EXPECT_LE(title.x + title.width, eq.x - 8.0);
+    EXPECT_LE(title.y + title.height, subtitle.y);
+    EXPECT_NE(view->subtitleText().find("00:42"), std::string::npos);
+    EXPECT_DOUBLE_EQ(view->closeRect().width, 0.0);
+    EXPECT_DOUBLE_EQ(view->clockRect().width, 0.0);
+    EXPECT_EQ(view->activity().title, "Recording screen");
+
+    std::vector<const IslandActionView *> buttons;
+    for (const auto *action : actionViews(view)) {
+        if (action->isVisible() && action->isEnabled() && action->geometry().width > 0)
+            buttons.push_back(action);
+    }
+    ASSERT_EQ(buttons.size(), 1u);
+    const IslandActionView *stop = buttons.front();
+    EXPECT_EQ(stop->labelText(), "Hentikan Rekaman");
+    EXPECT_EQ(stop->fill(), kRecordingColor);
+    EXPECT_EQ(stop->pillBorder(), 0u);
+    const ui::RectF stopRect = stop->geometry();
+    EXPECT_DOUBLE_EQ(stopRect.x, padH);
+    EXPECT_DOUBLE_EQ(stopRect.y, kRecordingCardPadV + kRecordingCardHeader + kRecordingCardGap);
+    EXPECT_DOUBLE_EQ(stopRect.width, card.width - 2 * padH);
+    EXPECT_DOUBLE_EQ(stopRect.height, kRecordingCardButton);
+    EXPECT_DOUBLE_EQ(stopRect.height, 34.0);
+    EXPECT_DOUBLE_EQ(card.height - (stopRect.y + stopRect.height), kRecordingCardPadV);
+
+    const std::vector<std::pair<std::string, ui::RectF>> regions = {
+        {"icon", icon}, {"title", title}, {"subtitle", subtitle},
+        {"eq", eq}, {"stop", stopRect},
+    };
+    for (size_t i = 0; i < regions.size(); ++i) {
+        const ui::RectF &r = regions[i].second;
+        ASSERT_GT(r.width, 0.0) << regions[i].first;
+        ASSERT_GT(r.height, 0.0) << regions[i].first;
+        EXPECT_TRUE(rectInside(r, card)) << regions[i].first;
+        for (size_t j = i + 1; j < regions.size(); ++j)
+            EXPECT_TRUE(rectsDisjoint(r, regions[j].second))
+                    << regions[i].first << " overlaps " << regions[j].first;
+    }
+
+    std::vector<std::string> clicked;
+    view->onActionTaken = [&](const std::string &id) { clicked.push_back(id); };
+    ui::TestInput::click(window, rectCenter(stopRect));
+    ASSERT_EQ(clicked.size(), 1u);
+    EXPECT_EQ(clicked.front(), "stop");
+}
+
+TEST(IslandPointerTest, PrivacyCardMatchesSpecLayoutAndRoutesRealCloseClick)
+{
+    testApplication();
+    struct Root final : ui::View
+    {
+        PointerIslandView *island = nullptr;
+        Root() { island = addChild<PointerIslandView>(); }
+    };
+    IslandActivity privacy;
+    privacy.id = "privacy";
+    privacy.kind = IslandActivity::Kind::Status;
+    privacy.category = IslandActivity::Category::CriticalAlert;
+    privacy.title = "Privacy";
+    privacy.subtitle = "Camera and microphone are active";
+    privacy.icon = "camera,microphone";
+    privacy.cameraUsers = {"Firefox", "Zoom", "Google Chrome with a very long window title"};
+    privacy.microphoneUsers = {"Discord"};
+    privacy.priority = 25;
+
+    const IslandGeometry geo = islandGeometryFor(privacy, true, 0);
+    EXPECT_DOUBLE_EQ(geo.width, 360.0);
+    EXPECT_DOUBLE_EQ(geo.height, 160.0);
+    EXPECT_DOUBLE_EQ(geo.radius, 18.0);
+
+    ui::Window window;
+    auto root = std::make_unique<Root>();
+    PointerIslandView *view = root->island;
+    window.setContentView(std::move(root));
+    window.resize({geo.width, geo.height});
+    view->setClockText(islandClockChipText("Sab 2 Jan  06:23"));
+    IslandSlots slots;
+    slots.primary = &privacy;
+    view->setSlots(slots);
+    view->setActivity(privacy, false);
+    view->setExpansion(IslandExpansion::Card);
+    view->setExpanded(true, false);
+    view->setGeometry(ui::RectF{0, 0, geo.width, geo.height});
+    view->layoutNow();
+    window.grab();
+    view->layoutNow();
+
+    const ui::RectF card{0, 0, geo.width, geo.height};
+    const double padH = IslandMetrics::kExpandedShoulderRadius + kPrivacyCardPadH;
+    EXPECT_DOUBLE_EQ(padH, 28.0);
+    const ui::RectF title = view->titleRect();
+    const ui::RectF close = view->closeRect();
+    EXPECT_DOUBLE_EQ(close.width, 20.0);
+    EXPECT_DOUBLE_EQ(close.height, 20.0);
+    EXPECT_DOUBLE_EQ(close.x, card.width - padH - 20.0);
+    EXPECT_DOUBLE_EQ(close.y, kPrivacyCardPadV);
+    EXPECT_GT(close.x, title.x);
+    EXPECT_LE(title.x + title.width, close.x - kTitleCloseGap + kRectEps);
+    EXPECT_TRUE(rectsDisjoint(title, close));
+    EXPECT_DOUBLE_EQ(view->clockRect().width, 0.0);
+
+    ASSERT_EQ(view->privacyRowRects().size(), 2u);
+    ASSERT_EQ(view->privacyRowColors().size(), 2u);
+    EXPECT_EQ(view->privacyRowColors()[0], ui::Color::rgb(kPrivacyCameraColor));
+    EXPECT_EQ(view->privacyRowColors()[1], ui::Color::rgb(kPrivacyMicrophoneColor));
+    const double rowW = card.width - 2 * padH;
+    const double firstY = kPrivacyCardPadV + kPrivacyCardHeader + kPrivacyCardGap;
+    const ui::RectF row0 = view->privacyRowRects()[0];
+    const ui::RectF row1 = view->privacyRowRects()[1];
+    EXPECT_DOUBLE_EQ(row0.x, padH);
+    EXPECT_DOUBLE_EQ(row0.y, firstY);
+    EXPECT_DOUBLE_EQ(row0.width, rowW);
+    EXPECT_DOUBLE_EQ(row0.height, kPrivacyCardRowHeight);
+    EXPECT_DOUBLE_EQ(row1.x, padH);
+    EXPECT_DOUBLE_EQ(row1.y, firstY + kPrivacyCardRowHeight + kPrivacyCardGap);
+    EXPECT_DOUBLE_EQ(row1.width, rowW);
+    EXPECT_DOUBLE_EQ(row1.height, kPrivacyCardRowHeight);
+    EXPECT_DOUBLE_EQ(card.height - (row1.y + row1.height), kPrivacyCardPadV);
+    EXPECT_TRUE(rectsDisjoint(row0, row1));
+
+    EXPECT_TRUE(rectsDisjoint(title, row0));
+    EXPECT_TRUE(rectsDisjoint(close, row0));
+    EXPECT_TRUE(rectsDisjoint(title, row1));
+    EXPECT_TRUE(rectsDisjoint(close, row1));
+
+    for (int sensor = 0; sensor < 2; ++sensor) {
+        const bool camera = sensor == 0;
+        const ui::RectF &row = sensor == 0 ? row0 : row1;
+        const ui::RectF name = view->privacyNameRect(camera);
+        const ui::RectF detail = view->privacyDetailRect(camera);
+        const ui::RectF status = view->privacyStatusRect(camera);
+        const ui::RectF icon{row.x + 10.0, row.y + (row.height - kPrivacyCardIcon) / 2.0,
+                             kPrivacyCardIcon, kPrivacyCardIcon};
+        EXPECT_DOUBLE_EQ(name.x, row.x + 10.0 + kPrivacyCardIcon + 8.0);
+        EXPECT_DOUBLE_EQ(detail.x, name.x);
+        EXPECT_DOUBLE_EQ(name.width, detail.width);
+        EXPECT_DOUBLE_EQ(name.y, row.y + 8.0);
+        EXPECT_DOUBLE_EQ(detail.y, row.y + 23.0);
+        EXPECT_NEAR(status.x + status.width, row.x + row.width - 10.0, 0.01);
+        EXPECT_GT(status.width, 0.0);
+        EXPECT_GT(status.height, 0.0);
+        const std::vector<std::pair<std::string, ui::RectF>> parts = {
+            {"icon", icon}, {"name", name}, {"detail", detail}, {"status", status},
+        };
+        for (size_t i = 0; i < parts.size(); ++i) {
+            const ui::RectF &r = parts[i].second;
+            ASSERT_GT(r.width, 0.0) << parts[i].first;
+            ASSERT_GT(r.height, 0.0) << parts[i].first;
+            EXPECT_TRUE(rectInside(r, row)) << parts[i].first;
+            for (size_t j = i + 1; j < parts.size(); ++j)
+                EXPECT_TRUE(rectsDisjoint(r, parts[j].second))
+                        << parts[i].first << " overlaps " << parts[j].first;
+        }
+    }
+
+    std::vector<std::string> clicked;
+    view->onActionTaken = [&](const std::string &id) { clicked.push_back(id); };
+    ui::TestInput::click(window, rectCenter(close));
+    ASSERT_EQ(clicked.size(), 1u);
+    EXPECT_EQ(clicked.front(), "close");
+
+    // One active sensor yields the compact 104 px shell.
+    IslandActivity micOnly = privacy;
+    micOnly.icon = "microphone";
+    micOnly.cameraUsers.clear();
+    EXPECT_DOUBLE_EQ(islandGeometryFor(micOnly, true, 0).height, 104.0);
 }
 
 } // namespace

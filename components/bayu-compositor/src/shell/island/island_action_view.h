@@ -48,6 +48,12 @@ public:
     // A compact pill's height (the transfer cards' 30 px pills); defaults to
     // kActionHeight.
     void setPillHeight(double height);
+    // The recording stop button's 10 px corner radius (0 keeps the capsule)
+    // and its left 10 px stop glyph with a 7 px gap before the label.
+    void setPillShape(double radius, bool stopIcon);
+    // Overrides the label's font size and weight (the recording stop label is
+    // 12 px / 650).
+    void setLabelFont(double size, int weight);
     // Overrides a circular Toggle's fill (rgb + rest/hover alpha and optional
     // hover rgb) and lets a transfer control drop its hairline outline for the
     // iOS soft-disc look.
@@ -140,6 +146,8 @@ private:
     bool m_circular = false;
     double m_diameter = 36;
     double m_pillHeight = 26;
+    double m_pillRadius = 0;
+    bool m_stopIcon = false;
     uint32_t m_circleFill = 0;
     double m_circleAlpha = 0;
     double m_circleHoverAlpha = 0;

@@ -241,7 +241,7 @@ IslandView::IslandView()
         name->setVisible(false);
         m_privacyNames.push_back(name);
         ui::Label *detail = addChild<ui::Label>();
-        detail->setFontSize(11);
+        detail->setFontSize(10.5);
         detail->setElide(ui::Label::Elide::Right);
         detail->setColor(ui::ColorRecipe(islandMutedText()));
         detail->setVisible(false);
@@ -491,6 +491,12 @@ void IslandView::rebuildContent()
     const bool transferCardStyle = m_expansion != IslandExpansion::Drawer
                                    && m_expansion != IslandExpansion::IdleHub
                                    && islandIsTransferActivity(m_activity);
+    const bool recordingCardStyle = m_activity.id == "recording"
+                                    && m_expansion != IslandExpansion::Drawer
+                                    && m_expansion != IslandExpansion::IdleHub;
+    const bool privacyCardStyle = m_activity.id.rfind("privacy", 0) == 0
+                                  && m_expansion != IslandExpansion::Drawer
+                                  && m_expansion != IslandExpansion::IdleHub;
     // The eyebrow: a small tracked uppercase line naming the activity's kind.
     std::string eyebrow;
     switch (m_activity.category) {
@@ -515,7 +521,8 @@ void IslandView::rebuildContent()
     for (char &c : eyebrow)
         c = char(std::toupper(static_cast<unsigned char>(c)));
     m_eyebrow->setText(eyebrow);
-    m_title->setText(m_activity.title);
+    m_title->setText(recordingCardStyle ? tr("Merekam Layar")
+                     : (privacyCardStyle ? tr("Sensor Privasi Aktif") : m_activity.title));
     if (m_activity.id == "recording") {
         std::string line = islandFormatTime(std::max(0.0, m_activity.position));
         if (!m_activity.subtitle.empty())
@@ -531,9 +538,11 @@ void IslandView::rebuildContent()
                         : (mediaCardStyle || transferCardStyle) ? islandTheme().textSecondary
                                                                 : islandMutedText()));
     }
-    m_subtitle->setFontSize(transferCardStyle ? 12.0 : IslandMetrics::kExpandedArtistSize);
-    m_subtitle->setWeight(transferCardStyle ? 500 : 400);
-    if (m_privacyNames.size() == 2 && m_activity.id.rfind("privacy", 0) == 0) {
+    m_subtitle->setFontSize(transferCardStyle ? 12.0
+                            : (recordingCardStyle ? kRecordingCardSubtitleSize
+                                                  : IslandMetrics::kExpandedArtistSize));
+    m_subtitle->setWeight(transferCardStyle ? 500 : (recordingCardStyle ? 600 : 400));
+    if (m_privacyNames.size() == 2 && privacyCardStyle) {
         const auto detail = [](const std::vector<std::string> &users) {
             std::string line = "Digunakan oleh ";
             if (users.empty())
@@ -620,8 +629,9 @@ void IslandView::rebuildContent()
     // plate over the obsidian shell.
     constexpr uint32_t kPillFill = 0x1B1E28u; // ~7% white over the obsidian shell
     m_overflow->setFill(kPillFill);
-    m_close->setStyle((mediaCardStyle || transferCardStyle) ? IslandActionView::Style::TinyIcon
-                                                            : IslandActionView::Style::Pill);
+    m_close->setStyle((mediaCardStyle || transferCardStyle || privacyCardStyle)
+                              ? IslandActionView::Style::TinyIcon
+                              : IslandActionView::Style::Pill);
     m_close->setPillBorder(0);
     m_close->setFill(kPillFill);
     const uint32_t transferSemantic = islandTransferAccent(m_activity).argb() & 0xFFFFFFu;
@@ -646,10 +656,26 @@ void IslandView::rebuildContent()
             view->setCircleOutline(true);
             view->setCircleSurface(0, 0.0, 0.0, 0);
             view->setPillHeight(IslandMetrics::kActionHeight);
+            view->setPillShape(0, false);
+            view->setLabelFont(12.0, 400);
             view->setFill(m_activity.id == "recording" ? kRecordingColor : kPillFill);
             view->setPillBorder(0);
             view->setPillInk(0);
             view->setIconFile({});
+            if (recordingCardStyle) {
+                // single.recording stop_btn: a full-width 34 px coral button
+                // with 10 px corners, a 10 px white stop glyph and 12 px/650
+                // "Hentikan Rekaman" ink (no outline).
+                const bool stop = action.id == "stop";
+                if (stop)
+                    view->setLabel(tr("Hentikan Rekaman"));
+                view->setFill(kRecordingColor);
+                view->setPillInk(0xFFFFFFu);
+                view->setPillBorder(0);
+                view->setPillHeight(kRecordingCardButton);
+                view->setPillShape(kRecordingCardRadius, stop);
+                view->setLabelFont(12.0, 650);
+            }
             if (m_activity.category == IslandActivity::Category::Media
                 && m_expansion != IslandExpansion::Compact) {
                 // The media controls follow single.media: the 28 px
@@ -731,8 +757,11 @@ void IslandView::rebuildContent()
     // then restore the live state.
     const double expandedTitleSize = mediaCardStyle ? IslandMetrics::kMediaCardTitleSize
                                      : (transferCardStyle ? 14.0
-                                                          : IslandMetrics::kExpandedTitleSize);
-    const int expandedTitleWeight = mediaCardStyle ? 650 : 600;
+                                     : (recordingCardStyle ? kRecordingCardTitleSize
+                                     : (privacyCardStyle ? 12.0
+                                                         : IslandMetrics::kExpandedTitleSize)));
+    const int expandedTitleWeight = (mediaCardStyle || recordingCardStyle || privacyCardStyle)
+                                            ? 650 : 600;
     m_title->setFontSize(13);
     m_title->setWeight(600);
     m_barTitleSize = m_title->preferredSize();
@@ -777,7 +806,14 @@ void IslandView::resetMarquee()
 {
     // A new title (or a new measurement): restore the full text at rest and
     // force layout() to re-decide the viewport and whether it needs to scroll.
-    m_marqueeText = m_activity.title;
+    const bool recordingCard = m_activity.id == "recording"
+                               && m_expansion != IslandExpansion::Drawer
+                               && m_expansion != IslandExpansion::IdleHub;
+    const bool privacyCard = m_activity.id.rfind("privacy", 0) == 0
+                             && m_expansion != IslandExpansion::Drawer
+                             && m_expansion != IslandExpansion::IdleHub;
+    m_marqueeText = recordingCard ? tr("Merekam Layar")
+                  : (privacyCard ? tr("Sensor Privasi Aktif") : m_activity.title);
     m_title->setText(m_marqueeText);
     m_marqueeViewport = -1;
     m_marqueeOffset = 0;

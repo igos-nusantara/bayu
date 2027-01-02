@@ -428,8 +428,10 @@ void IslandView::paint(ui::Painter &painter)
                 continue;
             const ui::Color color = islandPrivacySensorColor(sensor == 0);
             painter.drawRoundedRect(row, ui::RoundedShape{10, 0, ui::Corners::Circular},
-                                    islandSurfaceInk(0.06), 1, islandSurfaceInk(0.10));
-            const ui::RectF iconRect{row.x + 10, row.y + (row.height - 14) / 2.0, 14, 14};
+                                    islandSurfaceInk(0.048), 1, islandSurfaceInk(0.07));
+            const ui::RectF iconRect{row.x + 10,
+                                     row.y + (row.height - kPrivacyCardIcon) / 2.0,
+                                     kPrivacyCardIcon, kPrivacyCardIcon};
             const std::string svg = panel::artwork(sensor == 0 ? "camera" : "microphone", islandDark());
             if (!svg.empty()) {
                 painter.drawSvg(svg, iconRect, color);
@@ -454,9 +456,29 @@ void IslandView::paint(ui::Painter &painter)
                 stand.lineTo(cx, iconRect.y + 13);
                 painter.fillPath(stand.stroked(1.5, ui::LineCap::Round, ui::LineJoin::Round), color);
             }
-            const ui::RectF status{row.x + row.width - 10 - 40, row.y + (row.height - 20) / 2.0, 40, 20};
-            painter.drawRoundedRect(status, ui::RoundedShape{10, 0, ui::Corners::Circular},
-                                    color.withAlpha(0.15), 1, color.withAlpha(0.35));
+            const ui::RectF status = sensor < int(m_privacyStatuses.size())
+                    ? m_privacyStatuses[sensor]->geometry() : ui::RectF{};
+            if (status.width > 0)
+                painter.fillRoundedRect(status, status.height / 2.0, color.withAlpha(0.15));
+        }
+        painter.restore();
+    }
+
+    // The recording card's 24x13 equalizer: four 3 px tokRecording bars, 2 px
+    // apart, bottom-aligned (heights 5/12/7/10).
+    if (m_activity.id == "recording" && m_expansion != IslandExpansion::Drawer
+        && m_expansion != IslandExpansion::IdleHub
+        && m_morphProgress > 0.05 && m_recordingEqRect.width > 0) {
+        painter.save();
+        painter.multiplyOpacity(m_morphProgress);
+        static constexpr double kBars[4] = {5, 12, 7, 10};
+        const ui::Color record = ui::Color::rgb(kRecordingColor);
+        for (int bar = 0; bar < 4; ++bar) {
+            const double h = kBars[bar];
+            painter.fillRoundedRect(ui::RectF{m_recordingEqRect.x + bar * 5.0,
+                                              m_recordingEqRect.y + m_recordingEqRect.height - h,
+                                              3, h},
+                                    2.0, record);
         }
         painter.restore();
     }
